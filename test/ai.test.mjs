@@ -70,6 +70,32 @@ test('aiEdit sends the article and returns a structured text change', async () =
   assert.ok(calls[0].system.includes('JSON'))
 })
 
+test('OpenCode Go 在工作台独立打开时为同一草稿使用稳定的会话标识', async () => {
+  const { ctx, calls } = fakeContext({
+    selection: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' },
+    chunks: jsonReply({ reply: '已完成' }),
+  })
+  const editor = createAiEditor({ ctx: { get: name => name === 'agents' ? { list: () => [] } : ctx.get(name) } })
+  const request = { instruction: '标题改短一点', text: ARTICLE }
+  await editor.edit({ ...request, draftId: 'draft-a' })
+  await editor.edit({ ...request, draftId: 'draft-a' })
+  await editor.edit({ ...request, draftId: 'draft-b' })
+  await editor.edit(request)
+  assert.match(calls[0].sessionId, /^wechat-studio-/)
+  assert.equal(calls[0].sessionId, calls[1].sessionId)
+  assert.notEqual(calls[0].sessionId, calls[2].sessionId)
+  assert.notEqual(calls[0].sessionId, calls[3].sessionId)
+})
+
+test('OpenCode Go 上游超时显示可重试的推理等级提示', async () => {
+  const { ctx } = fakeContext({
+    selection: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'max' },
+    chunks: [{ type: 'finish', reason: { kind: 'error', failure: { message: 'Request timed out.' } } }],
+  })
+  await assert.rejects(createAiEditor({ ctx }).edit({ instruction: '标题改短一点', text: ARTICLE }),
+    { code: 'ai-timeout', message: /降低推理等级/ })
+})
+
 test('aiEdit converts a legacy theme reply into custom tokens as fallback', async () => {
   const { ctx } = fakeContext({
     chunks: jsonReply({

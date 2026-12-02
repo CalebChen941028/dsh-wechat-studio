@@ -6,6 +6,8 @@
  * Falls back to the caller's localStorage path when IndexedDB is unavailable.
  */
 
+import { hasStudioStorage, withStudioStorage } from './studio-storage.mjs'
+
 const DOC_DB_NAME = 'dsh-wechat-studio-docs'
 const DOC_STORE_NAME = 'state'
 const DOC_SNAPSHOT_STORE = 'snapshots'
@@ -16,6 +18,9 @@ const DOC_ROW_ID = 'docs'
 
 let docDbPromise
 let docLoadingPromise
+let studioDocRevision
+let studioActiveId = ''
+let studioDocWrite = Promise.resolve()
 
 function hasDocIndexedDb() {
   try {
@@ -46,7 +51,7 @@ function openDocDb() {
   return docDbPromise
 }
 
-function withDocStore(mode, run, storeName = DOC_STORE_NAME) {
+function withLocalDocStore(mode, run, storeName = DOC_STORE_NAME) {
   return openDocDb().then(db => {
     if (db === null) return null
     return new Promise((resolve) => {
@@ -59,8 +64,7 @@ function withDocStore(mode, run, storeName = DOC_STORE_NAME) {
           request.onerror = () => { result = null }
         }
         tx.oncomplete = () => resolve(result)
-        tx.onerror = () => resolve(result)
-        tx.onabort = () => resolve(result)
+        tx.onerror = tx.onabort = () => resolve(null)
       } catch {
         resolve(null)
       }
@@ -68,10 +72,24 @@ function withDocStore(mode, run, storeName = DOC_STORE_NAME) {
   }).catch(() => null)
 }
 
+function withDocStore(mode, run, storeName = DOC_STORE_NAME) {
+  if (hasStudioStorage()) return withStudioStorage(storeName, run).catch(() => null)
+  return withLocalDocStore(mode, run, storeName)
+}
+
+export function studioDocLocation() {
+  return { activeId: studioActiveId, exists: studioDocRevision > 0 }
+}
+
 /** Load stored drafts; null when IndexedDB is unavailable or empty. */
 export function loadDocsFromDb() {
   if (docLoadingPromise !== undefined) return docLoadingPromise
-  docLoadingPromise = withDocStore('readonly', store => store.get(DOC_ROW_ID)).then(row => {
+  docLoadingPromise = withDocStore('readonly', store => store.get(DOC_ROW_ID)).then(async row => {
+    if (hasStudioStorage() && row !== null) {
+      studioDocRevision = row?.revision ?? 0
+      studioActiveId = row?.activeId ?? ''
+      if (row === undefined) row = await withLocalDocStore('readonly', store => store.get(DOC_ROW_ID))
+    }
     if (row === null || row === undefined || !Array.isArray(row.items)) return null
     const items = row.items.filter(entry => entry && typeof entry.id === 'string' && typeof entry.text === 'string')
     return items.length === 0 ? null : items
@@ -80,15 +98,42 @@ export function loadDocsFromDb() {
 }
 
 /** Persist the full draft array as one record. */
-export async function saveDocsToDb(items) {
+export async function saveDocsToDb(items, activeId) {
   if (!Array.isArray(items)) return false
-  const result = await withDocStore('readwrite', store => store.put({ id: DOC_ROW_ID, items, updatedAt: Date.now() }))
+  const row = { id: DOC_ROW_ID, items, activeId, updatedAt: Date.now() }
+  if (hasStudioStorage()) {
+    const write = studioDocWrite.then(async () => {
+      if (studioDocRevision === undefined) return false
+      const next = await withDocStore('readwrite', store => store.put({ ...row, revision: studioDocRevision }))
+      if (!Number.isSafeInteger(next)) return false
+      studioDocRevision = next
+      studioActiveId = activeId ?? ''
+      return true
+    })
+    studioDocWrite = write
+    return write
+  }
+  const result = await withDocStore('readwrite', store => store.put(row))
   return result !== null && result !== undefined
 }
 
 /** Remove the stored draft array (not used by normal flows). */
 export async function clearDocsDb() {
   await withDocStore('readwrite', store => store.delete(DOC_ROW_ID))
+}
+
+/** Markdown that can still be opened or restored, including in another tab. */
+export async function readRetainedImageTexts() {
+  const [current, snapshots, ledger, snippets] = await Promise.all([
+    withDocStore('readonly', store => store.get(DOC_ROW_ID)),
+    withDocStore('readonly', store => store.getAll(), DOC_SNAPSHOT_STORE),
+    withDocStore('readonly', store => store.getAll(), DOC_LEDGER_STORE),
+    withDocStore('readonly', store => store.getAll(), DOC_SNIPPET_STORE),
+  ])
+  // When any store could not be read, a reference might still exist there.
+  if ((current !== undefined && !Array.isArray(current?.items)) || ![snapshots, ledger, snippets].every(Array.isArray)) return null
+  return [...(current?.items ?? []), ...snapshots, ...ledger, ...snippets]
+    .map(item => item?.text).filter(value => typeof value === 'string')
 }
 
 

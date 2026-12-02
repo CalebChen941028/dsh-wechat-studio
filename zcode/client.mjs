@@ -1,0 +1,134 @@
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import { App } from '@modelcontextprotocol/ext-apps'
+import { AiError, prepareAiEdit, readAiEditResult } from '../host/ai.js'
+import { READ_ACTIONS, READ_TOOL, STORAGE_TOOL, WRITE_TOOL } from './protocol.mjs'
+
+const app = new App({ name: 'wechat-studio', version: STUDIO_VERSION }, {}, { autoResize: false })
+const drafts = new Set()
+const previewImages = new Map()
+let stagedDraft = null
+let Panel
+let locale = 'zh-CN'
+const root = createRoot(document.getElementById('studio'))
+
+function syncHostContext() {
+  const context = app.getHostContext()
+  locale = context?.locale ?? locale
+  document.documentElement.lang = locale
+  document.documentElement.dataset.theme = context?.theme ?? 'light'
+}
+
+app.onhostcontextchanged = syncHostContext
+app.ontoolresult = result => {
+  const draft = result?.structuredContent?.draft
+  if (typeof draft?.markdown !== 'string') return
+  stagedDraft = draft
+  for (const receive of drafts) receive(draft)
+}
+
+const connection = app.connect().then(syncHostContext)
+connection.catch(error => {
+  document.getElementById('connection-status').textContent = `ZCode 连接失败：${error.message}`
+})
+
+globalThis.wechatStudioHost = {
+  async storage(store, operations) {
+    await connection
+    const result = await app.callServerTool({ name: STORAGE_TOOL, arguments: { store, operations } })
+    const response = result.structuredContent
+    if (response?.ok !== true) throw new AiError(response?.code ?? 'storage-unavailable', '无法访问本地草稿库。')
+    return response.values
+  },
+  onDraft(receive) {
+    drafts.add(receive)
+    if (stagedDraft !== null) receive(stagedDraft)
+    return () => drafts.delete(receive)
+  },
+  dismissDraft(draft) { if (stagedDraft === draft) stagedDraft = null },
+  previewImageFallback(source) {
+    if (!previewImages.has(source)) {
+      if (previewImages.size >= 12) previewImages.delete(previewImages.keys().next().value)
+      const image = globalThis.wechatStudioHost.call('fetchRemoteImage', { url: source }, { timeoutMs: 30000 })
+        .then(value => value.dataUrl)
+        .catch(error => {
+          if (previewImages.get(source) === image) previewImages.delete(source)
+          throw error
+        })
+      previewImages.set(source, image)
+    }
+    return previewImages.get(source)
+  },
+  async call(action, payload, options = {}) {
+    await connection
+    const requestOptions = { timeout: options.timeoutMs ?? 45000, signal: options.signal }
+    if (action === 'aiEdit') {
+      if (!app.getHostCapabilities()?.sampling) {
+        throw new AiError('no-llm', '请在支持应用内模型调用的 ZCode 会话中打开工作台，也可以让对话里的 Agent 生成版式后送入面板。')
+      }
+      const request = prepareAiEdit(payload)
+      const thumbnails = request.images.filter(item => item.data).flatMap(item => [
+        { type: 'text', text: `正文第 ${item.index} 块的缩略图` },
+        { type: 'image', mimeType: 'image/jpeg', data: item.data },
+      ])
+      const sample = content => app.createSamplingMessage({
+        systemPrompt: request.system,
+        messages: [{ role: 'user', content }],
+        maxTokens: request.maxTokens, includeContext: 'none',
+      }, requestOptions)
+      const prompt = { type: 'text', text: request.prompt }
+      let usedThumbnails = thumbnails.length > 0
+      let result
+      try {
+        result = await sample(usedThumbnails ? [prompt, ...thumbnails] : prompt)
+      } catch (failure) {
+        if (!usedThumbnails || requestOptions.signal?.aborted || !/image|vision|modality|图片|视觉|多模态/i.test(failure.message)) throw failure
+        usedThumbnails = false
+        result = await sample(prompt)
+      }
+      if (result.stopReason === 'maxTokens') throw new AiError('response-truncated', '模型输出被截断，请缩小排版范围后重试。')
+      const content = Array.isArray(result.content) ? result.content : [result.content]
+      return { ...readAiEditResult(content.filter(item => item?.type === 'text').map(item => item.text).join(''), request, { model: result.model }),
+        ...(thumbnails.length > 0 ? { usedThumbnails } : {}) }
+    }
+    const name = READ_ACTIONS.includes(action) ? READ_TOOL : WRITE_TOOL
+    const response = await app.callServerTool({ name, arguments: { action, payload } }, requestOptions)
+    const envelope = response.structuredContent
+    if (envelope?.ok !== true) throw new AiError(envelope?.code ?? 'host-error', envelope?.message ?? response.content?.[0]?.text ?? '排版服务未返回结果。')
+    return envelope.value
+  },
+  async download(filename, content, mimeType) {
+    try {
+      await connection
+      if (app.getHostCapabilities()?.downloadFile) {
+        const data = typeof content === 'string' ? { text: content }
+          : { blob: btoa(Array.from(content, byte => String.fromCharCode(byte)).join('')) }
+        await app.downloadFile({ contents: [{ type: 'resource', resource: { uri: `file:///${encodeURIComponent(filename)}`, mimeType, ...data } }] })
+        return
+      }
+      const url = URL.createObjectURL(new Blob([content], { type: mimeType }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      await app.sendLog({ level: 'warning', data: `导出失败: ${error.message}` }).catch(() => {})
+    }
+  },
+}
+
+window.__ModuleLoader__ = {
+  load(registration) {
+    const studio = registration.factory(() => React)
+    studio.apply({
+      get: name => name === 'locale' ? { getLocale: () => ({ active: locale }) } : undefined,
+      effect: callback => callback(),
+      slots: {
+        inject: (key, callback) => callback(),
+        register: (options, component) => { if (options.name === 'main') Panel = component },
+      },
+    })
+    if (Panel) root.render(React.createElement(Panel))
+  },
+}

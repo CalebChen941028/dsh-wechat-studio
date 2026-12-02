@@ -1,0 +1,88 @@
+import { composeDesign, parseArticle } from './engine.mjs'
+import { buildArticle, estimateWechatDraft } from './render.mjs'
+import { requestsOpeningArtwork } from './artwork.mjs'
+
+const REVIEW_VIEWPORT = 320
+const layoutFindings = {
+  'narrow-text': ['正文栏太窄，长段落会频繁折行', '改用单栏，或缩小侧边插画、增加文字栏宽度。'],
+  'dense-table': ['表格在窄屏上会频繁折行', '合并次要列，或改用保留全部文字的逐项对照。'],
+  'invalid-image': ['图片缺少有效地址', '等待本地素材载入，或在编辑区重新插入图片。'],
+  'missing-opening-art': ['方案缺少要求的开场插画', '补绘开场插画，可放在封面内或主标题旁。'],
+  'html-limit': ['正文 HTML 已超过草稿接口限制', '简化嵌套组件或装饰样式，保留正文。'],
+  'html-near-limit': ['正文 HTML 接近草稿接口上限', '缩减重复装饰后再检查可用空间。'],
+}
+
+function layoutPaddingX(style) {
+  const values = String(style.padding ?? 0).trim().split(/\s+/)
+  const left = style.paddingLeft ?? values[3] ?? values[1] ?? values[0]
+  const right = style.paddingRight ?? values[1] ?? values[0]
+  const px = value => /^\d+(?:\.\d+)?(?:px)?$/.test(String(value)) ? parseFloat(value) : 0
+  return px(left) + px(right)
+}
+
+function layoutTextUnits(node) {
+  if (node == null) return 0
+  if (typeof node === 'string') {
+    let units = 0
+    for (const char of node) {
+      if (!/\s/.test(char)) units += char.codePointAt(0) < 128 ? 0.55 : 1
+    }
+    return units
+  }
+  return (node.children ?? []).reduce((sum, child) => sum + layoutTextUnits(child), 0)
+}
+
+/** Inspect the same inline-style tree used for preview and draft export. Block numbers are 1-based, excluding the title. */
+export function reviewArticleLayout(article, blocks, { design, openingArtwork = false } = {}) {
+  const body = blocks.filter(block => block.type !== 'title')
+  const found = new Map()
+  const add = (code, sourceIndex, level = 'warning') => {
+    const block = Number.isInteger(sourceIndex) ? sourceIndex + 1 : null
+    const [message, suggestion] = layoutFindings[code]
+    found.set(`${code}:${block}`, { code, block, level, message, suggestion, designFix: code !== 'invalid-image' && code !== 'dense-table' })
+  }
+
+  const visit = (node, parentWidth, parentSize, sourceIndex, inColumn) => {
+    if (node == null || typeof node === 'string') return
+    const { style = {}, tag, children = [] } = node
+    const blockIndex = node.sourceIndex ?? sourceIndex
+    const isColumn = style.display === 'inline-block' && /^\d+(?:\.\d+)?%$/.test(style.width)
+    const outerWidth = isColumn ? parentWidth * parseFloat(style.width) / 100 : parentWidth
+    const width = Math.max(0, outerWidth - layoutPaddingX(style))
+    const fontSize = parseFloat(style.fontSize) || parentSize
+    if (tag === 'img' && !node.attrs?.src) add('invalid-image', blockIndex, 'error')
+
+    if (node.sourceIndex !== undefined && (inColumn || isColumn) && width < fontSize * 9
+      && ['paragraph', 'quote', 'list'].includes(body[blockIndex]?.type) && layoutTextUnits(node) >= 42) {
+      add('narrow-text', blockIndex)
+    }
+    if (tag === 'table' && body[blockIndex]?.columns >= 4) {
+      const columns = body[blockIndex].columns
+      const dense = children.some(group => group.children.some(row => row.children.some(cell => {
+        const cellCapacity = Math.max(1, (width / columns - layoutPaddingX(cell.style)) / fontSize)
+        return layoutTextUnits(cell) > cellCapacity * 3
+      })))
+      if (dense) add('dense-table', blockIndex)
+    }
+    for (const child of children) visit(child, width, fontSize, blockIndex, inColumn || isColumn)
+  }
+  for (const root of article.nodes) visit(root, REVIEW_VIEWPORT, 16, null, false)
+
+  if (openingArtwork) {
+    const blueprint = design?.blueprint
+    const coverArtwork = blueprint?.cover?.enabled === true && blueprint.cover.artwork
+    if (!coverArtwork && !(article.title && blueprint?.artwork?.title)) add('missing-opening-art', null)
+  }
+
+  const html = estimateWechatDraft(article.nodes)
+  if (html.minimum.tooLarge) add('html-limit', null, 'error')
+  else if (html.estimate.characters >= 18000 || html.estimate.bytes >= 1024 * 1024) add('html-near-limit', null)
+
+  return { viewport: REVIEW_VIEWPORT, html, issues: [...found.values()].sort((a, b) => Number(b.level === 'error') - Number(a.level === 'error')) }
+}
+
+export function reviewLayoutInput({ markdown, title, custom, direction }) {
+  const { blocks } = parseArticle(markdown)
+  const design = composeDesign({ custom })
+  return reviewArticleLayout(buildArticle({ blocks, design, meta: { title } }), blocks, { design, openingArtwork: requestsOpeningArtwork(direction) })
+}

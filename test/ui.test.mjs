@@ -7,6 +7,8 @@ import { JSDOM } from 'jsdom'
 import { createCanvas, Image as CanvasImage } from '@napi-rs/canvas'
 import { IDBFactory } from 'fake-indexeddb'
 import { saveDocsToDb, saveSnapshot, appendLedgerEvent } from '../src/docdb.mjs'
+import { editorialArtwork } from '../src/artwork.mjs'
+import { Simulate } from 'react-dom/test-utils'
 import React from 'react'
 import ReactDOMClient from 'react-dom/client'
 
@@ -14,7 +16,7 @@ const { createRoot } = ReactDOMClient
 const h = React.createElement
 
 /** Mount the generated client bundle in jsdom and return the container. */
-async function mountPanel({ width = 1280, language = '', fetchImpl = null, seedDocs = null, idbFactory = null } = {}) {
+async function mountPanel({ width = 1280, language = '', fetchImpl = null, seedDocs = null, idbFactory = null, studioHost } = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'http://127.0.0.1:52889/',
     pretendToBeVisual: true,
@@ -44,6 +46,7 @@ async function mountPanel({ width = 1280, language = '', fetchImpl = null, seedD
     window,
     document: window.document,
     localStorage: window.localStorage,
+    wechatStudioHost: studioHost,
     navigator: window.navigator,
     location: window.location,
     console,
@@ -60,6 +63,8 @@ async function mountPanel({ width = 1280, language = '', fetchImpl = null, seedD
     URL,
     TextDecoder,
     TextEncoder,
+    atob,
+    btoa,
     HTMLElement: window.HTMLElement,
     Image: window.Image,
     FileReader: window.FileReader,
@@ -193,9 +198,173 @@ test('窄宽度下切换到单栏视图', async () => {
   const { dom, window, container, root } = await mountPanel({ width: 760 })
   try {
     await new Promise(resolve => setTimeout(resolve, 120))
-    assert.ok(container.querySelector('.ws-narrow') || container.querySelector('.ws-root'), 'panel renders in narrow mode')
-    const views = [...container.querySelectorAll('.ws-view-switch button, .ws-top .ws-btn')]
-    assert.ok(views.length > 0)
+    assert.ok(container.querySelector('.ws-narrow'), 'panel renders in narrow mode')
+    const views = [...container.querySelectorAll('.ws-seg button')]
+    assert.deepEqual(views.map(view => view.textContent), ['编辑', '预览', '设计'])
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('ZCode 等待草稿库期间就观察侧栏宽度，恢复后可用单栏切换', async () => {
+  const studioHost = { async storage(store, operations) {
+    return operations.map(({ type }) => type === 'put' ? 1 : type === 'getAll' ? [] : null)
+  } }
+  const { dom, window, container, root } = await mountPanel({ width: 400, studioHost })
+  try {
+    assert.ok(container.querySelector('.ws-narrow.ws-view-preview'))
+    const edit = [...container.querySelectorAll('.ws-seg button')].find(button => button.textContent === '编辑')
+    edit.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 40))
+    assert.ok(container.querySelector('.ws-narrow.ws-view-write'))
+    assert.equal(edit.getAttribute('aria-pressed'), 'true')
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('AI 海报先预览，可切换原稿和两版，应用后正文零改动', async () => {
+  const requests = []
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    if (body.action === 'aiEditStream') {
+      requests.push(body)
+      const alt = body.variation ? '夜读插画 B' : '夜读插画 A'
+      const artwork = { ...editorialArtwork('writing', { accent: body.variation ? '#913E29' : '#38564D' }), alt }
+      const value = { reply: alt, text: '此文字不会写入正文', design: { custom: { name: alt, blueprint: { cover: { enabled: true, style: 'poster', artwork } } } } }
+      return new Response(`data: ${JSON.stringify({ type: 'done', value })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+    }
+    return { ok: true, status: 200, async json() { return { ok: true, value: { configured: false } } } }
+  }
+  const { dom, window, container, root } = await mountPanel({ fetchImpl })
+  const click = async (name) => {
+    const button = [...container.querySelectorAll('button')].find(entry => entry.textContent.trim() === name)
+    assert.ok(button, name)
+    assert.equal(button.disabled, false, name)
+    button.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  try {
+    const original = container.querySelector('textarea.ws-editor').value
+    await click('AI')
+    await click('海报插画')
+    assert.equal(requests[0].visual, 'poster')
+    assert.equal(requests[0].purpose, 'layout')
+    assert.ok(container.querySelector('.ws-article img[alt="夜读插画 A"]'))
+    assert.doesNotMatch(container.querySelector('.ws-brand .ws-badge').textContent, /夜读插画 A/)
+    await click('当前')
+    assert.equal(container.querySelector('.ws-article img[alt="夜读插画 A"]'), null)
+    await click('再生成一版')
+    assert.equal(requests[1].variation, true)
+    assert.ok(container.querySelector('.ws-article img[alt="夜读插画 B"]'))
+    await click('应用所选版式')
+    assert.match(container.querySelector('.ws-brand .ws-badge').textContent, /夜读插画 B/)
+    assert.equal(container.querySelector('textarea.ws-editor').value, original)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('AI 可接收整页背景指令并预览，在装饰页可将背景改成普通图', async () => {
+  const requests = []
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    if (body.action === 'aiEditStream') {
+      requests.push(body)
+      const alternate = requests.length > 1
+      const custom = { name: alternate ? '更浅的纤纸' : '纤纸与线稿', palette: { bg: '#FCF3E3', accent: '#3B5249' }, blueprint: { artwork: {
+        page: { repeat: true, strength: alternate ? 0.18 : 0.45, artwork: { background: '#E4BFAA', texture: { kind: 'fibers', amount: 0.25 } } },
+      } } }
+      const result = { type: 'done', value: { design: { custom }, text: '保留原稿' } }
+      return new Response(`data: ${JSON.stringify(result)}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+    }
+    return { ok: true, status: 200, async json() { return { ok: true, value: { configured: false } } } }
+  }
+  const { dom, window, container, root } = await mountPanel({ fetchImpl })
+  const click = async (name) => {
+    const button = [...container.querySelectorAll('button')].find(item => item.textContent.trim() === name)
+    assert.ok(button, name)
+    assert.equal(button.disabled, false, name)
+    button.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 120))
+  }
+  try {
+    const original = container.querySelector('textarea.ws-editor').value
+    await click('AI')
+    const input = container.querySelector('.ws-chat-compose textarea')
+    input.value = '整页用淡米色纸纹，保留正文。'
+    Simulate.change(input)
+    await new Promise(resolve => setTimeout(resolve, 80))
+    await click('发送')
+    assert.equal(requests[0].purpose, 'layout')
+    assert.equal(requests[0].visual, 'illustration')
+    assert.equal(requests[0].instruction, '整页用淡米色纸纹，保留正文。')
+    assert.match(container.querySelector('.ws-article').style.backgroundImage, /data:image\/png/)
+    assert.doesNotMatch(container.querySelector('.ws-brand .ws-badge').textContent, /纤纸与线稿/)
+    input.value = '再淡一点。'
+    Simulate.change(input)
+    await new Promise(resolve => setTimeout(resolve, 80))
+    await click('继续改这版')
+    assert.equal(requests[1].mode, 'refine')
+    assert.equal(requests[1].design.custom.name, '纤纸与线稿')
+    assert.equal([...container.querySelectorAll('.ws-chip')].find(item => item.textContent === '方案 B')?.getAttribute('aria-pressed'), 'true')
+    await click('应用所选版式')
+    assert.match(container.querySelector('.ws-brand .ws-badge').textContent, /更浅的纤纸/)
+    await click('装饰')
+    assert.match(container.querySelector('.ws-artwork-row').textContent, /整页背景/)
+    await click('把背景图转成普通插图')
+    assert.equal(container.querySelector('.ws-article').style.backgroundImage, '')
+    assert.ok(container.querySelector('.ws-article img[src^="data:image/png"]'))
+    assert.equal(container.querySelector('textarea.ws-editor').value, original)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('缺开场插画的方案可交 AI 修整，原稿和已应用版式不变', async () => {
+  const requests = []
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    if (body.action !== 'aiEditStream') return Response.json({ ok: true, value: { configured: false } })
+    requests.push(body)
+    const artwork = requests.length > 1 ? editorialArtwork('writing', {}) : undefined
+    const custom = { name: '城郊杂志', blueprint: { cover: { enabled: true, style: 'magazine', artwork } } }
+    const value = { design: { custom }, openingArtwork: true }
+    return new Response(`data: ${JSON.stringify({ type: 'done', value })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+  }
+  const { dom, window, container, root } = await mountPanel({ fetchImpl })
+  const click = name => {
+    const button = [...container.querySelectorAll('button')].find(entry => entry.textContent.trim() === name)
+    assert.ok(button && !button.disabled, name)
+    button.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  }
+  const waitFor = async predicate => {
+    for (let index = 0; index < 30; index += 1) {
+      if (predicate()) return
+      await new Promise(resolve => setTimeout(resolve, 40))
+    }
+    assert.fail('版式审校没有更新')
+  }
+  try {
+    const original = container.querySelector('textarea.ws-editor').value
+    click('AI')
+    const input = container.querySelector('.ws-chat-compose textarea')
+    input.value = '画一张开场插画。'
+    Simulate.change(input)
+    await waitFor(() => [...container.querySelectorAll('button')].some(entry => entry.textContent === '只排版' && !entry.disabled))
+    click('只排版')
+    await waitFor(() => container.querySelector('.ws-layout-review')?.textContent.includes('方案缺少要求的开场插画'))
+    click('让 AI 修整版式')
+    await waitFor(() => container.querySelector('.ws-layout-review')?.textContent.includes('检查通过'))
+    assert.equal(requests[1].mode, 'refine')
+    assert.match(requests[1].instruction, /补绘开场插画/)
+    assert.equal(requests[1].design.custom.name, '城郊杂志')
+    assert.equal(requests[1].text, original)
+    assert.doesNotMatch(container.querySelector('.ws-brand .ws-badge').textContent, /城郊杂志/)
   } finally {
     root.unmount()
     dom.window.close()
@@ -546,6 +715,35 @@ const scopeSeed = [{
   createdAt: 1,
   updatedAt: 1,
 }]
+
+test('组件库把相邻插画排在一行，图注按钮仍定位各自图片，撤销保留原稿', async () => {
+  const text = '# 图版\n\n![甲图](https://example.com/a.png)\n\n![乙图](https://example.com/b.png)\n\n补充说明。'
+  const { dom, window, container, root } = await mountPanel({ seedDocs: [{ ...scopeSeed[0], text }] })
+  const click = button => button.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  try {
+    click([...container.querySelectorAll('button')].find(button => button.textContent.trim() === '组件库'))
+    await new Promise(resolve => setTimeout(resolve, 60))
+    const pair = [...container.querySelectorAll('.ws-component-card')].find(button => button.textContent.includes('并排双图'))
+    assert.equal(pair.disabled, false)
+    click(pair)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const first = container.querySelector('.ws-article [data-block="0"]')
+    const second = container.querySelector('.ws-article [data-block="1"]')
+    assert.equal(first.parentElement.style.display, 'inline-block')
+    assert.equal(second.parentElement.parentElement, first.parentElement.parentElement)
+    click(second.querySelector('button[title="编辑图注"]'))
+    await new Promise(resolve => setTimeout(resolve, 80))
+    assert.equal(second.querySelector('.ws-caption-editor input').value, '乙图')
+    assert.equal(container.querySelector('.ws-editor').value, text)
+    click(container.querySelector('button[title="撤销"]'))
+    await new Promise(resolve => setTimeout(resolve, 80))
+    assert.notEqual(container.querySelector('.ws-article [data-block="0"]').parentElement.style.display, 'inline-block')
+    assert.equal(container.querySelector('.ws-editor').value, text)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
 
 test('AI 只把选中的段落发给模型并只改这一段', async () => {
   let seenText = ''

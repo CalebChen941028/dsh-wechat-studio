@@ -2,6 +2,7 @@ function TopBar(props) {
   const { store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen, onCopy, onOpenDesign, onImportDocument, toast, appearance, setAppearance, onHelp } = props
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
+  const cover = design.blueprint?.cover
   React.useEffect(() => {
     if (!appearanceOpen && !menuOpen) return undefined
     const onPointerDown = (event) => {
@@ -17,19 +18,28 @@ function TopBar(props) {
 
   const exportHtml = () => {
     const tree = buildArticle({
-      blocks: parseArticle(expandImageRefs(store.doc.text)).blocks,
+      blocks: parseArticle(store.doc.text).blocks,
       design,
       meta: { title: store.doc.meta.title, author: store.doc.meta.author, date: formatDate(store.doc.updatedAt), readingMinutes: features.readingMinutes },
+      resolveImage: expandImageRefs,
     })
-    downloadFile(`${(store.doc.meta.title || 'wechat-article').slice(0, 40)}.html`, serializeNodes(tree.nodes), 'text/html;charset=utf-8')
+    downloadFile(`${(store.doc.meta.title || 'wechat-article').slice(0, 40)}.html`, serializeNodes(tree.nodes, { compact: true }), 'text/html;charset=utf-8')
     setMenuOpen(false)
   }
   const exportMarkdown = () => {
     downloadFile(`${(store.doc.meta.title || 'wechat-article').slice(0, 40)}.md`, expandImageRefs(store.doc.text), 'text/markdown;charset=utf-8')
     setMenuOpen(false)
   }
+  const exportArtwork = () => {
+    const illustration = renderArtworkPng(cover.artwork)
+    if (illustration) downloadPng('wechat-illustration.png', illustration.dataUrl)
+    setMenuOpen(false)
+  }
   const exportJson = () => {
-    downloadFile('wechat-studio-draft.json', JSON.stringify({ ...store.doc, text: expandImageRefs(store.doc.text) }, null, 2), 'application/json;charset=utf-8')
+    const current = store.doc
+    const text = expandImageRefs(current.text)
+    const exportedDesign = rebindComponentImages(current.design, componentBlocks(current.text), componentBlocks(text))
+    downloadFile('wechat-studio-draft.json', JSON.stringify({ ...current, text, design: exportedDesign }, null, 2), 'application/json;charset=utf-8')
     setMenuOpen(false)
   }
   const importFile = async (event) => {
@@ -45,8 +55,9 @@ function TopBar(props) {
       const parsed = JSON.parse(content)
       if (!parsed || typeof parsed.text !== 'string') throw new Error(t('这个 JSON 里没有可用的正文'))
       const importedText = await materializeInlineImages(parsed.text, { kind: 'import' })
-      bumpImages()
-      store.addDoc(importedText, parsed.design, parsed.meta)
+      props.onImagesChanged?.()
+      const importedDesign = rebindComponentImages(parsed.design, componentBlocks(parsed.text), componentBlocks(importedText))
+      store.addDoc(importedText, importedDesign, parsed.meta)
       toast(`已导入「${parsed.meta?.title || t('未命名草稿')}」`, 'success')
     } catch (error) {
       toast(error.message || t('导入失败'), 'error')
@@ -60,11 +71,11 @@ function TopBar(props) {
       compact ? null : h('span', { className: 'ws-badge' }, t(design.themeName)),
     ),
     narrow
-      ? h('div', { className: 'ws-seg' },
-        h('button', { type: 'button', className: narrowView === 'write' ? 'on' : '', onClick: () => setNarrowView('write') }, t('编辑')),
-        h('button', { type: 'button', className: narrowView === 'preview' ? 'on' : '', onClick: () => setNarrowView('preview') }, t('预览')),
-        h('button', { type: 'button', className: narrowView === 'design' ? 'on' : '', onClick: () => setNarrowView('design') }, t('设计')),
-      )
+      ? h('div', { className: 'ws-seg', role: 'group', 'aria-label': t('工作台视图') },
+        [['write', t('编辑')], ['preview', t('预览')], ['design', t('设计')]].map(([view, label]) => h('button', {
+          key: view, type: 'button', className: narrowView === view ? 'on' : '', 'aria-pressed': narrowView === view,
+          onClick: () => setNarrowView(view),
+        }, label)))
       : null,
     h('div', { className: 'ws-top-spacer' }),
     !narrow
@@ -143,6 +154,7 @@ function TopBar(props) {
       menuOpen
         ? h('div', { className: 'ws-menu', onMouseLeave: () => setMenuOpen(false) },
           h('button', { type: 'button', onClick: exportHtml }, h(Icon, { name: 'download', size: 14 }), t('导出 HTML')),
+          cover?.enabled && cover.artwork ? h('button', { type: 'button', onClick: exportArtwork }, h(Icon, { name: 'download', size: 14 }), t('导出主插画')) : null,
           h('button', { type: 'button', onClick: exportMarkdown }, h(Icon, { name: 'download', size: 14 }), t('导出 Markdown')),
           h('button', { type: 'button', onClick: exportJson }, h(Icon, { name: 'download', size: 14 }), t('导出草稿 JSON')),
           h('button', { type: 'button', onClick: () => fileRef.current?.click() }, h(Icon, { name: 'upload', size: 14 }), t('导入 .md / .txt / .json')),
@@ -158,6 +170,19 @@ function TopBar(props) {
 /* ------------------------------------------------------------------ *
  * Left rail: drafts, title, toolbar, editor
  * ------------------------------------------------------------------ */
+
+/** Process serially to keep image order and avoid decoding several large files at once. */
+async function imageMarkdownFromFiles(files, maxEdge) {
+  const lines = []
+  for (const file of files) {
+    const raw = await readFileAsDataUrl(file)
+    const compressed = await compressImage(raw, maxEdge)
+    const alt = String(file.name || t('配图')).replace(/\.[^.]+$/, '').replace(/[\[\]\r\n]/g, ' ').trim()
+    const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
+    lines.push(`![${alt}](${ref})`)
+  }
+  return lines.join('\n\n')
+}
 
 function DocRail(props) {
   const { store, parsed, features, textareaRef, toast, selectedBlock, setSelectedBlock, onGoToBlock, onEditorCaret, onOpenSnippets, onOpenImages, onImportDocument, onContentPasted, onOpenAi, onImagesChanged } = props
@@ -211,16 +236,27 @@ function DocRail(props) {
     })
   }
 
-  const insertImageFile = async (file) => {
-    if (!file) return
+  const insertImageFiles = async (files) => {
+    if (files.length === 0) return
+    const element = textareaRef.current
+    if (!element) return
+    const { selectionStart: start, selectionEnd: end } = element
     try {
-      const raw = await readFileAsDataUrl(file)
-      const compressed = await compressImage(raw, 720)
-      const alt = String(file.name ?? t('配图')).replace(/\.[^.]+$/, '') || t('配图')
-      const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
-      insertText(`\n\n![${alt}](${ref})\n\n`)
-      if (typeof onImagesChanged === 'function') onImagesChanged()
-      toast('图片已插入正文，发布时会自动转存到微信 CDN', 'success')
+      const images = await imageMarkdownFromFiles(files, 1200)
+      const current = store.getDoc()
+      if (current.id !== doc.id) return
+      const unchanged = current.text === doc.text
+      const insertAt = unchanged ? start : current.text.length
+      const resumeAt = unchanged ? end : insertAt
+      const snippet = `\n\n${images}\n\n`
+      store.updateDoc(state => ({ ...state, text: `${state.text.slice(0, insertAt)}${snippet}${state.text.slice(resumeAt)}` }))
+      onImagesChanged?.()
+      requestAnimationFrame(() => {
+        if (textareaRef.current !== element || store.getDoc().id !== doc.id) return
+        element.focus()
+        element.setSelectionRange(insertAt + snippet.length, insertAt + snippet.length)
+      })
+      toast(t('已插入 {count} 张图片', { count: files.length }), 'success')
     } catch (error) {
       toast(error.message || t('图片处理失败'), 'error')
     }
@@ -360,9 +396,10 @@ function DocRail(props) {
     onDrop: event => {
       event.preventDefault()
       setDragging(false)
-      const file = event.dataTransfer?.files?.[0]
+      const files = Array.from(event.dataTransfer?.files ?? [])
+      const file = files[0]
       if (!file) return
-      if (String(file.type).startsWith('image/')) insertImageFile(file)
+      if (files.every(entry => /^image\//.test(entry.type))) insertImageFiles(files)
       else onImportDocument(file)
     },
   },
@@ -410,11 +447,12 @@ function DocRail(props) {
           ref: imageRef,
           type: 'file',
           accept: 'image/*',
+          multiple: true,
           style: { display: 'none' },
           onChange: event => {
-            const file = event.target.files?.[0]
+            const files = Array.from(event.target.files ?? [])
             event.target.value = ''
-            if (file) insertImageFile(file)
+            insertImageFiles(files)
           },
         }),
       ),
@@ -489,10 +527,10 @@ function DocRail(props) {
         meta: current.meta.sample === true ? { ...current.meta, sample: false } : current.meta,
       }), { coalesce: 'text' }),
       onPaste: event => {
-        const imageFile = Array.from(event.clipboardData?.files ?? []).find(file => String(file.type).startsWith('image/'))
-        if (imageFile) {
+        const images = Array.from(event.clipboardData?.files ?? []).filter(file => /^image\//.test(file.type))
+        if (images.length > 0) {
           event.preventDefault()
-          insertImageFile(imageFile)
+          insertImageFiles(images)
           return
         }
         const pasted = event.clipboardData?.getData('text') ?? ''
@@ -734,7 +772,9 @@ function PreviewStage(props) {
       context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height)
       const compressed = await compressImage(canvas.toDataURL('image/jpeg', 0.9), 1200)
       const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
-      store.updateDoc(current => ({ ...current, text: replaceImageSource(current.text, block.lines[0], ref) }))
+      if (store.getDoc().id !== doc.id || store.getDoc().text !== doc.text) throw new Error(t('正文已改动，请重新选择图片'))
+      const next = replaceImageSource(doc.text, block.lines[0], ref)
+      store.updateDoc(current => ({ ...current, text: next, design: rebindComponentImages(current.design, componentBlocks(current.text), componentBlocks(next)) }))
       if (typeof onImagesChanged === 'function') onImagesChanged()
       setCropBlock(null)
       toast(t('图片已裁剪'))
@@ -755,42 +795,45 @@ function PreviewStage(props) {
     try {
       const raw = await readFileAsDataUrl(file)
       const compressed = await compressImage(raw, 1200)
-      const alt = String(file.name ?? t('配图')).replace(/\.[^.]+$/, '') || t('配图')
       const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
-      const lines = doc.text.split('\n')
-      const next = [
-        ...lines.slice(0, block.lines[0]),
-        `![${alt}](${ref})`,
-        ...lines.slice(block.lines[1] + 1),
-      ].join('\n')
-      store.updateDoc(current => ({ ...current, text: next }))
+      if (store.getDoc().id !== doc.id || store.getDoc().text !== doc.text) throw new Error(t('正文已改动，请重新选择图片'))
+      const next = replaceImageSource(doc.text, block.lines[0], ref)
+      store.updateDoc(current => ({ ...current, text: next, design: rebindComponentImages(current.design, componentBlocks(current.text), componentBlocks(next)) }))
       if (typeof onImagesChanged === 'function') onImagesChanged()
       toast('图片已替换')
     } catch (error) {
       toast(error.message || t('图片处理失败'), 'error')
     }
   }
-  const insertPreviewImage = async (file) => {
-    if (!file) return
+  const insertPreviewImages = async (files) => {
+    if (files.length === 0) return
     try {
-      const raw = await readFileAsDataUrl(file)
-      const compressed = await compressImage(raw, 1200)
-      const alt = String(file.name ?? t('配图')).replace(/\.[^.]+$/, '') || t('配图')
-      const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
+      const images = await imageMarkdownFromFiles(files, 1200)
+      const current = store.getDoc()
+      if (current.id !== doc.id) return
+      const firstImage = componentBlocks(current.text).length
       store.updateDoc(current => ({
         ...current,
-        text: `${current.text.trimEnd()}${current.text.trim() === '' ? '' : '\n\n'}![${alt}](${ref})`,
+        text: [current.text.trimEnd(), images].filter(Boolean).join('\n\n'),
       }))
-      if (typeof onImagesChanged === 'function') onImagesChanged()
-      toast('插图已加到正文末尾')
+      onImagesChanged?.()
+      setSelectedBlock(firstImage)
+      toast(t('已插入 {count} 张图片', { count: files.length }), 'success')
     } catch (error) {
       toast(error.message || t('图片处理失败'), 'error')
     }
   }
   const root = article.nodes[0]
-  const blockStart = Number.isInteger(article.blockStart) ? article.blockStart : (article.title !== '' ? 1 : 0)
-  const blockMap = Array.isArray(article.blockMap) ? article.blockMap : null
   const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
+  const adjustPreviewComponent = (indexes, patch) => store.updateDesign(saved => {
+    const source = resolveComponents(componentBlocks(store.getDoc().text), saved.custom?.blueprint?.components)
+    const target = source.find(entry => entry.indexes[0] === indexes[0] && entry.indexes.at(-1) === indexes.at(-1))
+    if (!target) return saved
+    const components = source.map(entry => entry !== target ? entry.component : {
+      ...entry.component, ...patch, style: { ...entry.component.style, ...patch.style },
+    })
+    return { ...saved, custom: { ...saved.custom, blueprint: { ...saved.custom.blueprint, components } } }
+  })
 
   const moveBlock = (index, direction) => {
     const blocks = parsed.blocks
@@ -893,27 +936,32 @@ function PreviewStage(props) {
 
   return h('section', { className: 'ws-mid' },
     h('div', { className: 'ws-stage' },
+      props.layoutPreview ? h('div', { className: 'ws-layout-preview-status', role: 'status' },
+        h(Icon, { name: 'palette', size: 14 }), t('正在预览 {name}', { name: props.layoutPreview })) : null,
       h(WechatPhoneChrome, { brand: surfaceBrand, source: surface === 'article' ? source : '', empty: doc.text.trim() === '' && surface === 'article', device, surface },
         surface === 'article' ? h(ArticleBody, {
-          root, blockStart, blockMap, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel,
+          root, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage,
           captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption,
           dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage,
-          aiHashes, lockedHashes, toggleLock,
+          aiHashes, lockedHashes, toggleLock, onOpenComponents: props.onOpenComponents,
+          markedBlocks: props.markedBlocks, onSelectPreviewBlock: props.onSelectPreviewBlock,
+          onAdjustComponent: props.layoutPreview ? undefined : adjustPreviewComponent,
         }) : h(SurfacePreview, { surface, title: surfaceTitle, digest: surfaceDigest, cover: surfaceCover, account: surfaceAccount, date }),
       ),
       h('input', {
         ref: previewImageRef,
         type: 'file',
         accept: 'image/*',
+        multiple: true,
         style: { display: 'none' },
         onChange: event => {
-          const file = event.target.files?.[0]
+          const files = Array.from(event.target.files ?? [])
           const replaceIndex = pendingReplaceRef.current
           pendingReplaceRef.current = null
           event.target.value = ''
-          if (!file) return
-          if (replaceIndex !== null) replaceImageFile(replaceIndex, file)
-          else insertPreviewImage(file)
+          if (files.length === 0) return
+          if (replaceIndex !== null) replaceImageFile(replaceIndex, files[0])
+          else insertPreviewImages(files)
         },
       }),
       h('div', { className: 'ws-stage-bar' },
@@ -926,6 +974,8 @@ function PreviewStage(props) {
           }, label)),
         ),
         h('button', { type: 'button', className: 'ws-mini-btn', onClick: () => previewImageRef.current?.click() }, t('插入图片')),
+        h('button', { type: 'button', className: 'ws-mini-btn', onClick: props.onOpenComponents }, t('组件库')),
+        props.markedBlocks ? h('span', { className: 'ws-stage-chip' }, t('已选 {count} 块', { count: props.markedBlocks[1] - props.markedBlocks[0] + 1 })) : null,
         h('div', { className: 'ws-device-switch' },
           h('button', { type: 'button', className: 'ws-device-btn' + (device !== 'android' ? ' on' : ''), onClick: () => setDevice('iphone') }, 'iPhone'),
           h('button', { type: 'button', className: 'ws-device-btn' + (device === 'android' ? ' on' : ''), onClick: () => setDevice('android') }, 'Android'),
@@ -994,25 +1044,21 @@ function SurfacePreview({ surface, title, digest, cover, account, date }) {
 }
 
 function ArticleBody(props) {
-  const { root, blockStart, blockMap, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage, captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption, dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage, aiHashes, lockedHashes, toggleLock } = props
+  const { root, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage, captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption, dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage, aiHashes, lockedHashes, toggleLock, onOpenComponents } = props
   const [hovered, setHovered] = React.useState(null)
   const children = root.children
 
-  return h('div', {
-    className: 'ws-article',
-    style: root.style,
-  }, children.map((child, index) => {
-    const blockIndex = Array.isArray(blockMap) ? (blockMap[index] ?? -1) : index - blockStart
-    const block = blockIndex >= 0 && blockIndex < sourceBlocks.length ? sourceBlocks[blockIndex] : null
-    const content = nodesToReact([child], h)
-    if (!block) return h('div', { key: index, className: 'ws-block' }, content)
+  const decorate = (content, blockIndex) => {
+    const block = sourceBlocks[blockIndex]
+    if (!block) return content
     const isSelected = selectedBlock === blockIndex
+    const marked = props.markedBlocks !== null && props.markedBlocks !== undefined && blockIndex >= props.markedBlocks[0] && blockIndex <= props.markedBlocks[1]
     const blockHash = hashBlock(block.text)
     const isAi = aiHashes.includes(blockHash)
     const isLocked = lockedHashes.includes(blockHash)
     return h('div', {
-      key: index,
-      className: 'ws-block' + (isSelected ? ' selected' : '') + (hovered === blockIndex ? ' hovered' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
+      key: `source-${blockIndex}`,
+      className: 'ws-block' + (isSelected || marked ? ' selected' : '') + (hovered === blockIndex ? ' hovered' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
       'data-block': blockIndex,
       draggable: true,
       onDragStart: () => setDragIndex(blockIndex),
@@ -1021,7 +1067,7 @@ function ArticleBody(props) {
       onDrop: event => { event.preventDefault(); moveBlockTo(dragIndex, blockIndex) },
       onMouseEnter: () => setHovered(blockIndex),
       onMouseLeave: () => setHovered(value => (value === blockIndex ? null : value)),
-      onClick: () => setSelectedBlock(isSelected ? null : blockIndex),
+      onClick: event => props.onSelectPreviewBlock ? props.onSelectPreviewBlock(blockIndex, event.shiftKey) : setSelectedBlock(isSelected ? null : blockIndex),
     },
     isSelected ? h('div', { className: 'ws-block-tag' }, `${isLocked ? `${t('锁定')} · ` : ''}${isAi ? `${t('AI 改写')} · ` : ''}${blockLabel(block)}`) : null,
     (isAi || isLocked) ? h('span', { className: 'ws-block-origin' }, isLocked ? t('锁定') : t('AI 改写')) : null,
@@ -1058,6 +1104,7 @@ function ArticleBody(props) {
       )
       : null,
     h('div', { className: 'ws-block-tools' },
+      h('button', { type: 'button', title: t('设置本段组件'), onClick: event => { event.stopPropagation(); setSelectedBlock(blockIndex); onOpenComponents() } }, h(Icon, { name: 'palette', size: 12 })),
       block.type === 'image' ? h('button', { type: 'button', title: t('裁剪图片'), onClick: event => { event.stopPropagation(); setCropBlock(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
       block.type === 'image' ? h('button', { type: 'button', title: t('编辑图注'), onClick: event => { event.stopPropagation(); startCaption(blockIndex) } }, h(Icon, { name: 'pen', size: 12 })) : null,
       block.type === 'image' ? h('button', { type: 'button', title: t('替换图片'), onClick: event => { event.stopPropagation(); replaceImage(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
@@ -1068,6 +1115,31 @@ function ArticleBody(props) {
       h('button', { type: 'button', title: t('删除这一段'), onClick: event => { event.stopPropagation(); removeBlock(blockIndex) } }, h(Icon, { name: 'trash', size: 12 })),
     ),
     )
+  }
+  const previewImageFallback = globalThis.wechatStudioHost?.previewImageFallback
+  const onImageError = typeof previewImageFallback !== 'function' ? undefined : event => {
+    const target = event.target
+    const source = target.tagName === 'IMG' ? target.getAttribute('src') : ''
+    if (!/^https?:\/\//i.test(source ?? '')) return
+    previewImageFallback(source).then(url => {
+      if (target.isConnected && target.getAttribute('src') === source && safeImageSource(url)) target.src = url
+    }).catch(() => {})
+  }
+  return h('div', { className: 'ws-article', style: articleNodeStyle(root), onError: onImageError }, children.map((child, index) => {
+    const [content] = nodesToReact([child], h, decorate)
+    if (child.component && child.componentRange?.includes(selectedBlock) && props.onAdjustComponent && child.componentRange.length > 1) {
+      const spec = child.componentSpec
+      const split = spec.layout === 'columns' && spec.columns !== 3
+      return h('div', { key: index, className: 'ws-component-visual' },
+        h('div', { className: 'ws-component-visual-tools', 'aria-label': t('组件调节') },
+          split ? h('label', null, t('列宽'), h('input', { type: 'range', min: 34, max: 66, value: spec.split ?? 50,
+            onChange: event => props.onAdjustComponent(child.componentRange, { split: Number(event.target.value) }) })) : null,
+          h('label', null, t('间距'), h('input', { type: 'range', min: 0, max: 30, value: spec.style.gap ?? 12,
+            onChange: event => props.onAdjustComponent(child.componentRange, { style: { gap: Number(event.target.value) } }) })),
+        ), content)
+    }
+    if (child.sourceIndex !== undefined || child.component === true) return React.cloneElement(content, { key: index })
+    return h('div', { key: index, className: 'ws-block' }, content)
   }))
 }
 
@@ -1079,6 +1151,7 @@ const TABS = [
   { id: 'ai', label: t('AI') },
   { id: 'theme', label: t('设计') },
   { id: 'type', label: t('排版') },
+  { id: 'components', label: t('组件') },
   { id: 'decor', label: t('装饰') },
   { id: 'publish', label: t('发布') },
 ]

@@ -38,6 +38,7 @@ function cssColorIsDark(value) {
 function detectHostDark() {
   try {
     const root = document.documentElement
+    if (root.dataset.theme === 'light' || root.dataset.theme === 'dark') return root.dataset.theme === 'dark'
     const styles = window.getComputedStyle(root)
     const base = styles.getPropertyValue('--dsw-alias-bg-base').trim()
     if (base !== '') return cssColorIsDark(base)
@@ -175,16 +176,13 @@ function useElementWidth(ref) {
   React.useEffect(() => {
     const element = ref.current
     if (!element) return undefined
-    setWidth(element.clientWidth)
+    const onResize = () => setWidth(element.clientWidth)
+    onResize()
     if (typeof ResizeObserver !== 'function') {
-      const onResize = () => setWidth(element.clientWidth)
       window.addEventListener('resize', onResize)
       return () => window.removeEventListener('resize', onResize)
     }
-    const observer = new ResizeObserver(entries => {
-      const entry = entries[0]
-      if (entry) setWidth(Math.round(entry.contentRect.width))
-    })
+    const observer = new ResizeObserver(onResize)
     observer.observe(element)
     return () => observer.disconnect()
   }, [ref])
@@ -207,6 +205,7 @@ function serializeDocs(docs) {
 }
 
 function useDocumentStore() {
+  const studioStorage = hasStudioStorage()
   const initialRef = React.useRef(null)
   if (initialRef.current === null) initialRef.current = loadStore()
   const [docs, setDocs] = React.useState(initialRef.current.docs)
@@ -217,6 +216,8 @@ function useDocumentStore() {
   const [hydrated, setHydrated] = React.useState(false)
   const [storageMode, setStorageMode] = React.useState('local')
   const [remoteNotice, setRemoteNotice] = React.useState(null)
+  const [layoutReview, setLayoutReview] = React.useState(null)
+  const savedStudioDocs = React.useRef(null)
   const channelRef = React.useRef(null)
   const tabIdRef = React.useRef(`tab-${Math.random().toString(36).slice(2, 9)}`)
   const docsRef = React.useRef(docs)
@@ -239,19 +240,21 @@ function useDocumentStore() {
       if (cancelled) return
       if (Array.isArray(stored) && stored.length > 0) {
         setDocs(stored)
-        let remembered = ''
-        try { remembered = localStorage.getItem(ACTIVE_KEY) ?? '' } catch { remembered = '' }
-        setActiveId((current) => (
-          stored.some(entry => entry.id === current) ? current
-            : stored.some(entry => entry.id === remembered) ? remembered
-              : stored[0].id
-        ))
+        const location = studioDocLocation()
+        let remembered = location.activeId
+        try { remembered ||= localStorage.getItem(ACTIVE_KEY) ?? '' } catch { /* private mode */ }
+        const id = stored.some(entry => entry.id === remembered) ? remembered
+          : stored.some(entry => entry.id === initial.activeId) ? initial.activeId : stored[0].id
+        setActiveId(current => !studioStorage && stored.some(entry => entry.id === current) ? current : id)
+        if (studioStorage && location.exists) savedStudioDocs.current = { docs: stored, activeId: id }
         setStorageMode('idb')
         setHydrated(true)
         return
       }
-      saveDocsToDb(serializeDocs(initial.docs)).then((saved) => {
+      saveDocsToDb(serializeDocs(initial.docs), initial.activeId).then((saved) => {
         if (cancelled) return
+        if (studioStorage && saved) savedStudioDocs.current = initial
+        if (studioStorage && !saved) setPersistError(true)
         setStorageMode(saved ? 'idb' : 'local')
         setHydrated(true)
         if (saved) {
@@ -264,12 +267,20 @@ function useDocumentStore() {
       if (!cancelled) { setStorageMode('local'); setHydrated(true) }
     })
     return () => { cancelled = true }
-  }, [])
+  }, [studioStorage])
 
   React.useEffect(() => {
     if (!hydrated) return undefined
+    if (studioStorage && savedStudioDocs.current?.docs === docs && savedStudioDocs.current.activeId === activeId) return undefined
     const timer = setTimeout(() => {
       const cleaned = serializeDocs(docs)
+      if (studioStorage) {
+        saveDocsToDb(cleaned, activeId).then(saved => {
+          if (saved) savedStudioDocs.current = { docs, activeId }
+          setPersistError(!saved)
+        })
+        return
+      }
       if (storageMode === 'idb') {
         saveDocsToDb(cleaned).then((saved) => {
           if (!saved) {
@@ -299,10 +310,10 @@ function useDocumentStore() {
       }
     }, 350)
     return () => clearTimeout(timer)
-  }, [docs, activeId, hydrated, storageMode])
+  }, [docs, activeId, hydrated, storageMode, studioStorage])
 
   React.useEffect(() => {
-    if (typeof BroadcastChannel !== 'function') return undefined
+    if (studioStorage || typeof BroadcastChannel !== 'function') return undefined
     const channel = new BroadcastChannel('dsh.wechat-studio.docs.v1')
     channelRef.current = channel
     channel.onmessage = (event) => {
@@ -316,7 +327,7 @@ function useDocumentStore() {
       if (newer) setRemoteNotice({ docs: data.docs, activeId: data.activeId })
     }
     return () => { channel.close(); channelRef.current = null }
-  }, [])
+  }, [studioStorage])
 
   React.useEffect(() => {
     if (!hydrated || channelRef.current === null) return undefined
@@ -339,8 +350,13 @@ function useDocumentStore() {
   const updateDoc = React.useCallback((updater, options = {}) => {
     const current = docRef.current
     if (!current) return
-    const next = typeof updater === 'function' ? updater(current) : updater
+    let next = typeof updater === 'function' ? updater(current) : updater
     if (next === undefined || next === null || next === current) return
+    if (next.text !== current.text && next.design === current.design && current.design?.custom?.blueprint?.components?.length > 0) {
+      const layout = reconcileEditedComponents(current.design, componentBlocks(current.text), componentBlocks(next.text))
+      if (layout.design !== next.design) next = { ...next, design: layout.design }
+      if (layout.needsReview > 0) setLayoutReview({ id: current.id, count: layout.needsReview })
+    }
     const now = Date.now()
     const coalesce = options.coalesce
     const shouldPush = options.history !== false
@@ -366,6 +382,7 @@ function useDocumentStore() {
     if (stack.length === 0) return
     const previous = stack[stack.length - 1]
     const current = docRef.current
+    setLayoutReview(null)
     setPast(list => list.slice(0, -1))
     setFuture(list => [current, ...list].slice(0, 60))
     setDocs(list => list.map(entry => (entry.id === current.id ? previous : entry)))
@@ -415,8 +432,9 @@ function useDocumentStore() {
 
   return {
     docs, doc, activeId, updateDoc, updateDesign, updateMeta,
-    undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError,
+    undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError, loading: studioStorage && !hydrated,
     remoteNotice, acceptRemote, dismissRemote: () => setRemoteNotice(null),
+    layoutReview: layoutReview?.id === doc?.id ? layoutReview : null, dismissLayoutReview: () => setLayoutReview(null),
     historyTexts: () => [...pastRef.current, ...futureRef.current].map(entry => entry.text),
     selectDoc, addDoc, removeDoc,
     getDoc: () => docRef.current,
@@ -446,11 +464,16 @@ function StudioPanel(props) {
   }, [width])
   const [tab, setTab] = React.useState('theme')
   const [selectedBlock, setSelectedBlock] = React.useState(null)
+  const [markedBlocks, setMarkedBlocks] = React.useState(null)
+  React.useEffect(() => { setMarkedBlocks(null) }, [doc.id, doc.text])
+  const [layoutPreview, setLayoutPreview] = React.useState(null)
   const [toasts, setToasts] = React.useState([])
   const [hostStatus, setHostStatus] = React.useState({ phase: 'loading', configured: false, appIdPreview: null, message: '' })
   const [imageReady, setImageReady] = React.useState(false)
   const [imageVersion, setImageVersion] = React.useState(0)
   const [snapshotVersion, setSnapshotVersion] = React.useState(0)
+  const [agentDraft, setAgentDraft] = React.useState(null)
+  React.useEffect(() => globalThis.wechatStudioHost?.onDraft?.(setAgentDraft), [])
   const [helpOpen, setHelpOpen] = React.useState(() => { try { return localStorage.getItem(HELP_SEEN_KEY) !== '1' } catch { return false } })
   const [snippetsOpen, setSnippetsOpen] = React.useState(false)
   const [imagesOpen, setImagesOpen] = React.useState(false)
@@ -492,11 +515,16 @@ function StudioPanel(props) {
     return () => { cancelled = true }
   }, [])
   React.useEffect(() => {
-    if (!imageReady) return undefined
-    // Orphaned images should not occupy IndexedDB forever.
-    const timer = setTimeout(() => { pruneImages([...store.docs.map(entry => entry.text), ...store.historyTexts()]) }, 3000)
-    return () => clearTimeout(timer)
-  }, [store.docs, imageReady])
+    if (hasStudioStorage() || !imageReady) return undefined
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const retained = await readRetainedImageTexts()
+      if (cancelled || retained === null) return
+      const active = [...store.docs.map(entry => entry.text), ...store.historyTexts()]
+      await pruneImages([...active, ...retained], { olderThan: Date.now() - 5 * 60_000 })
+    }, 3000)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [store.docs, store.canUndo, store.canRedo, imageReady])
   const [appearance, setAppearance] = React.useState(loadAppearance)
   const [device, setDevice] = React.useState(() => {
     try { return localStorage.getItem(DEVICE_KEY) === 'android' ? 'android' : 'iphone' } catch { return 'iphone' }
@@ -534,7 +562,7 @@ function StudioPanel(props) {
     }
     if (persistWarnedRef.current) return
     persistWarnedRef.current = true
-    toast(t('浏览器存储写入失败，这轮修改只保存在内存里，刷新会丢失。请导出草稿 JSON，或删掉带大图的草稿。'), 'error')
+    if (!hasStudioStorage()) toast(t('浏览器存储写入失败，这轮修改只保存在内存里，刷新会丢失。请导出草稿 JSON，或删掉带大图的草稿。'), 'error')
   }, [store.persistError, toast])
 
 
@@ -545,7 +573,7 @@ function StudioPanel(props) {
     callHost('status')
       .then(value => {
         if (cancelled) return
-        setHostStatus({ phase: 'ready', configured: value.configured === true, appIdPreview: value.appIdPreview ?? null, message: '' })
+        setHostStatus({ phase: 'ready', configured: value.configured === true, appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
       })
       .catch(error => {
         if (cancelled) return
@@ -557,11 +585,13 @@ function StudioPanel(props) {
   // Keep typing responsive on long articles: the preview catches up through a
   // deferred value while the editor itself updates immediately.
   const deferredText = React.useDeferredValue(doc.text)
-  const renderText = React.useMemo(() => expandImageRefs(deferredText), [deferredText, imageVersion])
   // Counting/ranking must not count base64 payloads as article characters.
   const measureText = React.useMemo(() => deferredText.replace(/data:image\/[a-zA-Z+]+;base64,[^)\s]+/g, ''), [deferredText])
-  const parsed = React.useMemo(() => parseArticle(renderText), [renderText])
+  const parsed = React.useMemo(() => parseArticle(deferredText), [deferredText])
   const design = React.useMemo(() => composeDesign(doc.design), [doc.design])
+  const activePreview = layoutPreview?.id === doc.id && layoutPreview.text === doc.text && layoutPreview.baseDesign === doc.design
+    ? layoutPreview : null
+  const shownDesign = React.useMemo(() => activePreview ? composeDesign(activePreview.design) : design, [activePreview, design])
   const features = React.useMemo(() => measure(parsed.blocks, measureText), [parsed.blocks, measureText])
   const analysis = React.useMemo(() => autoCompose(parsed.blocks, measureText, 0).analysis, [parsed.blocks, measureText])
   const date = formatDate(doc.updatedAt)
@@ -572,9 +602,16 @@ function StudioPanel(props) {
     readingMinutes: features.readingMinutes,
   }
   const article = React.useMemo(
-    () => buildArticle({ blocks: parsed.blocks, design, meta }),
-    [parsed.blocks, design, meta.author, meta.title, date, features.readingMinutes],
+    () => buildArticle({ blocks: parsed.blocks, design, meta, resolveImage: expandImageRefs }),
+    [parsed.blocks, design, meta.author, meta.title, date, features.readingMinutes, imageVersion],
   )
+  const shownArticle = React.useMemo(() => activePreview
+    ? buildArticle({ blocks: parsed.blocks, design: shownDesign, meta, resolveImage: expandImageRefs }) : article,
+  [activePreview, parsed.blocks, shownDesign, article, imageVersion])
+  const candidateReview = React.useMemo(() => activePreview
+    ? { design: activePreview.design, report: reviewArticleLayout(shownArticle, parsed.blocks,
+      { design: shownDesign, openingArtwork: activePreview.openingArtwork }) } : null,
+  [activePreview, shownArticle, shownDesign, parsed.blocks])
 
   const scrollEditorToBlock = React.useCallback((index, shouldFocus) => {
     const block = parsed.blocks.filter(entry => entry.type !== 'title')[index]
@@ -616,11 +653,13 @@ function StudioPanel(props) {
   }, [store, toast])
 
   const goToBlock = React.useCallback((index) => {
+    setMarkedBlocks(null)
     setSelectedBlock(index)
     scrollEditorToBlock(index, true)
   }, [scrollEditorToBlock])
 
   const syncBlockFromCaret = React.useCallback((event) => {
+    setMarkedBlocks(null)
     const element = event.currentTarget
     const line = element.value.slice(0, element.selectionStart).split('\n').length - 1
     const blocks = parsed.blocks.filter(entry => entry.type !== 'title')
@@ -635,6 +674,20 @@ function StudioPanel(props) {
     setSelectedBlock(found >= 0 ? found : null)
   }, [parsed.blocks])
 
+  const selectPreviewBlock = (index, extend) => {
+    if (extend && selectedBlock !== null) {
+      const range = [Math.min(selectedBlock, index), Math.max(selectedBlock, index)]
+      if (range[1] - range[0] + 1 > MAX_COMPONENT_BLOCKS) {
+        toast(t('一个组件最多包含 {count} 个内容块', { count: MAX_COMPONENT_BLOCKS }))
+        return
+      }
+      setMarkedBlocks(range)
+      return
+    }
+    setMarkedBlocks(null)
+    setSelectedBlock(index === selectedBlock ? null : index)
+  }
+
   const copyArticle = async () => {
     if (doc.text.trim() === '') {
       toast('编辑区还是空的，先写点内容再复制', 'error')
@@ -644,8 +697,9 @@ function StudioPanel(props) {
       toast('正文图片还在从本地图库读取，等一秒再复制。', 'error')
       return
     }
-    const tree = buildArticle({ blocks: parsed.blocks, design, meta })
-    const html = serializeNodes(tree.nodes)
+    const latest = parseArticle(doc.text)
+    const tree = buildArticle({ blocks: latest.blocks, design, meta, resolveImage: expandImageRefs })
+    const html = serializeNodes(tree.nodes, { compact: true })
     try {
       const mode = await copyRichHtml(html)
       toast(mode === 'rich' ? t('已复制带样式的正文，粘到公众号编辑器即可') : t('已复制，样式可能不完整'), 'success')
@@ -683,7 +737,7 @@ function StudioPanel(props) {
       const shrunk = await shrinkMarkdownImages(String(text ?? ''))
       const body = (await materializeInlineImages(shrunk, { kind: 'import' })).trim()
       bumpImages()
-      if (body.length < 20) throw new Error(t('这份文档里没有可用的正文'))
+      if (body === '') throw new Error(t('这份文档里没有可用的正文'))
       const parsedNow = parseArticle(body)
       const designNow = autoCompose(parsedNow.blocks, body, 0).design
       store.addDoc(body, designNow)
@@ -714,6 +768,7 @@ function StudioPanel(props) {
     { id: 'design', label: t('打开 AI 设计'), hint: t('在对话里让 AI 直接设计版式'), run: () => openDesign('ai') },
     { id: 'copy', label: t('复制 HTML'), hint: t('复制带内联样式的正文'), run: copyArticle },
     { id: 'theme', label: t('打开设计面板'), hint: t('配色、字号、底纹、版式 DNA'), run: () => openDesign('theme') },
+    { id: 'components', label: t('打开组件库'), hint: t('插画图版、图文双栏、章节卡片'), run: () => openDesign('components') },
     { id: 'publish', label: t('打开发布面板'), hint: t('草稿、对账单、发布检查'), run: () => openDesign('publish') },
     { id: 'ai', label: t('打开 AI 修改'), hint: t('对话修改正文或版式'), run: () => openDesign('ai') },
     { id: 'snapshot', label: t('保存版本快照'), hint: t('当前正文存入历史版本'), run: () => takeSnapshot('manual', true) },
@@ -738,19 +793,24 @@ function StudioPanel(props) {
   ].filter(Boolean).join(' ')
 
   const accentInk = readableOn(appearance.accent)
-  return h('div', {
+  const rootProps = {
     className: rootClassNames,
     ref: rootRef,
     'data-skin': appearance.skin,
     'data-dark': hostDark ? 'true' : 'false',
     style: { '--ws-accent': appearance.accent, '--ws-accent-ink': accentInk },
-  },
-    h('style', { dangerouslySetInnerHTML: { __html: STUDIO_CSS } }),
+  }
+  const studioCss = h('style', { dangerouslySetInnerHTML: { __html: STUDIO_CSS } })
+  if (store.loading) return h('div', rootProps, studioCss, h('p', { role: 'status' }, t('正在读取本地草稿…')))
+  return h('div', rootProps,
+    studioCss,
     h(TopBar, {
       store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen,
       onCopy: copyArticle, onOpenDesign: openDesign,
-      onImportDocument: importDocument, toast, appearance, setAppearance, onHelp: () => { setHelpFirstRun(false); setHelpOpen(true) },
+      onImportDocument: importDocument, onImagesChanged: bumpImages, toast, appearance, setAppearance, onHelp: () => { setHelpFirstRun(false); setHelpOpen(true) },
     }),
+    hasStudioStorage() && store.persistError ? h('div', { className: 'ws-remote-banner', role: 'alert' },
+      t('草稿尚未写入本机。关闭前请从「更多」导出草稿 JSON。')) : null,
     store.remoteNotice
       ? h('div', { className: 'ws-remote-banner' },
         h('span', null, t('另一个窗口更新了草稿；直接覆盖会丢掉这边的修改。')),
@@ -758,6 +818,30 @@ function StudioPanel(props) {
         h('button', { type: 'button', className: 'ws-link', onClick: store.dismissRemote }, t('继续用当前版本')),
       )
       : null,
+    agentDraft === null ? null : h('div', { className: 'ws-remote-banner' },
+      h('span', null, t('对话已送来一篇文章')),
+      h('button', { type: 'button', className: 'ws-link', onClick: async () => {
+        try {
+          const rendered = await materializeInlineImages(agentDraft.markdown, { kind: 'agent' })
+          const imported = rebindComponentImages(agentDraft.design, componentBlocks(agentDraft.markdown), componentBlocks(rendered))
+          store.addDoc(rendered, imported, agentDraft.meta)
+          setSelectedBlock(null)
+          bumpImages()
+          globalThis.wechatStudioHost?.dismissDraft?.(agentDraft)
+          setAgentDraft(current => current === agentDraft ? null : current)
+          if (narrow) setNarrowView('preview')
+        } catch (error) { toast(error.message || t('导入失败'), 'error') }
+      } }, t('作为新草稿打开')),
+      h('button', { type: 'button', className: 'ws-link', onClick: () => {
+        globalThis.wechatStudioHost?.dismissDraft?.(agentDraft)
+        setAgentDraft(null)
+      } }, t('关闭')),
+    ),
+    store.layoutReview ? h('div', { className: 'ws-remote-banner' },
+      h('span', null, t('正文结构有改动，{count} 处组件需要重新选范围', { count: store.layoutReview.count })),
+      h('button', { type: 'button', className: 'ws-link', onClick: () => { openDesign('components'); store.dismissLayoutReview() } }, t('查看组件')),
+      h('button', { type: 'button', className: 'ws-link', onClick: store.dismissLayoutReview }, t('关闭')),
+    ) : null,
     h('div', { className: 'ws-body' },
       h(DocRail, {
         store, parsed, features, textareaRef, toast, narrow, selectedBlock, setSelectedBlock,
@@ -767,13 +851,25 @@ function StudioPanel(props) {
         onOpenAi: () => openDesign('ai'),
       }),
       h(PreviewStage, {
-        article, design, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged: bumpImages, device, setDevice,
+        article: shownArticle, design: shownDesign, layoutPreview: activePreview?.label, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged: bumpImages, device, setDevice,
+        markedBlocks, onSelectPreviewBlock: selectPreviewBlock,
+        onOpenComponents: () => openDesign('components'),
       }),
       compact && !narrow && rightOpen ? h('div', { className: 'ws-scrim', onClick: () => setRightOpen(false) }) : null,
       h(DesignPanel, {
         store, design, doc, analysis, features, hostStatus, setHostStatus, tab, setTab, toast, parsed, article, selectedBlock,
         narrow, compact, showClose: narrow || compact, onClose: closeDesign,
         takeSnapshot, snapshotVersion,
+        onLayoutPreview: setLayoutPreview,
+        candidateReview,
+        onLocateReviewBlock: (index) => {
+          setMarkedBlocks(null)
+          setSelectedBlock(index)
+          if (narrow) setNarrowView('preview')
+          else if (compact) setRightOpen(false)
+        },
+        markedBlocks,
+        onShowPreview: narrow ? () => setNarrowView('preview') : compact ? () => setRightOpen(false) : undefined,
       }),
     ),
     paletteOpen ? h(CommandPalette, { commands: paletteCommands, onClose: () => setPaletteOpen(false) }) : null,
@@ -1080,7 +1176,13 @@ function ImageLibraryDialog({ store, toast, textareaRef, onClose }) {
     }
   }
   const remove = async (id) => {
-    await deleteImage(id)
+    const retained = await readRetainedImageTexts()
+    const active = [...store.docs.map(entry => entry.text), ...store.historyTexts()]
+    if (retained === null || [...active, ...retained].some(value => collectImageRefIds(value).includes(id))) {
+      toast(t('图片仍由草稿或历史版本使用'), 'error')
+      return
+    }
+    if (!await deleteImage(id)) { toast(t('图片删除失败'), 'error'); return }
     refresh()
   }
   return h('div', { className: 'ws-modal-scrim', onClick: event => { if (event.target === event.currentTarget) onClose() } },

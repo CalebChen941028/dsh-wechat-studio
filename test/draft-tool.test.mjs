@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { createDraftTool } from '../host/tool-draft.js'
+import { editorialArtwork } from '../src/artwork.mjs'
 
 class StudioError extends Error {
   constructor(code, message) {
@@ -164,9 +165,32 @@ test('empty Markdown and an empty title are refused with actionable codes', asyn
   await assert.rejects(() => tool.execute({ markdown: '只有正文，没有标题', coverMediaId: 'cover' }), error => error.code === 'title-required')
 })
 
-test('oversized HTML is refused before the cover upload', async () => {
-  const big = '# 巨大\n\n' + '字'.repeat(960 * 1024)
+test('oversized HTML is refused before uploading images or a cover', async () => {
+  const big = '# 巨大\n\n' + '字'.repeat(20000) + `\n\n![本地图](${COVER})\n\n![外链](https://example.com/image.png)`
   const { promise, calls } = run({ markdown: big, coverMediaId: 'cover' })
   await assert.rejects(promise, error => error.code === 'content-too-large')
-  assert.equal(calls.some(call => call[0] === 'uploadCover'), false)
+  assert.deepEqual(calls, [])
+})
+
+test('illustrated posters transfer the body PNG and supply a draft cover without a second image', async () => {
+  const custom = { blueprint: { cover: { enabled: true, style: 'poster', artwork: editorialArtwork('writing', {}) } } }
+  const { promise, calls } = run({ markdown: '# 夜读\n\n这段文字留在正文。', custom })
+  await promise
+  assert.deepEqual(calls.map(([action]) => action), ['uploadImages', 'uploadCover', 'createDraft'])
+  assert.match(calls[0][1].images[0].dataUrl, /^data:image\/png;base64,/)
+  assert.match(calls[1][1].dataUrl, /^data:image\/png;base64,/)
+  assert.match(calls[2][1].content, /夜读.*https:\/\/mmbiz\.qpic\.cn\/img-0\.jpg.*这段文字留在正文。/s)
+})
+
+test('article background art is uploaded once and embedded using the returned CDN URL', async () => {
+  const custom = { blueprint: { artwork: { page: { repeat: true, artwork: { aspect: 'square', background: '#F8EBDA',
+    texture: { kind: 'fibers', amount: 0.2 } } } } } }
+  const { promise, calls } = run({ markdown: '# 铅字和纸\n\n这段文字继续可编辑。', custom, coverMediaId: 'fixed' })
+  await promise
+  assert.deepEqual(calls.map(([action]) => action), ['uploadImages', 'createDraft'])
+  assert.equal(calls[0][1].images.length, 1)
+  assert.match(calls[0][1].images[0].dataUrl, /^data:image\/png;base64,/)
+  assert.match(calls[1][1].content, /background-image:url\(&quot;https:\/\/mmbiz\.qpic\.cn\/img-0\.jpg&quot;\)/)
+  assert.match(calls[1][1].content, /这段文字继续可编辑。/)
+  assert.doesNotMatch(calls[1][1].content, /data:image/)
 })

@@ -8,6 +8,7 @@
 
 import { createWechatClient, mapWechatError, WechatApiError, isTokenInvalidError } from './wechat.js'
 import { createAiEditor } from './ai.js'
+import { measureDraftHtml } from '../src/render.mjs'
 import { createNetworkFetch, normalizeNetworkSettings, probeEgress, redactProxyUrl } from './network.js'
 
 /** 业务动作失败。 */
@@ -251,6 +252,7 @@ function normalizeDraftArticle(raw, position, total) {
   }
   const content = typeof raw?.content === 'string' ? raw.content : ''
   if (content.trim() === '') throw new StudioError('content-required', `${prefix}正文内容是空的，请先写好文章内容再保存草稿`)
+  if (measureDraftHtml(content).tooLarge) throw new StudioError('content-too-large', `${prefix}正文 HTML 须少于 20,000 字符且小于 1MB。请缩短正文或减少装饰。`)
   const thumbMediaId = typeof raw?.thumbMediaId === 'string' ? raw.thumbMediaId.trim() : ''
   if (thumbMediaId === '') {
     throw new StudioError('cover-required', `${prefix}缺少封面图。请先在发布面板生成或上传封面，再保存草稿`)

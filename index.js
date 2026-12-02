@@ -11,6 +11,7 @@ import { createDraftTool } from './host/tool-draft.js'
 import { createStudioService, StudioError } from './host/service.js'
 import { WechatApiError } from './host/wechat.js'
 import { HttpError, readJsonBody, rejectCrossSite, sendJson, toErrorResponse } from './host/http.js'
+import { reviewLayoutInput } from './src/layout-review.mjs'
 
 /** 这个插件依赖 DSH 的浏览器 HTTP 服务。 */
 export const inject = ['webServer']
@@ -98,6 +99,9 @@ export function apply(ctx, config) {
    * 只用于面板的对话/精排；工具调用仍走普通 aiEdit。
    */
   const handleAiStream = async (res, payload) => {
+    const controller = new AbortController()
+    const disconnect = () => controller.abort()
+    res.once?.('close', disconnect)
     res.statusCode = 200
     res.setHeader('content-type', 'text/event-stream; charset=utf-8')
     res.setHeader('cache-control', 'no-cache')
@@ -105,6 +109,7 @@ export function apply(ctx, config) {
     res.setHeader('x-accel-buffering', 'no')
     if (typeof res.flushHeaders === 'function') res.flushHeaders()
     const send = (event) => {
+      if (controller.signal.aborted) return
       try {
         res.write(`data: ${JSON.stringify(event)}\n\n`)
       } catch {
@@ -114,6 +119,7 @@ export function apply(ctx, config) {
     let lastReported = 0
     try {
       const value = await ai.edit(payload, {
+        signal: controller.signal,
         onDelta: (chars) => {
           if (chars - lastReported >= 240) {
             lastReported = chars
@@ -129,7 +135,8 @@ export function apply(ctx, config) {
         message: error instanceof Error ? error.message : String(error),
       })
     } finally {
-      res.end()
+      res.off?.('close', disconnect)
+      if (!controller.signal.aborted) res.end()
     }
   }
 
@@ -216,6 +223,10 @@ export function apply(ctx, config) {
           instruction: { type: 'string', description: 'What to change, in the user\'s words, e.g. "标题更有冲击力" or "换成暖色主题".' },
           markdown: { type: 'string', description: 'The complete current article source in Markdown.' },
           custom: { type: 'object', description: 'Current custom design token set, when continuing an AI-designed layout.' },
+          purpose: { type: 'string', enum: ['layout', 'copy'], description: 'Set layout to keep the Markdown and article metadata intact.' },
+          visual: { type: 'string', enum: ['illustration', 'poster'], description: 'With purpose layout, draw custom page or section art, or design an illustrated poster opening.' },
+          layoutScope: { type: 'object', properties: { start: { type: 'integer' }, end: { type: 'integer' } }, required: ['start', 'end'], description: 'Inclusive 1-based source blocks excluding the main title.' },
+          mode: { type: 'string', enum: ['fresh', 'refine'], description: 'Start from the article or refine the current composition.' },
           title: { type: 'string', description: 'Current title field, when the Markdown has no H1.' },
           author: { type: 'string', description: 'Current author byline.' },
         },
@@ -230,11 +241,14 @@ export function apply(ctx, config) {
           return await ai.edit({
             instruction: String(args?.instruction ?? ''),
             text: String(args?.markdown ?? ''),
-            title: typeof args?.title === 'string' ? args.title : '',
+            purpose: args?.purpose,
+            visual: args?.visual,
+            layoutScope: args?.layoutScope,
+            mode: args?.mode,
             design: args?.custom !== null && typeof args?.custom === 'object' && !Array.isArray(args.custom)
               ? { custom: args.custom }
               : {},
-            meta: { author: typeof args?.author === 'string' ? args.author : '' },
+            meta: { title: args?.title, author: args?.author },
             history: [],
           })
         } catch (error) {
@@ -292,5 +306,22 @@ export function apply(ctx, config) {
     } catch (error) {
       console.error('[wechat-studio] 草稿工具注册失败，面板功能不受影响：', error)
     }
+
+    ctx.effect(() => tools.register({
+      name: 'wechat_studio_review_layout',
+      description: 'Check rendered WeChat article HTML size, image sources and narrow-screen layout before applying a design. Body blocks are 1-based, excluding the main title. Read-only, with no WeChat requests.',
+      parameters: {
+        type: 'object',
+        properties: {
+          markdown: { type: 'string', minLength: 1, maxLength: 120000 },
+          title: { type: 'string', maxLength: 120 },
+          custom: { type: 'object' },
+          direction: { type: 'string', maxLength: 1500, description: 'Original design request, to check for an explicitly requested opening illustration.' },
+        },
+        required: ['markdown'],
+      },
+      output: { schema: { type: 'object' }, render: (args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
+      execute: args => reviewLayoutInput(args),
+    }), 'wechat-studio: layout review tool')
   }
 }
