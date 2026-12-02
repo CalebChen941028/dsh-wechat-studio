@@ -1,0 +1,92 @@
+import { isWechatImage } from './render.mjs'
+
+const draftProofText = value => String(value ?? '').normalize('NFC').replace(/[\s\u200B]+/gu, '')
+
+// Parse in a detached template so the returned markup is never mounted.
+export function inspectDraftHtml(html, owner = document) {
+  const template = owner.createElement('template')
+  template.innerHTML = String(html ?? '')
+  const body = template.content
+  for (const node of body.querySelectorAll('script, style, template, noscript')) node.remove()
+  const styled = [...body.querySelectorAll('[style]')]
+  const imageBackgrounds = styled.flatMap(node => {
+    const style = node.style
+    const asset = /^url\(\s*["']?(.*?)["']?\s*\)$/.exec(style.backgroundImage)?.[1]
+    if (!asset) return []
+    const position = style.backgroundPosition.replace(/\b(left|top|center|right|bottom)\b/g, point => ({
+      left: '0%', top: '0%', center: '50%', right: '100%', bottom: '100%',
+    })[point])
+    const rawRepeat = (style.backgroundRepeat || /(?:^|;)\s*background-repeat\s*:\s*([^;]+)/i.exec(node.getAttribute('style'))?.[1] || '')
+      .trim().replace(/\s+/g, ' ')
+    const repeat = { 'no-repeat repeat': 'repeat-y', 'repeat no-repeat': 'repeat-x' }[rawRepeat] ?? rawRepeat
+    return [{ asset, position, repeat, area: draftProofText(node.textContent), size: style.backgroundSize.replace(/ auto$/, '') }]
+  })
+  return {
+    images: [...body.querySelectorAll('img')].map(node => [node.getAttribute('src'), node.getAttribute('data-src')].filter(Boolean)),
+    imageBackgrounds,
+    columns: styled.filter(node => node.style.display === 'inline-block' && node.style.width.endsWith('%')).length,
+    rows: body.querySelectorAll('table tr').length,
+    text: draftProofText(body.textContent),
+  }
+}
+
+// The final segment of a WeChat CDN image is its requested size.
+function draftArtifactId(url) {
+  const match = /^\/((?:sz_)?mmbiz_[a-z0-9]+)\/([^/]+)\/\d+$/.exec(url.pathname)
+  return match ? `${match[1]}/${match[2]}` : null
+}
+
+function sameDraftImage(originalUrl, nextUrl) {
+  if (originalUrl === nextUrl) return true
+  try {
+    const from = new URL(originalUrl, 'https://mp.weixin.qq.com')
+    const to = new URL(nextUrl, 'https://mp.weixin.qq.com')
+    if (isWechatImage(from.href) && isWechatImage(to.href)) {
+      const id = draftArtifactId(from)
+      return from.pathname === to.pathname || (id !== null && id === draftArtifactId(to))
+    }
+    return from.href === to.href
+  } catch { return false }
+}
+
+export function compareDraftParts(source, destination) {
+  const imageCountKept = source.images.length === destination.images.length
+  const imageBackgroundsKept = source.imageBackgrounds.length === destination.imageBackgrounds.length
+  return {
+    imageCountKept,
+    inlineImageAssetsKept: imageCountKept && source.images.every((sources, index) => sources.some(value =>
+      destination.images[index].some(next => sameDraftImage(value, next)))),
+    columnsKept: source.columns === destination.columns,
+    tableRowsKept: source.rows === destination.rows,
+    articleTextKept: source.text === destination.text,
+    imageBackgroundsKept,
+    backgroundAssetsKept: imageBackgroundsKept && source.imageBackgrounds.every((before, index) =>
+      sameDraftImage(before.asset, destination.imageBackgrounds[index].asset)),
+    backgroundPlacementKept: imageBackgroundsKept && source.imageBackgrounds.every((before, index) => {
+      const after = destination.imageBackgrounds[index]
+      return ['area', 'size', 'position', 'repeat'].every(key => before[key] === after[key])
+    }),
+  }
+}
+
+/** Compare the payload sent to the draft API with its returned articles. */
+export function compareSavedDraft(submitted, returned, owner = document) {
+  const articles = submitted.map((before, index) => {
+    // The same 64 code-point truncation as the draft service.
+    const title = Array.from(before.title.trim()).slice(0, 64).join('').trimEnd()
+    const after = returned[index]
+    if (after == null) return { title, issues: ['missing'] }
+    const checks = compareDraftParts(inspectDraftHtml(before.content, owner), inspectDraftHtml(after.content, owner))
+    const issues = []
+    if (title.normalize('NFC') !== String(after.title ?? '').trim().normalize('NFC')) issues.push('title')
+    if (!checks.articleTextKept) issues.push('text')
+    if (!checks.inlineImageAssetsKept) issues.push('images')
+    if (!checks.backgroundAssetsKept) issues.push('backgrounds')
+    else if (!checks.backgroundPlacementKept) issues.push('placement')
+    if (!checks.columnsKept || !checks.tableRowsKept) issues.push('structure')
+    if (before.thumbMediaId.trim() !== after.thumbMediaId) issues.push('cover')
+    return { title, issues }
+  })
+  return { expectedCount: submitted.length, returnedCount: returned.length, articles,
+    ok: submitted.length === returned.length && articles.every(item => item.issues.length === 0) }
+}

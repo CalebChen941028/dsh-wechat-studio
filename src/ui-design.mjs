@@ -25,6 +25,7 @@ function DesignPanel(props) {
       h('div', { className: 'ws-pane' + (tab === 'publish' ? '' : ' ws-pane-hidden') },
         h(PublishSection, {
           store, design, doc, parsed, article, features, hostStatus, setHostStatus, toast, takeSnapshot, snapshotVersion,
+          activePreview: props.activePreview, onReviewPreview: () => setTab('ai'),
         })),
     ),
   )
@@ -280,6 +281,7 @@ function AiSection(props) {
     }
     props.onLayoutPreview?.({ id: doc.id, text: doc.text, baseDesign: doc.design, design: activeSuggestion.design,
       openingArtwork: activeSuggestion.openingArtwork,
+      showApplied: () => setLayoutChoice('current'),
       label: layoutChoice === 'second' ? t('方案 B') : t('方案 A') })
   }, [activeSuggestion, canRefinePreview, layoutChoice, doc.id, doc.text, doc.design, props.onLayoutPreview])
   React.useEffect(() => {
@@ -1348,8 +1350,44 @@ function DecorSection(props) {
  * Publish flow
  * ------------------------------------------------------------------ */
 
+const DRAFT_PROOF_LABELS = {
+  missing: '微信少返回了这一篇', title: '标题有变化', text: '正文文字有变化', images: '配图有变化',
+  backgrounds: '背景图有变化', placement: '背景图的位置、尺寸或平铺有变化', structure: '分栏或表格有变化', cover: '封面素材有变化',
+}
+
+function DraftProofPanel({ result, canRead, busy }) {
+  const [state, setState] = React.useState({ phase: 'idle' })
+  const read = async () => {
+    setState({ phase: 'reading' })
+    try {
+      const value = await callHost('getDraft', { mediaId: result.mediaId }, { timeoutMs: 60000 })
+      if (!Array.isArray(value?.items)) throw new Error(t('草稿回读结果格式异常'))
+      setState({ phase: 'done', report: compareSavedDraft(result.articles, value.items) })
+    } catch (failure) {
+      setState({ phase: 'error', message: localizeError(failure.code, failure.message || t('校样读取失败')) })
+    }
+  }
+  const report = state.report
+  return h('div', { className: 'ws-draft-proof' },
+    h('div', { className: 'ws-row' },
+      h(Button, { variant: 'ghost', disabled: !canRead || busy || state.phase === 'reading', onClick: read },
+        t(state.phase === 'reading' ? '正在回读校样…' : state.phase === 'idle' ? '回读微信校样' : '重新回读校样')),
+    ),
+    canRead ? h('div', { 'aria-live': 'polite' },
+      state.phase === 'error' ? h('p', { className: 'ws-error-text' }, t('草稿已保存，仍可重试回读。{reason}', { reason: state.message })) : null,
+      report?.ok ? h('p', null, t('{count} 篇校样与保存时一致。', { count: report.expectedCount })) : null,
+      report && !report.ok ? h('div', null,
+        h('p', { className: 'ws-error-text' }, t('微信草稿与保存时有差异')),
+        report.expectedCount !== report.returnedCount ? h('p', null, t('保存 {expected} 篇，读回 {actual} 篇。', { expected: report.expectedCount, actual: report.returnedCount })) : null,
+        h('ul', null, report.articles.map((item, index) => item.issues.length === 0 ? null :
+          h('li', { key: index }, `${item.title} · ${item.issues.map(issue => t(DRAFT_PROOF_LABELS[issue])).join(uiLanguage() === 'en' ? ', ' : '、')}`))),
+      ) : null,
+    ) : h('p', { className: 'ws-hint' }, t('切回保存时使用的公众号，再回读校样。')),
+  )
+}
+
 function PublishSection(props) {
-  const { store, design, doc, parsed, article, features, hostStatus, setHostStatus, toast, takeSnapshot, snapshotVersion } = props
+  const { store, design, doc, parsed, article, features, hostStatus, setHostStatus, toast, takeSnapshot, snapshotVersion, activePreview, onReviewPreview } = props
   const [configOpen, setConfigOpen] = React.useState(false)
   const [appId, setAppId] = React.useState('')
   const [appSecret, setAppSecret] = React.useState('')
@@ -1358,9 +1396,10 @@ function PublishSection(props) {
   const [accountName, setAccountName] = React.useState('')
   const [steps, setSteps] = React.useState([])
   const [busy, setBusy] = React.useState(false)
-  const [result, setResult] = React.useState(null)
+  const [lastResult, setResult] = React.useState(null)
+  const [operationDocId, setOperationDocId] = React.useState('')
   const [error, setError] = React.useState(null)
-  const [confirmPublish, setConfirmPublish] = React.useState(false)
+  const [confirmPublish, setConfirmPublish] = React.useState('')
   const [coverBusy, setCoverBusy] = React.useState(false)
   const [bundleIds, setBundleIds] = React.useState([])
   const [draftBox, setDraftBox] = React.useState({ phase: 'idle', items: [], total: 0, offset: 0, error: '' })
@@ -1409,6 +1448,10 @@ function PublishSection(props) {
   const digest = doc.meta.digest.trim() || deriveDigest(parsed.blocks)
   const coverDataUrl = doc.meta.coverDataUrl || ''
   const coverLayout = typeof doc.meta.coverLayout === 'string' ? doc.meta.coverLayout : 'left'
+  const result = operationDocId === doc.id ? lastResult : null
+  const targetAccount = JSON.stringify([hostStatus.activeId ?? '', hostStatus.appIdPreview ?? ''])
+  const accountBusy = configBusy || busy
+  const saveDisabled = accountBusy || hostStatus.phase === 'error' || activePreview != null
 
   const refreshSnapshots = React.useCallback(async () => {
     try { setSnapshots(await listSnapshots(doc.id, 8)) } catch { setSnapshots([]) }
@@ -1432,16 +1475,14 @@ function PublishSection(props) {
   }
 
   const recordLedger = async (type, extra = {}) => {
-    const current = store.getDoc()
-    if (!current) return
     await appendLedgerEvent({
-      docId: current.id,
+      docId: doc.id,
       type,
-      title: current.meta.title.trim() || parsed.title || '',
+      title,
       theme: `${design.themeName} · ${design.variantName}`,
-      text: current.text,
-      design: current.design,
-      meta: current.meta,
+      text: doc.text,
+      design: doc.design,
+      meta: { ...doc.meta, draftMediaId: extra.mediaId, draftArticleCount: extra.count },
       ...extra,
     })
     setLedgerVersion(value => value + 1)
@@ -1592,6 +1633,7 @@ function PublishSection(props) {
       ...current,
       phase: 'ready',
       configured: active !== undefined,
+      activeId: value.activeId ?? '',
       appIdPreview: active?.appIdPreview ?? null,
       message: '',
     }))
@@ -1800,18 +1842,20 @@ function PublishSection(props) {
   }
 
   const runPublish = async (mode) => {
+    if (saveDisabled) return
     if (hasUnresolvedImageRefs(doc.text)) { toast('正文图片还在从本地图库读取，等一秒再发布。', 'error'); return }
     if (title === '') { toast('先填文章标题', 'error'); return }
     setBusy(true)
-    setConfirmPublish(false)
+    setOperationDocId(doc.id)
+    setConfirmPublish('')
     setResult(null)
     setError(null)
     setSteps([])
-    if (typeof takeSnapshot === 'function') await takeSnapshot('before-publish')
     const push = (label, state, detail) => setSteps(list => [...list, { label, state, detail }])
     const markLastDone = () => setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done' } : step)))
 
     try {
+      if (typeof takeSnapshot === 'function') await takeSnapshot('before-publish')
       if (!hostStatus.configured) {
         throw Object.assign(new Error(t('还没有配置公众号 AppID / AppSecret')), { code: 'not-configured' })
       }
@@ -1917,13 +1961,13 @@ function PublishSection(props) {
           const updated = await callHost('updateDraft', { mediaId: savedMediaId, articles: preparedArticles }, { timeoutMs: 120000 })
           const warnings = Array.isArray(updated.warnings) ? updated.warnings : []
           setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || updated.mediaId } : step)))
-          setResult({ kind: 'draft', mediaId: updated.mediaId, warnings, count: preparedArticles.length, updated: true })
-          store.updateMeta({ draftArticleCount: preparedArticles.length })
+          setResult({ kind: 'draft', mediaId: updated.mediaId, warnings, count: preparedArticles.length, articles: preparedArticles, targetAccount })
+          store.linkWechatDraft(doc.id, savedMediaId, updated.mediaId, preparedArticles.length)
           await recordLedger('updated', { mediaId: updated.mediaId, count: preparedArticles.length })
           toast(t('已更新公众号草稿'), 'success')
         } catch (failure) {
           if (failure?.code === 'invalid-media') {
-            store.updateMeta({ draftMediaId: '', draftArticleCount: 0 })
+            store.linkWechatDraft(doc.id, savedMediaId, '', 0)
             throw new Error(t('关联的公众号草稿已失效，已解除关联；请点「保存到草稿箱」重新建立。'))
           }
           throw failure
@@ -1934,11 +1978,11 @@ function PublishSection(props) {
       const draft = await callHost('createDraft', { articles: preparedArticles }, { timeoutMs: 120000 })
       const warnings = Array.isArray(draft.warnings) ? draft.warnings : []
       setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || draft.mediaId } : step)))
+      setResult({ kind: 'draft', mediaId: draft.mediaId, warnings, count: preparedArticles.length, articles: preparedArticles, targetAccount })
       if (typeof draft.mediaId === 'string') {
-        store.updateMeta({ draftMediaId: draft.mediaId, draftArticleCount: preparedArticles.length })
+        store.linkWechatDraft(doc.id, savedMediaId, draft.mediaId, preparedArticles.length)
         await recordLedger('draft', { mediaId: draft.mediaId, count: preparedArticles.length })
       }
-      setResult({ kind: 'draft', mediaId: draft.mediaId, warnings, count: preparedArticles.length, updated: false })
 
       if (mode === 'publish') {
         push(t('提交发布'), 'running')
@@ -1993,9 +2037,9 @@ function PublishSection(props) {
             h('span', { className: 'ws-account-id' }, item.appIdPreview),
             item.active
               ? h('span', { className: 'ws-badge ok' }, t('当前'))
-              : h('button', { type: 'button', className: 'ws-link', disabled: configBusy, onClick: () => switchAccount(item.id) }, t('切换')),
+              : h('button', { type: 'button', className: 'ws-link', disabled: accountBusy, onClick: () => switchAccount(item.id) }, t('切换')),
             accounts.items.length > 1 && !item.active
-              ? h('button', { type: 'button', className: 'ws-link danger', disabled: configBusy, onClick: () => removeAccount(item.id) }, t('删除'))
+              ? h('button', { type: 'button', className: 'ws-link danger', disabled: accountBusy, onClick: () => removeAccount(item.id) }, t('删除'))
               : null,
           )),
         )
@@ -2006,14 +2050,14 @@ function PublishSection(props) {
           h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppID'), h('input', { className: 'ws-input', value: appId, placeholder: t('wx 开头的一串字符'), onChange: event => setAppId(event.target.value) })),
           h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppSecret'), h('input', { className: 'ws-input', type: 'password', value: appSecret, placeholder: t('32 位密钥，保存后不再显示'), onChange: event => setAppSecret(event.target.value) })),
           h('div', { className: 'ws-row' },
-            h(Button, { variant: 'primary', disabled: configBusy || appId.trim() === '' || appSecret.trim() === '', onClick: saveConfig }, configBusy ? t('保存中…') : t('保存')),
+            h(Button, { variant: 'primary', disabled: accountBusy || appId.trim() === '' || appSecret.trim() === '', onClick: saveConfig }, configBusy ? t('保存中…') : t('保存')),
             h(Button, { onClick: () => setConfigOpen(false) }, t('取消')),
           ),
         )
         : h('div', { className: 'ws-row' },
           !hostStatus.externalCredentials ? h(Button, { variant: hostStatus.configured ? 'ghost' : 'primary', onClick: () => { setConfigOpen(true); setAccountName(''); setAppId(''); setAppSecret('') }, disabled: hostStatus.phase === 'error' }, hostStatus.configured ? t('新增账号') : t('填写密钥')) : null,
           hostStatus.configured ? h(Button, { onClick: testConnection, disabled: configBusy }, configBusy ? t('测试中…') : t('测试连接')) : null,
-          hostStatus.configured && !hostStatus.externalCredentials ? h(Button, { onClick: clearConfig, disabled: configBusy, variant: 'ghost' }, t('清除全部')) : null,
+          hostStatus.configured && !hostStatus.externalCredentials ? h(Button, { onClick: clearConfig, disabled: accountBusy, variant: 'ghost' }, t('清除全部')) : null,
         ),
     ),
     h('div', { className: 'ws-card' },
@@ -2117,9 +2161,9 @@ function PublishSection(props) {
       (() => {
         const candidates = store.docs.filter(entry => entry.id !== doc.id)
         if (candidates.length === 0) return h('p', { className: 'ws-hint' }, t('只有当前草稿。新建几篇本地草稿后，可以把它们一起保存成多图文草稿。'))
-        return [
+        return h(React.Fragment, null,
           h('p', { className: 'ws-hint' }, t('把其他本地草稿加入，一起保存成公众号多图文草稿（最多 8 篇，含当前这篇）。')),
-          ...candidates.map((entry) => {
+          candidates.map((entry) => {
             const checked = bundleIds.includes(entry.id)
             const heading = (entry.text.match(/^#\s+(.+)$/m) ?? [])[1] ?? ''
             const label = entry.meta.title.trim() || heading || t('未命名草稿')
@@ -2130,7 +2174,7 @@ function PublishSection(props) {
               onClick: () => setBundleIds(list => (list.includes(entry.id) ? list.filter(id => id !== entry.id) : (list.length >= 7 ? list : [...list, entry.id]))),
             }, h('span', { className: 'ws-bundle-check' }, checked ? '✓' : ''), h('span', { className: 'ws-bundle-title' }, label))
           }),
-        ]
+        )
       })(),
     ),
     h('div', { className: 'ws-group' },
@@ -2307,23 +2351,56 @@ function PublishSection(props) {
         )),
       ),
     ),
+    activePreview ? h('div', { className: 'ws-confirm ws-draft-preview' },
+      h('p', null, t('正在预览{label}。请先应用方案，或切回已应用版式再保存。', { label: activePreview.label })),
+      h(Button, { onClick: onReviewPreview }, t('回到 AI 方案')),
+      h(Button, { variant: 'ghost', onClick: activePreview.showApplied }, t('切回已应用版式')),
+    ) : null,
     h('div', { className: 'ws-publish-actions' },
       savedMediaId !== ''
-        ? h(Button, { icon: 'save', variant: 'primary', disabled: busy || hostStatus.phase === 'error', onClick: () => runPublish('update') }, busy ? t('处理中…') : t('更新当前草稿'))
-        : h(Button, { icon: 'save', variant: 'primary', disabled: busy || hostStatus.phase === 'error', onClick: () => runPublish('draft') }, busy ? t('处理中…') : t('保存到草稿箱')),
+        ? h(Button, { icon: 'save', variant: 'primary', disabled: saveDisabled, onClick: () => runPublish('update') }, busy ? t('处理中…') : t('更新当前草稿'))
+        : h(Button, { icon: 'save', variant: 'primary', disabled: saveDisabled, onClick: () => runPublish('draft') }, busy ? t('处理中…') : t('保存到草稿箱')),
       savedMediaId !== ''
-        ? h(Button, { disabled: busy || hostStatus.phase === 'error', onClick: () => runPublish('draft') }, t('另存新草稿'))
+        ? h(Button, { disabled: saveDisabled, onClick: () => runPublish('draft') }, t('另存新草稿'))
         : null,
-      confirmPublish
+      confirmPublish === doc.id && !activePreview
         ? h('div', { className: 'ws-confirm' },
           h('span', null, t('直接发布会占用当天发布次数，确认？')),
-          h(Button, { variant: 'danger', onClick: () => runPublish('publish'), disabled: busy }, t('确认发布')),
-          h(Button, { variant: 'ghost', onClick: () => setConfirmPublish(false) }, t('再想想')),
+          h(Button, { variant: 'danger', onClick: () => runPublish('publish'), disabled: saveDisabled }, t('确认发布')),
+          h(Button, { variant: 'ghost', onClick: () => setConfirmPublish('') }, t('再想想')),
         )
-        : h(Button, { icon: 'send', variant: 'solid', disabled: busy || hostStatus.phase === 'error', onClick: () => setConfirmPublish(true) }, t('直接发布')),
+        : h(Button, { icon: 'send', variant: 'solid', disabled: saveDisabled, onClick: () => setConfirmPublish(doc.id) }, t('直接发布')),
     ),
     savedMediaId !== ''
       ? h('p', { className: 'ws-hint' }, savedArticleCount > 0 ? t('已关联公众号草稿（{count} 篇）；更新会覆盖后台对应文章。', { count: savedArticleCount }) : t('这篇已关联公众号草稿；更新会覆盖后台那一篇。'))
+      : null,
+    operationDocId === doc.id && steps.length > 0
+      ? h('div', { className: 'ws-steps' }, steps.map((step, index) => h('div', { key: index, className: 'ws-step ' + step.state },
+        h('span', { className: 'ws-step-dot' }),
+        h('span', { className: 'ws-step-label' }, step.label),
+        step.detail ? h('span', { className: 'ws-step-detail' }, step.detail) : null,
+      )))
+      : null,
+    operationDocId === doc.id && error
+      ? h('div', { className: 'ws-error' },
+        h('strong', null, error.message),
+        error.code === 'ip-not-allowed' ? h('p', null, t('打开公众号后台 → 设置与开发 → 基本配置 → IP白名单，加入提示里的 IP 后重试。')) : null,
+        error.code === 'api-unauthorized' ? h('p', null, t('未认证的订阅号通常没有发布接口，改用「保存到草稿箱」或「复制 HTML」。')) : null,
+        error.code === 'not-configured' ? h('p', null, t('先在上方填写 AppID 和 AppSecret。')) : null,
+      )
+      : null,
+    result
+      ? h('div', { className: 'ws-result' },
+        h('strong', null, result.kind === 'published' ? t('已提交发布') : t('已进入草稿箱')),
+        result.kind === 'draft' ? h('p', null, result.count > 1 ? t('已写入 {count} 篇多图文草稿，到公众号后台「内容管理 → 草稿箱」查看。', { count: result.count }) : t('到公众号后台「内容管理 → 草稿箱」就能看到这篇，手机预览后手动发布。')) : null,
+        result.kind === 'published'
+          ? h('p', null, t('发布状态：{status}', { status: result.status?.statusText ?? t('发布中，稍后可在后台查看') }))
+          : null,
+        result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
+        result.kind === 'draft' && typeof result.mediaId === 'string' && result.articles
+          ? h(DraftProofPanel, { key: result.mediaId, result, canRead: hostStatus.configured && targetAccount === result.targetAccount, busy: accountBusy }) : null,
+        h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
+      )
       : null,
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' },
@@ -2364,32 +2441,6 @@ function PublishSection(props) {
         : null,
       h('p', { className: 'ws-hint' }, t('删除会直接移除公众号后台的草稿，不影响已发布的文章。')),
     ),
-    steps.length > 0
-      ? h('div', { className: 'ws-steps' }, steps.map((step, index) => h('div', { key: index, className: 'ws-step ' + step.state },
-        h('span', { className: 'ws-step-dot' }),
-        h('span', { className: 'ws-step-label' }, step.label),
-        step.detail ? h('span', { className: 'ws-step-detail' }, step.detail) : null,
-      )))
-      : null,
-    error
-      ? h('div', { className: 'ws-error' },
-        h('strong', null, error.message),
-        error.code === 'ip-not-allowed' ? h('p', null, t('打开公众号后台 → 设置与开发 → 基本配置 → IP白名单，加入提示里的 IP 后重试。')) : null,
-        error.code === 'api-unauthorized' ? h('p', null, t('未认证的订阅号通常没有发布接口，改用「保存到草稿箱」或「复制 HTML」。')) : null,
-        error.code === 'not-configured' ? h('p', null, t('先在上方填写 AppID 和 AppSecret。')) : null,
-      )
-      : null,
-    result
-      ? h('div', { className: 'ws-result' },
-        h('strong', null, result.kind === 'published' ? t('已提交发布') : t('已进入草稿箱')),
-        result.kind === 'draft' ? h('p', null, result.count > 1 ? t('已写入 {count} 篇多图文草稿，到公众号后台「内容管理 → 草稿箱」查看。', { count: result.count }) : t('到公众号后台「内容管理 → 草稿箱」就能看到这篇，手机预览后手动发布。')) : null,
-        result.kind === 'published'
-          ? h('p', null, t('发布状态：{status}', { status: result.status?.statusText ?? t('发布中，稍后可在后台查看') }))
-          : null,
-        result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
-        h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
-      )
-      : null,
   )
 }
 

@@ -26,6 +26,8 @@ async function mountPanel({ width = 1280, language = '', fetchImpl = null, seedD
   globalThis.document = window.document
   try { Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true }) } catch { /* Node exposes a read-only navigator */ }
   Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return width } })
+  // React loads before jsdom and registers its legacy input fallback.
+  window.HTMLElement.prototype.attachEvent = window.HTMLElement.prototype.detachEvent = () => {}
   window.matchMedia = window.matchMedia ?? (() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   const canvasMap = new WeakMap()
   const nativeCanvas = (element) => {
@@ -913,6 +915,118 @@ test('关联草稿失效时自动解除关联并提示重新保存', async () =>
   }
 })
 
+test('窄侧栏先应用候选版式，微信校样按实际提交内容回读', async () => {
+  const write = Promise.withResolvers()
+  let submitted
+  let reads = 0
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    const ok = value => Response.json({ ok: true, value })
+    if (body.action === 'status') return ok({ configured: true, activeId: 'test', appIdPreview: 'wx123' })
+    if (body.action === 'aiEditStream') {
+      const custom = { name: '暖色刊物', palette: { bg: '#FCF3E3' } }
+      return new Response(`data: ${JSON.stringify({ type: 'done', value: { design: { custom } } })}\n\n`,
+        { headers: { 'content-type': 'text/event-stream' } })
+    }
+    if (body.action === 'uploadCover') return ok({ mediaId: 'COVER-1' })
+    if (body.action === 'createDraft') {
+      submitted = body.articles
+      await write.promise
+      return ok({ mediaId: 'DRAFT-1' })
+    }
+    if (body.action === 'getDraft') {
+      assert.equal(body.mediaId, 'DRAFT-1')
+      reads += 1
+      if (reads === 1) return Response.json({ ok: false, message: '接口暂忙' })
+      if (reads === 2) return ok({ items: submitted.map(entry => ({ ...entry, content: entry.content.replace('初稿文字', '后台删改') })) })
+      return ok({ items: submitted })
+    }
+    return ok({})
+  }
+  const seed = ['校样测试', '另一篇草稿'].map((title, index) => ({
+    id: `proof-${index}`, text: `# ${title}\n\n初稿文字。`, createdAt: 1, updatedAt: 1,
+    design: { themeId: 'column', variantId: 'essay', overrides: {} },
+    meta: { title, author: '', digest: '', sourceUrl: '', brand: '', coverCustom: true, coverDataUrl: 'data:image/png;base64,iVBORw0KGgo=' },
+  }))
+  const { dom, container, root } = await mountPanel({ width: 400, fetchImpl, seedDocs: seed })
+  const button = (name, selector = 'button') => [...container.querySelectorAll(selector)].find(entry => entry.textContent.trim() === name)
+  const waitFor = async (find, hint) => {
+    for (let index = 0; index < 100; index += 1) {
+      const value = find()
+      if (value) return value
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    assert.fail(hint)
+  }
+  const click = async (name, selector) => (await waitFor(() => {
+    const found = button(name, selector)
+    return found && !found.disabled && found
+  }, `按钮不可用：${name}`)).click()
+  const switchDraft = async name => {
+    await click('编辑', '.ws-seg button')
+    container.querySelector('.ws-doc-current').click()
+    const target = await waitFor(() => [...container.querySelectorAll('.ws-doc-menu button')]
+      .find(entry => entry.querySelector('.ws-doc-name').textContent === name), name)
+    target.click()
+    await waitFor(() => container.querySelector('.ws-doc-current').textContent.trim() === name, name)
+    await click('设计', '.ws-seg button')
+  }
+  try {
+    await click('开始使用', '.ws-modal button')
+    await click('设计', '.ws-seg button')
+    await click('AI', '.ws-tab')
+    await click('只排版')
+    await waitFor(() => container.querySelector('.ws-layout-review'), 'AI 方案未生成')
+    await click('设计', '.ws-seg button')
+    await click('发布', '.ws-tab')
+    await waitFor(() => button('保存到草稿箱')?.disabled, '保存仍可提交旧版式')
+    assert.match(container.querySelector('.ws-draft-preview').textContent, /正在预览方案 A/)
+    assert.equal(button('直接发布').disabled, true)
+    assert.equal(submitted, undefined)
+
+    await click('切回已应用版式')
+    await waitFor(() => !button('保存到草稿箱')?.disabled, '切回后保存仍被禁用')
+    await click('AI', '.ws-tab')
+    assert.ok(button('方案 A'), '切回后仍保留候选')
+    await click('方案 A')
+    await click('发布', '.ws-tab')
+    await click('回到 AI 方案')
+    await click('应用所选版式')
+    await click('发布', '.ws-tab')
+    await click('保存到草稿箱')
+    await waitFor(() => submitted, '没有保存草稿请求')
+    assert.match(submitted[0].content, /#FCF3E3/i)
+    assert.equal(submitted[0].title, '校样测试')
+
+    await switchDraft('另一篇草稿')
+    write.resolve()
+    await waitFor(() => button('保存到草稿箱') && !button('保存到草稿箱').disabled, '另一篇误关联到草稿')
+    assert.equal(container.querySelector('.ws-result'), null)
+    await switchDraft('校样测试')
+    await waitFor(() => button('更新当前草稿'), '原稿没有关联到草稿')
+
+    await click('编辑', '.ws-seg button')
+    const editor = container.querySelector('textarea.ws-editor')
+    editor.value = '# 校样测试\n\n保存之后的新文字。'
+    Simulate.change(editor)
+    await click('预览', '.ws-seg button')
+    await waitFor(() => container.querySelector('.ws-article')?.textContent.includes('保存之后的新文字'), '预览未同步更新的正文')
+    await click('设计', '.ws-seg button')
+    await click('回读微信校样')
+    await waitFor(() => container.querySelector('.ws-draft-proof').textContent.includes('接口暂忙'), '缺少重试提示')
+    assert.match(container.querySelector('.ws-result').textContent, /已进入草稿箱/)
+    await click('重新回读校样')
+    await waitFor(() => container.querySelector('.ws-draft-proof li')?.textContent === '校样测试 · 正文文字有变化', '没有报告正文差异')
+    await click('重新回读校样')
+    await waitFor(() => container.querySelector('.ws-draft-proof').textContent.includes('1 篇校样与保存时一致'), '校样受本地编辑影响')
+    assert.equal(reads, 3)
+  } finally {
+    write.resolve()
+    root.unmount()
+    dom.window.close()
+  }
+})
+
 test('分发镜的搜一搜场景渲染结果卡', async () => {
   const { dom, window, container, root } = await mountPanel()
   try {
@@ -968,6 +1082,23 @@ const blockSeed = [{
   createdAt: 1,
   updatedAt: 1,
 }]
+
+test('导语变成长段落时保留普通正文的段间距', async () => {
+  const { dom, container, root } = await mountPanel({ seedDocs: blockSeed })
+  const gap = index => container.querySelector(`.ws-block[data-block="${index}"] > section`).style.marginBottom
+  try {
+    const normal = gap(1)
+    assert.equal(parseFloat(gap(0)), parseFloat(normal) + 4)
+    const editor = container.querySelector('textarea.ws-editor')
+    editor.value = editor.value.replace('第一段。', '第一段内容加长。'.repeat(24))
+    Simulate.change(editor)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(gap(0), normal)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
 
 test('段落上移、下移、复制与删除都会改写正文', async () => {
   const { dom, window, container, root } = await mountPanel({ seedDocs: blockSeed })

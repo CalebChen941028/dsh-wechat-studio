@@ -149,6 +149,7 @@ test('背景被过滤后仍回读普通插图，清理仅作用于本轮创建�
   assert.deepEqual(result.report.map(item => [item.theme, item.ok]), [
     ['article-artwork', false], ['article-artwork-inline', true],
   ])
+  assert.deepEqual(result.report.map(item => item.proof.articles[0].issues), [['backgrounds'], []])
   assert.equal(drafts.size, 0)
   assert.deepEqual(result.cleanup, { draftsCreated: 2, draftsDeleted: 2, coverCreated: true, coverDeleted: true, issues: [] })
   assert.deepEqual(calls.slice(-3).map(([path, , id]) => [path, id]), [

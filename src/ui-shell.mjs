@@ -366,7 +366,15 @@ function useDocumentStore() {
       setPast(stack => [...stack, current].slice(-60))
       setFuture([])
     }
-    setDocs(list => list.map(entry => (entry.id === current.id ? { ...next, updatedAt: now } : entry)))
+    const keepsDraftLink = next.meta.draftMediaId === current.meta.draftMediaId && next.meta.draftArticleCount === current.meta.draftArticleCount
+    setDocs(list => list.map(entry => {
+      if (entry.id !== current.id) return entry
+      // A save may have linked the draft while this edit was queued.
+      const meta = keepsDraftLink && entry !== current
+        ? { ...next.meta, draftMediaId: entry.meta.draftMediaId, draftArticleCount: entry.meta.draftArticleCount }
+        : next.meta
+      return { ...next, meta, updatedAt: now }
+    }))
   }, [])
 
   const updateDesign = React.useCallback((mutator) => {
@@ -376,6 +384,13 @@ function useDocumentStore() {
   const updateMeta = React.useCallback((patch, options = {}) => {
     updateDoc(current => ({ ...current, meta: { ...current.meta, ...patch } }), { coalesce: 'meta', ...options })
   }, [updateDoc])
+
+  const linkWechatDraft = React.useCallback((id, previousMediaId, mediaId, articleCount) => {
+    const updatedAt = Date.now()
+    setDocs(list => list.map(entry => entry.id === id && (typeof entry.meta.draftMediaId === 'string' ? entry.meta.draftMediaId.trim() : '') === previousMediaId
+      ? { ...entry, updatedAt, meta: { ...entry.meta, draftMediaId: mediaId, draftArticleCount: articleCount } }
+      : entry))
+  }, [])
 
   const undo = React.useCallback(() => {
     const stack = pastRef.current
@@ -431,7 +446,7 @@ function useDocumentStore() {
   }, [activeId])
 
   return {
-    docs, doc, activeId, updateDoc, updateDesign, updateMeta,
+    docs, doc, activeId, updateDoc, updateDesign, updateMeta, linkWechatDraft,
     undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError, loading: studioStorage && !hydrated,
     remoteNotice, acceptRemote, dismissRemote: () => setRemoteNotice(null),
     layoutReview: layoutReview?.id === doc?.id ? layoutReview : null, dismissLayoutReview: () => setLayoutReview(null),
@@ -573,7 +588,7 @@ function StudioPanel(props) {
     callHost('status')
       .then(value => {
         if (cancelled) return
-        setHostStatus({ phase: 'ready', configured: value.configured === true, appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
+        setHostStatus({ phase: 'ready', configured: value.configured === true, activeId: value.activeId ?? '', appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
       })
       .catch(error => {
         if (cancelled) return
@@ -862,6 +877,7 @@ function StudioPanel(props) {
         takeSnapshot, snapshotVersion,
         onLayoutPreview: setLayoutPreview,
         candidateReview,
+        activePreview,
         onLocateReviewBlock: (index) => {
           setMarkedBlocks(null)
           setSelectedBlock(index)

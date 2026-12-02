@@ -442,6 +442,8 @@ const STUDIO_CSS = `
 .ws-publish-actions .ws-btn{width:100%}
 .ws-confirm{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--ws-danger);border-radius:8px;font-size:11.5px;color:var(--ws-text)}
 .ws-confirm .ws-btn{width:100%}
+.ws-draft-preview{border-color:var(--ws-border2);background:var(--ws-surface2)}
+.ws-draft-preview p{margin:0}
 .ws-steps{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--ws-border);border-radius:8px;background:var(--ws-bg)}
 .ws-step{display:grid;grid-template-columns:14px 1fr;gap:2px 6px;align-items:center;font-size:11.5px;color:var(--ws-muted)}
 .ws-step-dot{width:7px;height:7px;border-radius:50%;background:var(--ws-border2);margin-left:3px}
@@ -459,6 +461,9 @@ const STUDIO_CSS = `
 .ws-result{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--ws-success);border-radius:8px;background:color-mix(in srgb,var(--ws-success) 8%,transparent);font-size:11.5px;line-height:1.6}
 .ws-result strong{color:var(--ws-success);font-size:12px}
 .ws-result p{margin:0;color:var(--ws-text)}
+.ws-draft-proof{border-top:1px solid var(--ws-border);padding-top:7px;margin-top:3px;display:grid;gap:5px}
+.ws-draft-proof ul{margin:3px 0;padding-inline-start:18px;overflow-wrap:anywhere}
+.ws-draft-proof p.ws-error-text{color:var(--ws-danger)}
 .ws-link{border:0;background:transparent;padding:0;color:var(--ws-brand);font:inherit;font-size:11.5px;cursor:pointer;text-align:left;text-decoration:none}
 .ws-link:hover{text-decoration:underline}
 .ws-menu-anchor{position:relative}

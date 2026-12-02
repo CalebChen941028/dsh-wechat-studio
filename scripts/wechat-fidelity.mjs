@@ -7,8 +7,10 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { JSDOM } from 'jsdom'
 import { createWechatClient, isTokenInvalidError, mapWechatError } from '../host/wechat.js'
 import { editorialArtwork, renderArtworkPng } from '../src/artwork.mjs'
+import { compareSavedDraft } from '../src/draft-proof.mjs'
 import { THEMES } from '../src/themes.mjs'
 import { COMPOSITION_CASES, compareCompositionHtml, compareHtml, compositionFixture, fidelitySuite, summarizeFidelity, themeHtml } from './fidelity-lib.mjs'
 import { collectDataImages, isWechatImage, rewriteImageSources, serializeNodes } from '../src/render.mjs'
@@ -87,6 +89,7 @@ export async function runWechatFidelity({
   const cleanup = { draftsCreated: 0, draftsDeleted: 0, coverCreated: false, coverDeleted: false, issues: [] }
   const report = []
   const drafts = []
+  const proofView = connectionOnly ? null : new JSDOM().window
   let stage = '微信鉴权'
   let failure
   let coverId
@@ -140,7 +143,9 @@ export async function runWechatFidelity({
         cleanup.draftsCreated += 1
         stage = `回读 ${name}`
         const { items } = await client.getDraft({ accessToken, mediaId })
-        report.push(compare(name, content, items[0]?.content ?? ''))
+        const comparison = compare(name, content, items[0]?.content ?? '')
+        const proof = compareSavedDraft([{ title, content, thumbMediaId: coverId }], items, proofView.document)
+        report.push({ ...comparison, proof, ok: comparison.ok && proof.ok })
       }
 
       stage = '上传普通测试配图'
@@ -161,6 +166,7 @@ export async function runWechatFidelity({
   } catch (error) {
     failure = safeIssue(stage, error)
   } finally {
+    proofView?.close()
     for (const { mediaId, title } of drafts) {
       if (await remove(token => client.deleteDraft({ accessToken: token, mediaId }), title)) cleanup.draftsDeleted += 1
     }

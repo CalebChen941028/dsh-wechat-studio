@@ -888,14 +888,13 @@ function renderParagraph(block, ctx, isLead, dropCap = false) {
   void design
   const style = {
     ...baseStyle,
-    margin: `0 0 ${type.paraGap}px`,
+    margin: `0 0 ${type.paraGap + (isLead ? 4 : 0)}px`,
     textAlign: baseStyle.textAlign,
   }
   if (isLead) {
     style.fontSize = `${type.bodySize + 1}px`
     style.lineHeight = Math.round((type.lineHeight + 0.05) * 100) / 100
     style.color = colors.secondary
-    style.marginBottom = `${type.paraGap + 4}px`
   }
   const firstChar = Array.from(String(block.text ?? ''))[0] ?? ''
   const canDropCap = dropCap && /^[\u4e00-\u9fffA-Za-z0-9]$/.test(firstChar)
