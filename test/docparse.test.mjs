@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import { JSDOM } from 'jsdom'
+import { parseArticle } from '../src/engine.mjs'
 
 // docparse uses the browser DOMParser for HTML/Word XML; supply jsdom's.
 const { DOMParser } = new JSDOM('').window
 globalThis.DOMParser = DOMParser
 
-const { readDocumentFile, htmlToMarkdown, docxToMarkdown, normalizeMarkdown, markdownFromClipboard } = await import('../src/docparse.mjs')
+const { readDocumentFile, htmlToMarkdown, docxToMarkdown, docxXmlToMarkdown, normalizeMarkdown, markdownFromClipboard } = await import('../src/docparse.mjs')
 
 /** Build the minimal File-like object readDocumentFile expects. */
 function fileLike(name, bytes) {
@@ -26,6 +27,19 @@ function fileLike(name, bytes) {
 test('normalizeMarkdown 去掉行尾空格并压缩多余空行', () => {
   const input = '第一段   \r\n\r\n\r\n\r\n第二段\t\n'
   assert.equal(normalizeMarkdown(input), '第一段\n\n第二段')
+})
+
+test('Word 与富文本表格保留空单元格、列顺序和正文中的竖线', () => {
+  const cell = value => `<w:tc><w:p><w:r><w:t>${value}</w:t></w:r></w:p></w:tc>`
+  const markup = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl><w:tr>${cell('项目')}${cell('备注')}</w:tr><w:tr>${cell('A|B')}${cell('')}</w:tr></w:tbl></w:body></w:document>`
+  const word = docxXmlToMarkdown(markup)
+  const html = htmlToMarkdown('<table><tr><th>项目</th><th>备注</th></tr><tr><td>A|B</td><td></td></tr></table>')
+  for (const source of [word, html]) {
+    const table = parseArticle(source).blocks[0]
+    assert.equal(table.type, 'table')
+    assert.deepEqual(table.header, ['项目', '备注'])
+    assert.deepEqual(table.rows, [['A|B', '']])
+  }
 })
 
 test('htmlToMarkdown 保留标题、列表、引用、代码和图片', () => {
@@ -46,6 +60,19 @@ test('htmlToMarkdown 保留标题、列表、引用、代码和图片', () => {
   assert.match(markdown, /```\nconst a = 1;\n```/)
   assert.match(markdown, /!\[配图\]\(https:\/\/example\.com\/a\.png\)/)
   assert.match(markdown, /^---/m)
+})
+
+test('从微信草稿回读保留 section 中的正文与 data-src 插画', () => {
+  const html = '<section><section>雨停了，<strong>石阶</strong>还是湿的。</section>' +
+    '<section><img data-src="https://mmbiz.qpic.cn/mmbiz_png/test-divider/640?from=appmsg"></section>' +
+    '<figure><img src="https://example.org/placeholder.png" data-src="//mmbiz.qpic.cn/sz_mmbiz_png/test-leaf/640"><figcaption>一片叶子</figcaption></figure>' +
+    '<section>顺着河边走回庭院。</section></section>'
+  assert.equal(htmlToMarkdown(html), [
+    '雨停了，**石阶**还是湿的。',
+    '![](https://mmbiz.qpic.cn/mmbiz_png/test-divider/640?from=appmsg)',
+    '![一片叶子](https://mmbiz.qpic.cn/sz_mmbiz_png/test-leaf/640)',
+    '顺着河边走回庭院。',
+  ].join('\n\n'))
 })
 
 test('readDocumentFile 读取 Markdown 并按规范归一化', async () => {

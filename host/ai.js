@@ -16,7 +16,9 @@ const LONG_TEXT_DESIGN_ONLY = 7000
 const TIMEOUT_MS = 120000
 
 /** 主题目录。直接从浏览器端 themes.mjs 生成，保持单一数据源。 */
-import { customDesignFromLegacy, detectTopic, measure, normalizeCustomDesign, normalizeStyleGuide, parseArticle } from '../src/engine.mjs'
+import { customDesignFromLegacy, defaultDesign, detectTopic, measure, normalizeCustomDesign, normalizeStyleGuide, parseArticle } from '../src/engine.mjs'
+import { MAX_COMPONENTS, resolveComponents } from '../src/composition.mjs'
+import { ARTICLE_ARTWORK_SLOTS, describesArtwork, editorialArtwork, isLayoutInstruction, requestsOpeningArtwork } from '../src/artwork.mjs'
 
 /** 装饰选项。与浏览器端 render/decor 选项一致。 */
 const DECOR_OPTIONS = {
@@ -29,7 +31,7 @@ const DECOR_OPTIONS = {
   imageAlign: ['left', 'center', 'right'],
 }
 
-const SYSTEM_PROMPT = `你是「公众号排版工作台」的编辑助手。用户会用自然语言要求修改文章或版式。你只做两类事。
+const SYSTEM_PROMPT = `你是「公众号排版工作台」的编辑助手。用户会用自然语言要求修改文章或版式。
 
 一、改文案。可以改写标题与小节标题、调整段落措辞、删减或合并段落、移动段落顺序、补一句过渡、改文末引导。硬规则：
 - 不新增原文没有的事实、数字、人名、时间、引语；用户没要求扩写就不要扩写。
@@ -37,25 +39,30 @@ const SYSTEM_PROMPT = `你是「公众号排版工作台」的编辑助手。用
 - 保留 Markdown 结构：# 标题、## 小节、### 小标题、> 引用、- 列表、1. 有序列表、![说明](url)、--- 分割线、**加粗**、==高亮==、行内代码。
 - 中文句子自然平实，不用「赋能、闭环、底层逻辑、全方位、抓手」这类黑话，不加「让我们」式煽情排比。
 
-二、改版式。你的角色是独立美术指导。系统没有主题库、没有预设版式可挑；每次都要从文章气质出发，生成一套完整 custom 设计：配色、字体、字号层级、留白、底纹、角标，以及标题/小节/引文/列表/配图的组合。
-- 原创优先：用户说「精排 / 设计感 / 改版 / 换个风格 / 杂志风 / 插画风 / 海报风 / 画册风 / 构成风」时，直接输出 design.custom。不要引用 themeId、variantId 或任何主题名，也不要说“选了某个模板”。
-- 全新设计、时尚杂志、画册、人物特稿类请求，默认启用 blueprint.cover 和 contents；封面是开头版式，不是单独封面图。至少让标题层级、首屏、目录和正文节奏发生结构变化，不要只换配色或字号。
-- 风格方向（只定方向，不是限制）：杂志/画报用手写感眉标、编号小节、细线与大留白；插画/手账用奶油底、淡彩、圆角与拍立得；故事书/非虚构用象牙纸、衬线扉页、大行高；策展/画册用冷白或象牙底、网格、图版与页边注；海报/活动用整版标题、反白色带、网点与星号；分析/产品用低饱和纸色、编号与清晰层级。
-- 视觉层级与呼吸感：标题与正文字号比 1.8–2.2 倍；长文 lineHeight 1.9–2.0、paraGap 22–26、paddingX 20–22；信息密集内容 lineHeight 1.75–1.85、paraGap 18–20；多图统一 imageWidth 与 imageAlign。
-- 数值范围：bodySize 15-18、lineHeight 1.7-2.05、letterSpacing 0-0.05em、paraGap 18-30、paddingX 16-24、titleSize 20-40、titleWeight 400-800。
-- 品质底线：正文 15–16px、行高 1.8–1.95、字距 0.01–0.03em、左右留白 16–20px；全文最多一个强调色，正文不用纯黑纯白，强调只给关键词、编号和 CTA。
-- 每篇只保留一个记忆点：首字下沉、章节大编号、图版、反白色带、水彩横幅或一个角标，不要全部堆上。不用高饱和荧光色、彩虹拼盘、emoji、外发光和重阴影。
+二、改版式。你是独立美术指导。先依据题材、读者、内容层次和已有配图，决定读者在首屏和各节该先看到什么。不同小节可以采用不同的结构与配色。长段保持通栏，分栏适合图片、短说明和短对照。短文不必加目录。
+- 原创优先。系统没有主题库供模型选择，请结合这篇文章直接设计。
+- 只改版式时，逐字保留正文、图注和摘要，使用已有素材。圈出原文关键段落，避免自编摘要、数字、署名、引语、图注或图片网址。使用封面时，保留首图所在段落的语境，只有正文开头的图片适合作为封面首图。
 - design.custom 结构：
   * name / tagline：版式名与一句话气质，可省略。
   * palette：bg、card、text、secondary、accent、accentSoft、border，均为 #RRGGBB；accent 和 secondary 对 bg 至少 4.5:1。
   * type：titleFont/bodyFont 取 serif|sans|round；titleSize 20-40、titleWeight 400-800、titleTracking "-0.01em" 这类字符串、bodySize 15-18、lineHeight 1.7-2.05、letterSpacing "0.01em" 这类字符串、paraGap 18-30、paddingX 16-24。
   * surface：pattern 取 none|paper|grid|dots|lines|wash|watercolor|halftone；ornament 取 none|corner|column|seal|leaf|sprig|star。
   * titleStyle、sectionStyle、quoteStyle、dividerStyle、listStyle、imageStyle：取值见用户消息里的「可用装饰」。
-  * options：dropCap/lead/showMeta/showFooter/showEyebrow 布尔；eyebrow/footerText/footerSign 文本；imageWidth 40-100；imageAlign 取 left|center|right。
-  * blueprint：可选，做杂志封面或画册开头时启用。cover = { enabled, style（magazine|poster|split|minimal）, masthead, issue, kicker, lines（最多 3 条短导读）, image（first|none）, align（left|center） }；contents 为布尔，按小节生成目录。
-- 用户只要求微调时，也在当前 custom 基础上返回完整一套，不要只给一个颜色。
+  * options：dropCap/lead/showMeta/showFooter/showEyebrow 布尔；eyebrow/footerText/footerSign 文本；imageWidth 40-100；imageAlign 取 left|center|right。用户希望把背景转成普通配图时设 artworkAsImages=true。
+  * blueprint.cover 可选。{ enabled, style（magazine|poster|split|minimal）, masthead, issue, kicker, lines（最多 3 条原文短句）, image（first|none）, align（left|center）, artwork? }。blueprint.contents 为布尔，按小节生成目录。
+  * blueprint.components 是局部编排数组。每项 { start, end, layout, columns?, split?, style? }，start/end 是下方正文索引，从 1 数起，不含主标题，含两端。单项最多 8 块，范围连续、互不重叠。正文顺序固定。若同时返回改写正文，则索引以返回的 Markdown 为准。
+  * layout: stack（通栏卡片或摘句），columns（并排，每行 2 列；columns=3 可三列；split=34-66 可调双栏比例），feature（首图大图，其余图片并排），steps（按原文顺序作时间线）。可以在不同范围任意组合。
+  * style 可选。background/ink/accent/border 为 #RRGGBB；fill 为 paper|card|soft|accent；padding 0-28、gap 0-30、radius 0-30、stroke 1-6、bodySize 13-22、imageWidth 40-100；edge 为 none|all|top|left|ends；line 为 solid|dashed|dotted；align 为 left|center|right；marker 为 none|rule|dots|diamond|arch；heading/quote/list/image 分别使用可用装饰的对应值。仅返回用到的字段。
+  * 示例片段："components":[{"start":2,"end":2,"layout":"stack","style":{"background":"#F7EFE3","edge":"left","accent":"#84452D","padding":14}},{"start":5,"end":7,"layout":"feature","style":{"image":"plain","gap":10}}]。示例编号仅用于说明语法。
+- 可根据用户描述原创纸纹、水彩、剪纸、线稿、几何装饰等。先选需要画的位置，再按同一视觉语言组织配色、字形和留白。只有文章确实需要时才加封面。所有正文保留为文字，插画只绘制图形。纪实、研究和科普的图示数据由作者提供。
+  * blueprint.artwork 可含 page（整页背景）、title（标题区）、headings（每个章节标题）、divider（替换原有分隔线）、end（文末）。每项 { artwork, position?: "before"|"after"|"left"|"right"|"background", width?: 8–100, align?: "left"|"center"|"right", edge?: "top"|"center"|"bottom", strength?: 0.05–0.7, repeat?: true }。page 总是背景，repeat=true 仅用于可重复的整页纹理。左右并排适合短标题或短句。正文背后的图会按字色减淡。
+  * 只装饰某一小节、段落、引文或图组时，在对应 component 添加 artwork 与 artworkPlacement，版位和可选参数 artworkWidth（百分比）、artworkAlign、artworkEdge、artworkStrength 取值同上。文章开头的封面则用 blueprint.cover.artwork。
+  * artwork = { aspect: "strip"|"wide"|"landscape"|"square"|"portrait", background: "#RRGGBB"|"transparent", alt?: "实际画面描述", layers: [...] }。strip 是 6:1 横向细条，适合分隔线；小装饰可用透明底。layers 从底到顶最多 28 项，坐标以左上为 0,0，右下为 100,100。
+  * 可加 gradient：{type:"linear",angle:90,stops:[{at:0,color:"#F5EAD8"},{at:100,color:"#D6CBB6"}]}。径向用 type:"radial" 与 x,y,radius。可加 texture：{kind:"paper"|"grain"|"fibers"|"halftone"|"wash",amount:0–1}。纯底纹或渐变可省略 layers，清爽线稿设 grain=false。
+  * rect / ellipse: {type,color,x,y,w,h,angle?}，x,y 为中心。polygon: {type,color,points:[[x,y],...]}。line: 同 polygon，可加 weight。curve: {type,color,points:[[起点x,起点y],[控制点1x,控制点1y],[控制点2x,控制点2y],[终点x,终点y],...],weight?,closed?}，每增加一段补 3 个点，closed=true 闭合。图层可加 opacity（0–1）、stroke 和 strokeWidth，fill=false 可只描边。颜色为 #RRGGBB。不要返回 CSS、SVG 或自编图片地址。
+- 微调时只写需要变动的 custom 字段，省略原有属性即可沿用；从 blueprint.artwork 移除某个版位时将该键设为 null。
 - 只要用户要求改版式，就必须返回 design.custom；只回一句说明、不返回 custom，视为没有完成设计任务。
-- 只输出 design = { "custom": { ... } }。不要输出 themeId、variantId、overrides、HTML 或 CSS，不要发明装饰 id。
+- 版式用 design = { "custom": { ... } }。全新设计时，把正文组件用于真正需要分栏、提炼、分步或配图的位置。组件内容由原稿提供。所有值等候渲染器校验。
 
 只输出一个 JSON 对象，不要代码围栏、不要解释文字。字段：
 - reply：一句话说明改了什么，直接说，不客套。
@@ -111,8 +118,7 @@ async function resolveModel(ctx, llm) {
 /**
  * 找一个 live Session id。
  *
- * OpenCode 这类路由要求请求带 `x-opencode-session`，缺了会被服务端直接拒绝；
- * 这个插件没有自己的 Session，所以借用当前进程里活跃的 Session id 作为路由键。
+ * 已打开聊天时沿用宿主会话 id。工作台独立打开时由排版服务提供路由键。
  * @param {object} ctx Cordis 上下文。
  * @returns {string|undefined} 可用的 Session id。
  */
@@ -140,18 +146,19 @@ function clipArticle(text, limit = 14000) {
 }
 
 /** 拼用户消息。 */
-function buildUserPrompt(payload) {
+function buildUserPrompt(payload, sourceText, options) {
   const text = typeof payload?.text === 'string' ? payload.text : ''
   const instruction = typeof payload?.instruction === 'string' ? payload.instruction.trim() : ''
   const design = payload?.design && typeof payload.design === 'object' ? payload.design : {}
   const meta = payload?.meta && typeof payload.meta === 'object' ? payload.meta : {}
   const history = Array.isArray(payload?.history) ? payload.history.slice(-6) : []
   const article = clipArticle(text)
-  const designOnly = article.clipped || text.length > LONG_TEXT_DESIGN_ONLY
+  const designOnly = payload.purpose === 'layout' || article.clipped || text.length > LONG_TEXT_DESIGN_ONLY
   const lines = []
   lines.push(`用户指令：${instruction}`)
   lines.push('')
   const parsed = parseArticle(text)
+  const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
   const topic = detectTopic(text)
   const features = measure(parsed.blocks, text)
   const titleLength = (parsed.title ?? '').length
@@ -160,7 +167,8 @@ function buildUserPrompt(payload) {
   lines.push(`- 结构：${features.headings} 个小节 / ${features.paragraphs} 段 / ${features.quotes} 段引用 / ${features.listItems} 条列表 / ${features.images} 张图 / ${features.codeBlocks} 段代码`)
   lines.push(`- 篇幅：${features.chars} 字，约 ${features.readingMinutes} 分钟；平均段长 ${features.avgParagraph} 字；标题 ${titleLength} 字`)
   lines.push('')
-  lines.push(`当前标题：${typeof meta.title === 'string' && meta.title.trim() !== '' ? meta.title.trim() : '（正文第一行 # 标题）'}`)
+  const title = meta.title ?? payload.title
+  lines.push(`当前标题：${typeof title === 'string' && title.trim() !== '' ? title.trim() : '（正文第一行 # 标题）'}`)
   lines.push(`当前作者：${typeof meta.author === 'string' && meta.author.trim() !== '' ? meta.author.trim() : '（未填）'}`)
   const style = normalizeStyleGuide(payload?.styleGuide)
   const memory = Array.isArray(payload?.styleMemory) ? payload.styleMemory.filter(item => typeof item === 'string' && item.trim() !== '').slice(0, 3) : []
@@ -173,14 +181,39 @@ function buildUserPrompt(payload) {
   if (mode === 'fresh') {
     lines.push('设计模式：全新设计。不要沿用当前版式、主题或旧配色；先为这篇文章重新定封面、字体、层级、留白和节奏，再给完整 custom 设计。')
   } else if (design.custom !== undefined && design.custom !== null && typeof design.custom === 'object') {
-    lines.push(`当前是 AI 自定义版式，可在此基础上微调：${JSON.stringify(design.custom)}`)
+    const custom = normalizeCustomDesign(design.custom)
+    const components = resolveComponents(parseArticle(sourceText).blocks.filter(block => block.type !== 'title'), custom?.blueprint?.components)
+      .filter(({ indexes }) => !options.scope || indexes.every(index => index + 1 >= options.scope.start && index + 1 <= options.scope.end))
+      .map(({ component, indexes }) => {
+        const { targets, ...style } = component
+        return { ...style, start: indexes[0] + 1, end: indexes.at(-1) + 1 }
+      })
+    const blueprint = options.scope ? { components } : { ...custom?.blueprint, components }
+    lines.push(`当前是 AI 自定义版式，可在此基础上微调：${JSON.stringify({ ...custom, blueprint })}`)
   } else if (typeof design.themeId === 'string') {
     lines.push(`当前是旧版预设版式（${design.themeId}）；请把它转换成完整的 custom 设计，不要引用主题 id。`)
   } else {
     lines.push('当前没有自定义版式；请按内容原创一套 custom 设计。')
   }
-  lines.push(`当前手动微调：${JSON.stringify(design.overrides ?? {}, null, 0)}`)
+  if (mode !== 'fresh') lines.push(`当前手动微调：${JSON.stringify(design.overrides ?? {})}`)
+  if (options.scope) lines.push(`这次只重排正文索引 ${options.scope.start}–${options.scope.end}（含两端）。返回范围内的 components，封面、其他章节和全局样式沿用原稿。`)
+  if (options.locked.length > 0) lines.push(`已锁定正文索引 ${options.locked.join('、')}。新组件避开这些块，保留全局版式。`)
+  if (options.poster) lines.push('视觉方向是带原创插画的海报。启用 blueprint.cover，优先 style=poster。用符合文章主题的图形构图写 blueprint.cover.artwork，并把高对比标题、主视觉与正文节奏协调起来。')
+  else if (options.illustrated) lines.push('按指令设计明确的画面或纹理，并指定它放在哪一层。留出阅读空间。局部改动优先使用对应 component；无需新开海报封面。')
+  if (options.openingArtwork) lines.push('用户明确要求开场插画。交付可直接绘制的图层，写入启用的 blueprint.cover.artwork 或 blueprint.artwork.title.artwork。回复前检查该字段确实存在。')
+  if (payload.variation === true) lines.push('这是同一稿件的另一版方案。改变构图视线、主次关系和颜色组合，避免微调原方案。')
   lines.push(`可用装饰：${Object.entries(DECOR_OPTIONS).map(([key, values]) => `${key}=${values.join('/')}`).join('；')}`)
+  if (payload.purpose !== 'copy' && sourceBlocks.length > 0) {
+    lines.push('正文索引（组件引用此行开头的编号，IMAGE 表示可用配图）：')
+    for (let index = 0; index < sourceBlocks.length; index += 1) {
+      const block = sourceBlocks[index]
+    if (index >= 320 && block.type !== 'heading' && block.type !== 'image') continue
+    const excerpt = block.alt ?? block.text ?? block.paragraphs?.[0] ?? block.items?.[0] ?? block.header?.join(' / ') ?? ''
+      const info = options.images.find(item => item.index === index + 1)
+      const dimensions = info?.width ? ` [${info.width}×${info.height}，${info.width > info.height ? '横图' : info.width < info.height ? '竖图' : '方图'}]` : ''
+      lines.push(`${index + 1} ${block.type.toUpperCase()} ${excerpt.replace(/\s+/g, ' ').slice(0, 54)}${dimensions}`)
+    }
+  }
   if (history.length > 0) {
     lines.push('')
     lines.push('最近对话：')
@@ -195,14 +228,222 @@ function buildUserPrompt(payload) {
   lines.push('<<<ARTICLE')
   lines.push(article.text)
   lines.push('ARTICLE>>>')
+  if (payload.purpose === 'layout') {
+    lines.push('本次任务只更新版式。返回 reply 和 design.custom，省略 text 和 meta。')
+  } else if (payload.purpose === 'copy') {
+    lines.push('本次任务只改正文，省略 design 和 meta。')
+  }
   if (article.clipped) {
     lines.push('')
     lines.push('注意：这篇文章过长，上面只是节选。本次只允许修改 design，不要返回 text，否则正文会丢失。')
-  } else if (designOnly) {
+  } else if (designOnly && payload.purpose !== 'layout') {
     lines.push('')
     lines.push('注意：这篇文章较长，本次只允许修改 design，不要返回 text，避免长文被截断。')
   }
   return { prompt: lines.join('\n'), clipped: article.clipped, designOnly }
+}
+
+function layoutOptions(payload, blocks) {
+  const scope = payload.layoutScope
+  const range = payload.purpose === 'layout' && Number.isInteger(scope?.start) && Number.isInteger(scope?.end)
+    && scope.start >= 1 && scope.end >= scope.start && scope.end <= blocks.length ? { start: scope.start, end: scope.end } : null
+  if (payload.purpose === 'layout' && scope !== undefined && scope !== null && range === null) throw new AiError('layout-scope', '排版范围无效，请重新选择正文。')
+  const locked = payload.purpose === 'layout' && Array.isArray(payload.lockedBlocks)
+    ? [...new Set(payload.lockedBlocks)].filter(index => Number.isInteger(index) && index >= 1 && index <= blocks.length) : []
+  const images = []
+  let thumbnails = 0
+  for (const entry of Array.isArray(payload.imageHints) ? payload.imageHints.slice(0, 24) : []) {
+    if (!Number.isInteger(entry?.index) || blocks[entry.index - 1]?.type !== 'image') continue
+    if (images.some(item => item.index === entry.index)) continue
+    const hint = { index: entry.index }
+    if ([entry.width, entry.height].every(value => Number.isInteger(value) && value > 0 && value <= 24000)) {
+      hint.width = entry.width
+      hint.height = entry.height
+    }
+    if (thumbnails < 3 && typeof entry.thumbnail === 'string' && entry.thumbnail.length <= 100000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(entry.thumbnail)) {
+      hint.data = entry.thumbnail.slice('data:image/jpeg;base64,'.length)
+      thumbnails += 1
+    }
+    images.push(hint)
+  }
+  return {
+    scope: range, locked, images,
+    poster: payload.purpose === 'layout' && payload.visual === 'poster' && !range && locked.length === 0,
+    illustrated: payload.purpose === 'layout' && (payload.visual === 'illustration' || describesArtwork(payload.instruction ?? '')),
+    openingArtwork: payload.purpose === 'layout' && !range && locked.length === 0 && requestsOpeningArtwork(payload.instruction),
+  }
+}
+
+/** Shared request and response contract for DSH streaming and ZCode sampling. */
+export function prepareAiEdit(payload) {
+  const instruction = typeof payload?.instruction === 'string' ? payload.instruction.trim() : ''
+  if (instruction === '') throw new AiError('instruction-required', '先说一句想怎么改，例如「标题更有冲击力」「这段压缩到两行」。')
+  if (instruction.length > 2000) throw new AiError('instruction-too-long', '指令太长，压缩到 2000 字以内再发。')
+  if (payload.purpose === undefined && isLayoutInstruction(instruction)) payload = { ...payload, purpose: 'layout' }
+  const sourceText = typeof payload?.text === 'string' ? payload.text : ''
+  if (sourceText.trim() === '') throw new AiError('text-required', '编辑区还是空的，先写点内容再让模型改。')
+  const embedded = new Map()
+  const text = sourceText.replace(/(!\[[^\]\r\n]*\]\()(data:image\/[a-z0-9+.-]+;base64,[a-z0-9+/=]+)(\))/gi, (_, open, image, close) => {
+    let id = `wsimg://inline-${embedded.size + 1}`
+    while (sourceText.includes(id)) id += '-'
+    embedded.set(id, image)
+    return `${open}${id}${close}`
+  })
+  if (text.length > 120000) throw new AiError('text-too-long', '正文字数超出上限，先拆分文章再对话修改。')
+  const parsed = parseArticle(sourceText)
+  const options = layoutOptions(payload, parsed.blocks.filter(block => block.type !== 'title'))
+  const partial = options.scope !== null || options.locked.length > 0
+  const mode = partial ? 'refine' : payload.mode
+  const priorCustom = mode === 'fresh' ? null : normalizeCustomDesign(payload.design?.custom)
+  const { prompt, designOnly } = buildUserPrompt({ ...payload, text, mode }, sourceText, options)
+  const creativeBrief = payload.purpose === 'layout' || /设计|版式|排版|风格|海报|画册|杂志|创意|审美|模板|好看|丑/.test(instruction)
+  const draftTokens = Math.min(MAX_MAX_TOKENS, Math.max(MIN_MAX_TOKENS, Math.ceil(text.length * 1.8) + 600))
+  return {
+    system: SYSTEM_PROMPT, prompt, sourceText, embedded, designOnly,
+    layoutOnly: payload.purpose === 'layout', copyOnly: payload.purpose === 'copy',
+    ...options, priorCustom, priorOverrides: mode === 'fresh' ? {} : asAiRecord(payload.design?.overrides),
+    originalDesign: partial ? {
+      ...(payload.design?.overrides ? { overrides: payload.design.overrides } : {}),
+      custom: priorCustom ?? (payload.design?.themeId ? customDesignFromLegacy(payload.design) : defaultDesign(parsed.blocks, sourceText).custom),
+    } : null,
+    maxTokens: options.poster ? 6144 : options.illustrated ? MAX_MAX_TOKENS
+      : !designOnly || payload.purpose === 'layout' ? draftTokens : 2048,
+    temperature: creativeBrief ? 0.5 : 0.3,
+  }
+}
+
+export function readAiEditResult(output, request, model) {
+  if (output.trim() === '') throw new AiError('empty-response', '模型没有返回内容，换一句指令再试。')
+  const parsed = parseModelJson(output)
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { reply: output.trim().slice(0, 500), model, parseError: true }
+
+  const result = { reply: typeof parsed.reply === 'string' && parsed.reply.trim() !== '' ? parsed.reply.trim().slice(0, 500) : '已按你的要求修改。', model }
+  if (!request.designOnly && typeof parsed.text === 'string' && parsed.text.trim() !== '') {
+    const text = parsed.text.replace(/wsimg:\/\/[a-z0-9_-]+/gi, ref => request.embedded.get(ref) ?? ref)
+    if (text !== request.sourceText) result.text = text
+  }
+  if (!request.copyOnly && parsed.design && typeof parsed.design === 'object' && !Array.isArray(parsed.design)) {
+    readAiDesign(parsed.design, request, result)
+  }
+  if (!request.designOnly && !request.copyOnly && parsed.meta && typeof parsed.meta === 'object' && !Array.isArray(parsed.meta)) {
+    const meta = {}
+    if (typeof parsed.meta.title === 'string' && parsed.meta.title.length <= 120) meta.title = parsed.meta.title
+    if (typeof parsed.meta.digest === 'string' && parsed.meta.digest.length <= 200) meta.digest = parsed.meta.digest
+    if (Object.keys(meta).length > 0) result.meta = meta
+  }
+  if (!request.layoutOnly && request.designOnly && typeof parsed.text === 'string' && parsed.text.trim() !== '' && parsed.text !== request.sourceText) {
+    result.reply = `${result.reply}（文章较长，这次只应用了版式修改，正文没有替换）`
+  }
+  if (result.text === undefined && result.design === undefined && result.meta === undefined) result.reply = `${result.reply}（这次没有产生实际修改）`
+  return result
+}
+
+const asAiRecord = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+
+function mergeAiDesign(prior, update) {
+  const next = { ...prior, ...update }
+  for (const field of ['palette', 'type', 'surface', 'options']) {
+    if (update[field] !== undefined) next[field] = { ...prior[field], ...asAiRecord(update[field]) }
+  }
+  const changed = asAiRecord(update.blueprint)
+  const old = prior.blueprint
+  const blueprint = { ...old, ...changed }
+  if (changed.cover && typeof changed.cover === 'object') blueprint.cover = { ...old.cover, ...asAiRecord(changed.cover) }
+  if (changed.artwork && typeof changed.artwork === 'object') {
+    blueprint.artwork = { ...old.artwork }
+    for (const key of ARTICLE_ARTWORK_SLOTS) {
+      if (Object.hasOwn(changed.artwork, key)) {
+        const slot = changed.artwork[key]
+        blueprint.artwork[key] = slot === null ? null : { ...old.artwork?.[key], ...asAiRecord(slot) }
+      }
+    }
+  }
+  return { ...next, blueprint }
+}
+
+function refineAiComponents(requested, previous) {
+  return requested.slice(0, MAX_COMPONENTS).map(entry => {
+    const same = previous.find(({ indexes }) => entry?.start === indexes[0] + 1
+      && (entry.end === undefined || entry.end === indexes.at(-1) + 1))
+    if (!same) return entry
+    const { targets, ...component } = same.component
+    return { ...component, end: same.indexes.at(-1) + 1, ...entry,
+      style: { ...component.style, ...asAiRecord(entry.style) } }
+  })
+}
+
+function readAiDesign(design, request, result) {
+  let custom = normalizeCustomDesign(design.custom)
+  if (custom !== null && request.priorCustom !== null) {
+    custom = normalizeCustomDesign(mergeAiDesign(request.priorCustom, design.custom))
+  }
+  if (custom === null && typeof design.themeId === 'string') custom = customDesignFromLegacy(design)
+  if (custom === null) return
+  const raw = design.custom?.blueprint
+  const previous = request.priorCustom?.blueprint
+  const requested = Array.isArray(raw?.components) ? raw.components : null
+  const blocks = parseArticle(result.text ?? request.sourceText).blocks.filter(block => block.type !== 'title')
+  const options = request.originalDesign
+  const allowed = index => (request.scope === null || (index + 1 >= request.scope.start && index + 1 <= request.scope.end))
+    && !request.locked.includes(index + 1)
+  const existing = resolveComponents(blocks, options?.custom.blueprint?.components ?? previous?.components)
+  if (options !== null && requested === null) return
+  let placements = existing
+  if (requested !== null) {
+    const protectedPlaces = existing.filter(entry => !entry.indexes.every(allowed))
+    const reserved = new Set(protectedPlaces.flatMap(entry => entry.indexes))
+    const accepted = resolveComponents(blocks, refineAiComponents(requested, existing), index => allowed(index) && !reserved.has(index))
+    if (requested.length > accepted.length) result.skippedComponents = requested.length - accepted.length
+    if (options !== null && requested.length > 0 && accepted.length === 0) return
+    const occupied = new Set(accepted.flatMap(entry => entry.indexes))
+    const untouched = requested.length === 0 ? protectedPlaces : existing.filter(entry => entry.indexes.every(index => !occupied.has(index)))
+    placements = [...untouched, ...accepted].sort((a, b) => a.indexes[0] - b.indexes[0])
+  }
+  if (options !== null) {
+    result.design = { ...options, custom: { ...options.custom, blueprint: {
+      ...options.custom.blueprint, components: placements.map(entry => entry.component),
+    } } }
+    return
+  }
+  const blueprint = {
+    ...custom.blueprint,
+    components: placements.map(entry => entry.component),
+  }
+  if (request.poster) {
+    blueprint.cover ??= normalizeCustomDesign({ blueprint: {} }).blueprint.cover
+    const artwork = blueprint.cover.artwork ?? editorialArtwork(detectTopic(request.sourceText).topic, custom.palette)
+    result.localArtwork = blueprint.cover.artwork === undefined
+    const style = ['poster', 'magazine', 'split', 'minimal'].includes(raw?.cover?.style) ? raw.cover.style : 'poster'
+    blueprint.cover = { ...blueprint.cover, enabled: true, style, image: 'none', artwork }
+  }
+  if (blueprint.components.length === 0) delete blueprint.components
+  const update = asAiRecord(design.custom)
+  const directStyles = ['titleStyle', 'sectionStyle', 'dividerStyle', 'quoteStyle', 'listStyle', 'imageStyle'].filter(key => Object.hasOwn(update, key))
+  const changed = new Set([...directStyles, ...Object.keys(asAiRecord(update.palette)), ...Object.keys(asAiRecord(update.type)),
+    ...Object.keys(asAiRecord(update.options)), ...(update.surface?.pattern !== undefined ? ['bgStyle'] : []),
+    ...(update.surface?.ornament !== undefined ? ['ornament'] : [])])
+  const overrides = Object.fromEntries(Object.entries(request.priorOverrides).filter(([key]) => !changed.has(key)))
+  result.design = { custom: { ...custom, source: 'ai', blueprint }, ...(Object.keys(overrides).length ? { overrides } : {}) }
+  if (request.openingArtwork) result.openingArtwork = true
+}
+
+async function modelImageContent(ctx, llm, model, images) {
+  const thumbnails = images.filter(item => item.data)
+  if (thumbnails.length === 0 || typeof llm.listModels !== 'function') return []
+  const attachments = ctx.get('attachments')
+  if (typeof attachments?.saveImages !== 'function') return []
+  try {
+    const catalog = await llm.listModels(model.provider)
+    const supportsImages = catalog?.some(entry => entry.id === model.model && entry.inputModalities?.includes('image'))
+    if (!supportsImages) return []
+    const refs = await attachments.saveImages(thumbnails.map(entry => ({ data: Buffer.from(entry.data, 'base64'), mediaType: 'image/jpeg' })))
+    return refs.flatMap((ref, index) => [
+      { type: 'text', text: `正文第 ${thumbnails[index].index} 块的缩略图` }, { type: 'image', attachment: ref },
+    ])
+  } catch {
+    // Dimensions remain available when this host cannot attach images.
+    return []
+  }
 }
 
 /** 从模型输出里取出 JSON；容忍代码围栏和前后说明文字。 */
@@ -220,12 +461,17 @@ function parseModelJson(raw) {
   }
 }
 
+function didModelTimeOut(failure) {
+  return failure?.code === 'TIMEOUT' || /\b(?:timed?\s+out|timeout)\b/i.test(failure?.message ?? '')
+}
+
 /**
  * 创建对话式修改器。每次调用重新读模型选择，切换模型后不用重启。
  * @param {{ ctx: object }} options
  * @returns {{ edit: (payload: object) => Promise<object> }}
  */
 export function createAiEditor({ ctx }) {
+  const studioSessionId = `wechat-studio-${globalThis.crypto.randomUUID()}`
   return {
     /**
      * 执行一次对话修改。
@@ -237,22 +483,19 @@ export function createAiEditor({ ctx }) {
       if (llm === undefined || llm === null || typeof llm.stream !== 'function') {
         throw new AiError('no-llm', '当前运行环境没有可用的模型服务，没法进行对话修改。')
       }
-      const instruction = typeof payload?.instruction === 'string' ? payload.instruction.trim() : ''
-      if (instruction === '') throw new AiError('instruction-required', '先说一句想怎么改，例如「标题更有冲击力」「这段压缩到两行」。')
-      if (instruction.length > 2000) throw new AiError('instruction-too-long', '指令太长，压缩到 2000 字以内再发。')
-      const sourceText = typeof payload?.text === 'string' ? payload.text : ''
-      if (sourceText.trim() === '') throw new AiError('text-required', '编辑区还是空的，先写点内容再让模型改。')
-      if (sourceText.length > 120000) throw new AiError('text-too-long', '正文字数超出上限，先拆分文章再对话修改。')
-
+      const request = prepareAiEdit(payload)
       const model = await resolveModel(ctx, llm)
-      const sessionId = pickSessionId(ctx)
-      const { prompt: userPrompt, clipped, designOnly } = buildUserPrompt(payload)
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
-      const maxTokens = designOnly
-        ? 2048
-        : Math.min(MAX_MAX_TOKENS, Math.max(MIN_MAX_TOKENS, Math.ceil(sourceText.length * 1.8) + 600))
-      const creativeBrief = /设计|版式|排版|风格|海报|画册|杂志|创意|审美|模板|好看|丑/.test(instruction)
+      const imageContent = await modelImageContent(ctx, llm, model, request.images)
+      const liveSession = pickSessionId(ctx)
+      const draftId = typeof payload.draftId === 'string' && /^[a-z0-9_-]{1,80}$/i.test(payload.draftId)
+        ? payload.draftId : ''
+      const sessionId = liveSession ?? (model.provider === 'opencode-go'
+        ? (draftId === '' ? studioSessionId : `${studioSessionId}-${draftId}`) : undefined)
+      const timeout = AbortSignal.timeout(TIMEOUT_MS)
+      const timeoutError = () => new AiError('ai-timeout', model.provider === 'opencode-go'
+        ? 'OpenCode Go 模型响应超时。可以降低推理等级或稍后重试。'
+        : '模型响应超时。可以再试一次，或把文章拆短一点。')
+      const signal = hooks.signal ? AbortSignal.any([timeout, hooks.signal]) : timeout
       let output = ''
       let truncated = false
       try {
@@ -261,19 +504,22 @@ export function createAiEditor({ ctx }) {
           model: model.model,
           ...(model.reasoningEffort === undefined ? {} : { reasoningEffort: model.reasoningEffort }),
           ...(sessionId === undefined ? {} : { sessionId }),
-          system: SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: [{ type: 'text', text: userPrompt }] }],
-          temperature: creativeBrief ? 0.5 : 0.3,
-          maxTokens,
-          signal: controller.signal,
+          system: request.system,
+          messages: [{ role: 'user', content: [{ type: 'text', text: request.prompt }, ...imageContent] }],
+          temperature: request.temperature,
+          maxTokens: request.maxTokens,
+          signal,
         })) {
           if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') {
             output += chunk.text
             if (typeof hooks.onDelta === 'function') hooks.onDelta(output.length)
           }
           else if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') {
-            throw new AiError('model-failed', `模型返回失败：${chunk.reason.failure?.message ?? '未知原因'}`)
+            const failure = chunk.reason.failure
+            if (didModelTimeOut(failure)) throw timeoutError()
+            throw new AiError('model-failed', `模型返回失败：${failure?.message ?? '未知原因'}`)
           } else if (chunk?.type === 'finish' && chunk.reason?.kind === 'aborted') {
+            if (timeout.aborted && !hooks.signal?.aborted) throw timeoutError()
             throw new AiError('ai-aborted', '这次修改被中止了，重新发一次即可。')
           } else if (chunk?.type === 'finish' && ['max-tokens', 'length', 'max_tokens'].includes(chunk.reason?.kind)) {
             truncated = true
@@ -281,56 +527,16 @@ export function createAiEditor({ ctx }) {
         }
       } catch (error) {
         if (error instanceof AiError) throw error
-        if (controller.signal.aborted) throw new AiError('ai-timeout', '模型响应超时。可以再试一次，或把文章拆短一点。')
+        if (hooks.signal?.aborted) throw new AiError('ai-aborted', '这次修改已取消。')
+        if (timeout.aborted || didModelTimeOut(error)) throw timeoutError()
         throw new AiError('model-failed', `模型调用失败：${error instanceof Error ? error.message : String(error)}`)
-      } finally {
-        clearTimeout(timer)
       }
 
       if (output.trim() === '') throw new AiError('empty-response', '模型没有返回内容，换一句指令再试。')
       if (truncated) {
-        throw new AiError('response-truncated', '模型输出被截断：这篇文章偏长，本次只改了版式；要改正文就把文章拆成两段再试。')
+        throw new AiError('response-truncated', '模型输出被截断。可以缩小排版范围，或把文章拆成两段再试。')
       }
-      const parsed = parseModelJson(output)
-      if (parsed === null) {
-        return {
-          reply: output.trim().slice(0, 500),
-          model,
-          parseError: true,
-        }
-      }
-
-      const result = { reply: '', model }
-      result.reply = typeof parsed.reply === 'string' && parsed.reply.trim() !== ''
-        ? parsed.reply.trim().slice(0, 500)
-        : '已按你的要求修改。'
-      if (typeof parsed.text === 'string' && parsed.text.trim() !== '' && parsed.text !== sourceText) {
-        result.text = parsed.text
-      }
-      if (parsed.design && typeof parsed.design === 'object' && !Array.isArray(parsed.design)) {
-        const design = {}
-        const custom = normalizeCustomDesign(parsed.design.custom)
-        if (custom !== null) design.custom = { ...custom, source: 'ai' }
-        else if (typeof parsed.design.themeId === 'string') {
-          // Compatibility for a model that still returns a legacy theme id.
-          design.custom = customDesignFromLegacy(parsed.design)
-        }
-        if (Object.keys(design).length > 0) result.design = design
-      }
-      if (parsed.meta && typeof parsed.meta === 'object' && !Array.isArray(parsed.meta)) {
-        const meta = {}
-        if (typeof parsed.meta.title === 'string' && parsed.meta.title.length <= 120) meta.title = parsed.meta.title
-        if (typeof parsed.meta.digest === 'string' && parsed.meta.digest.length <= 200) meta.digest = parsed.meta.digest
-        if (Object.keys(meta).length > 0) result.meta = meta
-      }
-      if ((clipped || designOnly) && result.text !== undefined) {
-        delete result.text
-        result.reply = `${result.reply}（文章较长，这次只应用了版式修改，正文没有替换）`
-      }
-      if (result.text === undefined && result.design === undefined && result.meta === undefined) {
-        result.reply = `${result.reply}（这次没有产生实际修改）`
-      }
-      return result
+      return { ...readAiEditResult(output, request, model), ...(request.images.some(item => item.data) ? { usedThumbnails: imageContent.length > 0 } : {}) }
     },
   }
 }

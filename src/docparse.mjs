@@ -5,6 +5,7 @@
  * Markdown), .docx (ZIP + XML parsed in the browser, so Word drafts work
  * without a server round trip). PDF and legacy .doc stay unsupported.
  */
+import { isWechatImage, safeImageSource } from './render.mjs'
 
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdx', 'txt'])
 const HTML_EXTENSIONS = new Set(['html', 'htm'])
@@ -49,6 +50,21 @@ export function normalizeMarkdown(text) {
  * HTML
  * ------------------------------------------------------------------ */
 
+const HTML_BLOCK_TAGS = new Set(['p', 'blockquote', 'ul', 'ol', 'pre', 'img', 'figure', 'table', 'hr',
+  'div', 'section', 'article', 'main', 'body', 'header', 'aside'])
+
+function htmlImageSource(image) {
+  const raw = image.getAttribute('data-src')?.trim() ?? ''
+  const lazy = safeImageSource(raw.startsWith('//') ? `https:${raw}` : raw)
+  if (isWechatImage(lazy)) return lazy
+  return image.getAttribute('src')?.trim() || lazy
+}
+
+function markdownImage(image, alt = image.getAttribute('alt') ?? '') {
+  const src = htmlImageSource(image)
+  return src === '' ? '' : `![${alt}](${src})`
+}
+
 /** Map one HTML document to Markdown, keeping headings, lists, quotes and images. */
 export function htmlToMarkdown(html) {
   if (typeof DOMParser !== 'function') throw new Error('当前环境无法解析 HTML')
@@ -56,8 +72,19 @@ export function htmlToMarkdown(html) {
   for (const node of document.querySelectorAll('script, style, noscript, iframe, svg, nav, footer, form')) node.remove()
   const blocks = []
   const walk = (element) => {
-    for (const child of element.children) {
+    const inline = []
+    const flush = () => {
+      if (inline.length === 0) return
+      const value = inlineTextNodes(inline)
+      if (value !== '') blocks.push(value)
+      inline.length = 0
+    }
+    for (const child of element.childNodes) {
+      if (child.nodeType === 3) { inline.push(child); continue }
+      if (child.nodeType !== 1) continue
       const tag = child.tagName.toLowerCase()
+      if (!HTML_BLOCK_TAGS.has(tag) && !/^h[1-6]$/.test(tag)) { inline.push(child); continue }
+      flush()
       if (/^h[1-6]$/.test(tag)) {
         const level = Number(tag.slice(1))
         const value = inlineText(child)
@@ -90,30 +117,35 @@ export function htmlToMarkdown(html) {
         continue
       }
       if (tag === 'img') {
-        const src = child.getAttribute('src') ?? ''
-        if (src !== '') blocks.push(`![${child.getAttribute('alt') ?? ''}](${src})`)
+        const value = markdownImage(child)
+        if (value !== '') blocks.push(value)
         continue
       }
       if (tag === 'figure') {
         const image = child.querySelector('img')
         if (image) {
-          const src = image.getAttribute('src') ?? ''
           const caption = child.querySelector('figcaption')?.textContent?.trim() ?? image.getAttribute('alt') ?? ''
-          if (src !== '') blocks.push(`![${caption}](${src})`)
+          const value = markdownImage(image, caption)
+          if (value !== '') blocks.push(value)
         }
+        continue
+      }
+      if (tag === 'table') {
+        const caption = child.caption ? inlineText(child.caption) : ''
+        if (caption) blocks.push(caption)
+        const table = markdownTable(Array.from(child.rows, row => Array.from(row.cells).flatMap(cell => [
+          inlineText(cell), ...Array(Math.min(64, cell.colSpan) - 1).fill(''),
+        ])))
+        if (table) blocks.push(table)
         continue
       }
       if (tag === 'hr') {
         blocks.push('---')
         continue
       }
-      if (['div', 'section', 'article', 'main', 'body', 'header', 'aside'].includes(tag)) {
-        walk(child)
-        continue
-      }
-      const value = inlineText(child)
-      if (value !== '') blocks.push(value)
+      walk(child)
     }
+    flush()
   }
   walk(document.body)
   return blocks.join('\n\n')
@@ -144,10 +176,14 @@ export function markdownFromClipboard(html, text) {
 }
 
 function inlineText(element) {
+  return inlineTextNodes(element.childNodes)
+}
+
+function inlineTextNodes(nodes) {
   let out = ''
   const visit = (node) => {
     if (node.nodeType === 3) {
-      out += node.nodeValue
+      out += node.nodeValue.replace(/\s+/g, ' ')
       return
     }
     if (node.nodeType !== 1) return
@@ -170,10 +206,15 @@ function inlineText(element) {
       out += `\`${node.textContent}\``
       return
     }
+    if (tag === 'img') {
+      const value = markdownImage(node)
+      if (value !== '') out += `\n\n${value}\n\n`
+      return
+    }
     for (const child of node.childNodes) visit(child)
   }
-  for (const child of element.childNodes) visit(child)
-  return out.replace(/\s+/g, ' ').replace(/ ?\n ?/g, '\n').trim()
+  for (const child of nodes) visit(child)
+  return out.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').trim()
 }
 
 function childText(node) {
@@ -183,6 +224,14 @@ function childText(node) {
     else if (child.nodeType === 1) out += childText(child)
   }
   return out.replace(/\s+/g, ' ').trim()
+}
+
+function markdownTable(rows) {
+  const width = rows.reduce((count, row) => Math.max(count, row.length), 0)
+  if (width === 0) return ''
+  const line = row => `| ${Array.from({ length: width }, (_, index) => (row[index] ?? '')
+    .replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()).join(' | ')} |`
+  return [line(rows[0]), line(Array(width).fill('---')), ...rows.slice(1).map(line)].join('\n')
 }
 
 /* ------------------------------------------------------------------ *
@@ -386,18 +435,18 @@ export function docxXmlToMarkdown(xml, resolveImage) {
         continue
       }
       if (local === 'tbl') {
-        for (const row of child.getElementsByTagNameNS('*', 'tr')) {
-          const cells = []
-          for (const cell of row.getElementsByTagNameNS('*', 'tc')) {
-            const value = Array.from(cell.getElementsByTagNameNS('*', 'p'))
-              .map(paragraph => readParagraph(paragraph))
-              .filter(Boolean)
-              .join(' ')
-            cells.push(value)
-          }
-          const line = cells.filter(cell => cell !== '').join(' ｜ ')
-          if (line !== '') blocks.push(line)
-        }
+        const images = []
+        const rows = Array.from(child.children).filter(row => row.localName === 'tr').map(row =>
+          Array.from(row.children).filter(cell => cell.localName === 'tc').flatMap(cell => {
+            const paragraphs = Array.from(cell.getElementsByTagNameNS('*', 'p'))
+            for (const paragraph of paragraphs) images.push(...readParagraphImages(paragraph, resolveImage))
+            const span = cell.getElementsByTagNameNS('*', 'gridSpan')[0]
+            const width = Math.max(1, Math.min(64, Number(span?.getAttributeNS(span.namespaceURI, 'val')) || 1))
+            return [paragraphs.map(readParagraph).filter(Boolean).join(' '), ...Array(Math.floor(width) - 1).fill('')]
+          }))
+        const table = markdownTable(rows)
+        if (table) blocks.push(table)
+        blocks.push(...images)
         continue
       }
       if (local === 'sectPr') continue

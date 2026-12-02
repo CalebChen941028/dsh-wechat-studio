@@ -330,6 +330,23 @@ export function createWechatClient({ fetchImpl = fetch, timeoutMs = DEFAULT_TIME
       return { mediaId, url: typeof data.url === 'string' ? data.url : '' }
     },
 
+    /** Delete a permanent material by its own material ID. */
+    async deletePermanentMaterial({ accessToken, mediaId } = {}) {
+      const endpoint = 'cgi-bin/material/del_material'
+      requireToken(accessToken, endpoint)
+      if (typeof mediaId !== 'string' || mediaId === '') {
+        throw new WechatApiError({ errcode: null, errmsg: '缺少素材 media_id', endpoint, kind: 'response' })
+      }
+      await call({
+        url: withAccessToken(`${WECHAT_API_BASE}/${endpoint}`, accessToken),
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ media_id: mediaId }),
+        endpoint,
+      })
+      return { deleted: true }
+    },
+
     /**
      * 新建公众号草稿。
      * @param {{ accessToken: string, article?: object, articles?: object[] }} input 单篇或多篇文章内容。
@@ -374,6 +391,17 @@ export function createWechatClient({ fetchImpl = fetch, timeoutMs = DEFAULT_TIME
         endpoint,
       })
       return { mediaId }
+    },
+
+    /** Check draft access without retrieving any existing article. */
+    async countDrafts({ accessToken } = {}) {
+      const endpoint = 'cgi-bin/draft/count'
+      requireToken(accessToken, endpoint)
+      const data = await call({ url: withAccessToken(`${WECHAT_API_BASE}/${endpoint}`, accessToken), endpoint })
+      if (!Number.isSafeInteger(data.total_count) || data.total_count < 0) {
+        throw new WechatApiError({ errcode: null, errmsg: '微信没有返回有效的草稿总数', endpoint, kind: 'response' })
+      }
+      return { totalCount: data.total_count }
     },
 
     /**

@@ -7,31 +7,10 @@
  */
 
 import { readFileSync } from 'node:fs'
+import { renderArtworkPng } from '../src/artwork.mjs'
 import { extname } from 'node:path'
 import { parseArticle, composeDesign, autoCompose, measure } from '../src/engine.mjs'
-import { buildArticle, serializeNodes, collectDataImages, rewriteImageSources } from '../src/render.mjs'
-
-/** Images already on the WeChat CDN need no transfer. */
-const WECHAT_IMAGE = /(mmbiz\.qpic\.cn|mmbiz\.qlogo\.cn|wx\.qlogo\.cn)/i
-
-/** Collect remote image URLs that the draft body still points at. */
-function collectRemoteImages(nodes) {
-  const found = []
-  const walk = list => {
-    for (const node of list) {
-      if (typeof node === 'string' || node === null || node === undefined) continue
-      if (node.tag === 'img') {
-        const src = node.attrs?.src
-        if (typeof src === 'string' && /^https?:\/\//i.test(src) && !WECHAT_IMAGE.test(src) && !found.includes(src)) {
-          found.push(src)
-        }
-      }
-      walk(node.children ?? [])
-    }
-  }
-  walk(nodes)
-  return found
-}
+import { buildArticle, serializeNodes, collectArticleImages, collectDataImages, collectRemoteImages, estimateWechatDraft, isWechatImage, measureDraftHtml, rewriteImageSources } from '../src/render.mjs'
 
 /** Today in the local timezone, for the article meta line. */
 function today() {
@@ -56,7 +35,7 @@ export function createDraftTool({ service, StudioError }) {
         author: { type: 'string', description: 'Author byline, at most 8 characters (WeChat truncates the rest).' },
         digest: { type: 'string', description: 'Summary shown in the WeChat list, at most 120 characters.' },
         custom: { type: 'object', description: 'Custom design token set. Omit to use the neutral local baseline.' },
-        coverDataUrl: { type: 'string', description: 'Cover image as a PNG/JPEG data URL (900x383 recommended). Required unless coverMediaId is given.' },
+        coverDataUrl: { type: 'string', description: 'Cover image as a PNG/JPEG data URL (900x383 recommended). Optional when coverMediaId, coverPath, or illustrated cover artwork is supplied.' },
         coverMediaId: { type: 'string', description: 'Existing WeChat permanent image media_id to use as the cover.' },
         coverPath: { type: 'string', description: 'Absolute path of a local PNG/JPEG to upload as the cover; an alternative to coverDataUrl.' },
         contentSourceUrl: { type: 'string', description: 'Optional "read original" link.' },
@@ -91,11 +70,13 @@ export function createDraftTool({ service, StudioError }) {
             readingMinutes: features.readingMinutes,
           },
         })
+        if (collectArticleImages(tree.nodes).includes('')) throw new StudioError('image-source', '正文有无法读取的图片。请提供公开 URL 或内嵌 PNG/JPEG。')
+        if (estimateWechatDraft(tree.nodes).minimum.tooLarge) throw new StudioError('content-too-large', '正文 HTML 超限，请缩短正文或减少组件后再上传图片。')
 
         const dataImages = collectDataImages(tree.nodes)
         if (dataImages.length > 0) {
           const uploaded = await service.uploadImages({
-            images: dataImages.map((dataUrl, index) => ({ id: `img-${index}`, dataUrl, name: `image-${index}.jpg` })),
+            images: dataImages.map((dataUrl, index) => ({ id: `img-${index}`, dataUrl, name: `image-${index}` })),
           })
           const mapping = new Map()
           for (const entry of uploaded.images ?? []) {
@@ -114,8 +95,10 @@ export function createDraftTool({ service, StudioError }) {
           rewriteImageSources(tree.nodes, mapping)
         }
 
-        const html = serializeNodes(tree.nodes)
-        if (html.length > 950 * 1024) throw new StudioError('content-too-large', '正文 HTML 超过 950KB，删掉几张图或缩短正文后再试')
+        if (collectArticleImages(tree.nodes).some(src => !isWechatImage(src))) throw new StudioError('image-upload', '有正文图片未能转存到微信 CDN。')
+        const html = serializeNodes(tree.nodes, { compact: true })
+        const size = measureDraftHtml(html)
+        if (size.tooLarge) throw new StudioError('content-too-large', '正文 HTML 须少于 20,000 字符且小于 1MB。请缩短正文或减少装饰。')
 
         let coverMediaId = typeof args?.coverMediaId === 'string' && args.coverMediaId.trim() !== '' ? args.coverMediaId.trim() : undefined
         if (coverMediaId === undefined) {
@@ -124,6 +107,9 @@ export function createDraftTool({ service, StudioError }) {
             const extension = extname(args.coverPath).toLowerCase()
             const mimeType = extension === '.jpg' || extension === '.jpeg' ? 'image/jpeg' : 'image/png'
             coverDataUrl = `data:${mimeType};base64,${readFileSync(args.coverPath).toString('base64')}`
+          }
+          if (coverDataUrl === '' && design.blueprint?.cover?.enabled && design.blueprint.cover.artwork) {
+            coverDataUrl = renderArtworkPng({ ...design.blueprint.cover.artwork, aspect: 'wide' })?.dataUrl ?? ''
           }
           if (!/^data:image\/(png|jpeg);base64,/.test(coverDataUrl)) {
             throw new StudioError('cover-required', '缺少封面：传 coverDataUrl（900x383 的 PNG/JPEG data URL）或 coverMediaId')
@@ -146,7 +132,7 @@ export function createDraftTool({ service, StudioError }) {
           mediaId: draft.mediaId,
           title,
           theme: `${design.themeName} · ${design.variantName}`,
-          htmlBytes: html.length,
+          htmlBytes: size.bytes,
           warnings: draft.warnings ?? [],
         }
         if (args?.publish === true) {

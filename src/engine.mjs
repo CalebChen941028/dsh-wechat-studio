@@ -7,6 +7,8 @@
  */
 
 import { THEMES, themeOf, variantOf } from './themes.mjs'
+import { normalizeComponents } from './composition.mjs'
+import { normalizeArticleArtwork, normalizeArtwork } from './artwork.mjs'
 
 /** Shared vocabulary for preset themes and AI-authored custom designs. */
 const DESIGN_BG_PATTERNS = ['none', 'paper', 'grid', 'dots', 'lines', 'wash', 'watercolor', 'halftone']
@@ -32,6 +34,23 @@ const HEADING_LINE = /^(#{1,4})\s+(.*)$/
 const UL_LINE = /^\s*[-*+]\s+(.*)$/
 const OL_LINE = /^\s*\d{1,3}[.)]\s+(.*)$/
 const QUOTE_LINE = /^\s*>\s?(.*)$/
+
+function tableCells(line) {
+  if (!line?.includes('|')) return null
+  const input = line.trim().replace(/^\|/, '')
+  const cells = []
+  let cell = ''
+  let ended = false
+  for (let index = 0; index < input.length; index += 1) {
+    const character = input[index]
+    ended = character === '|'
+    if (character === '\\' && ['|', '\\'].includes(input[index + 1])) cell += input[++index]
+    else if (ended) { cells.push(cell.trim()); cell = '' }
+    else cell += character
+  }
+  if (!ended) cells.push(cell.trim())
+  return cells.length > 0 ? cells : null
+}
 
 /**
  * Split authored copy into typed blocks while keeping source line ranges so the
@@ -76,6 +95,29 @@ export function parseArticle(text) {
     if (trimmed === '') {
       flushParagraph()
       continue
+    }
+
+    if (trimmed.includes('|') && lines[i + 1]?.includes('-')) {
+      const header = tableCells(trimmed)
+      const delimiter = tableCells(lines[i + 1])
+      if (header && delimiter?.length === header.length && delimiter.every(value => /^:?-+:?$/.test(value))) {
+        flushParagraph()
+        const start = i
+        const rows = []
+        let columns = header.length
+        i += 2
+        while (i < lines.length && !FENCE.test(lines[i].trim()) && !HEADING_LINE.test(lines[i].trim()) && !IMAGE_LINE.test(lines[i].trim())) {
+          const row = tableCells(lines[i])
+          if (row === null) break
+          rows.push(row)
+          columns = Math.max(columns, row.length)
+          i += 1
+        }
+        i -= 1
+        const align = delimiter.map(value => value.endsWith(':') ? value.startsWith(':') ? 'center' : 'right' : 'left')
+        blocks.push({ type: 'table', header, rows, columns, align, lines: [start, i] })
+        continue
+      }
     }
 
     const heading = HEADING_LINE.exec(trimmed)
@@ -158,6 +200,10 @@ export function parseArticle(text) {
   flushParagraph()
 
   return { blocks, title }
+}
+
+export function componentBlocks(text) {
+  return parseArticle(text).blocks.filter(block => block.type !== 'title')
 }
 
 /**
@@ -331,7 +377,7 @@ export function measure(blocks, text) {
 
 
 /** WCAG contrast ratio for two #RRGGBB colours. */
-function contrastRatio(a, b) {
+export function contrastRatio(a, b) {
   const left = hexToRgb(a)
   const right = hexToRgb(b)
   if (left === null || right === null) return 21
@@ -345,10 +391,10 @@ function contrastRatio(a, b) {
 }
 
 /** Nudge a foreground toward black/white until it clears the contrast floor. */
-function ensureReadable(foreground, background, minimum = 4.5) {
+export function ensureReadable(foreground, background, minimum = 4.5) {
   if (!HEX_COLOR.test(foreground) || !HEX_COLOR.test(background)) return foreground
   if (contrastRatio(foreground, background) >= minimum) return foreground
-  const target = readableOn(background) === '#141414' ? '#000000' : '#FFFFFF'
+  const target = contrastRatio('#000000', background) >= contrastRatio('#FFFFFF', background) ? '#000000' : '#FFFFFF'
   for (let step = 1; step <= 10; step += 1) {
     const candidate = mixHex(foreground, target, step / 10)
     if (contrastRatio(candidate, background) >= minimum) return candidate
@@ -421,6 +467,7 @@ export function normalizeCustomDesign(raw) {
     showMeta: optionBool('showMeta', true),
     showFooter: optionBool('showFooter', true),
     showEyebrow: optionBool('showEyebrow', true),
+    artworkAsImages: optionBool('artworkAsImages', false),
     eyebrow: optionText('eyebrow', 40),
     footerText: optionText('footerText', 140),
     footerSign: optionText('footerSign', 40),
@@ -446,6 +493,12 @@ export function normalizeCustomDesign(raw) {
     },
     contents: blueprintRaw.contents === true,
   }
+  const artwork = normalizeArtwork(coverRaw.artwork)
+  if (artwork !== null) blueprint.cover.artwork = artwork
+  const artworkSlots = normalizeArticleArtwork(blueprintRaw.artwork)
+  if (Object.keys(artworkSlots).length > 0) blueprint.artwork = artworkSlots
+  const components = normalizeComponents(blueprintRaw.components)
+  if (components.length > 0) blueprint.components = components
   return {
     source: raw.source === 'local' ? 'local' : 'ai',
     name: typeof raw.name === 'string' ? raw.name.trim().slice(0, 24) : '',
@@ -541,7 +594,7 @@ export function composeDesign(stored) {
     bodyFont: theme.type.bodyFont,
     titleSize: Math.round(pick(overrides.titleSize, theme.type.titleSize, 20, 40)),
     titleWeight: theme.type.titleWeight,
-    titleTracking: overrides.titleTracking ?? theme.type.titleTracking,
+    titleTracking: pickCustomEm(overrides.titleTracking ?? theme.type.titleTracking, theme.type.titleTracking, -0.02, 0.08),
     bodySize: Math.round(pick(overrides.bodySize, theme.type.bodySize, 13, 20) * 2) / 2,
     lineHeight: Math.round(pick(overrides.lineHeight, theme.type.lineHeight, 1.5, 2.4) * 100) / 100,
     letterSpacing: Math.round(pick(overrides.letterSpacing, parseFloat(theme.type.letterSpacing) || 0, 0, 0.06) * 1000) / 1000,
@@ -589,6 +642,7 @@ export function composeDesign(stored) {
     eyebrow: optionText('eyebrow', ''),
     footerText: optionText('footerText', '如果这篇内容对你有帮助，欢迎点个「在看」或转发给需要的人。'),
     footerSign: optionText('footerSign', ''),
+    artworkAsImages: optionBool('artworkAsImages', false),
   }
 
   return {

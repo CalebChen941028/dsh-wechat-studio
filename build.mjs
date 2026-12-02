@@ -10,9 +10,19 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const PACKAGE_ID = '@local/dsh-wechat-studio'
+const compression = await build({
+  stdin: { contents: "export { zlibSync } from 'fflate'", resolveDir: root },
+  platform: 'browser',
+  format: 'iife',
+  globalName: 'studioPngCompression',
+  bundle: true,
+  minify: true,
+  write: false,
+})
 
 function stripModuleSyntax(source) {
   return source
@@ -22,7 +32,7 @@ function stripModuleSyntax(source) {
     .replace(/^export\s+/gm, '')
 }
 
-const sources = ['i18n', 'themes', 'fidelity', 'engine', 'render', 'docparse', 'images', 'docdb', 'brandkit', 'bridge', 'ui-shell', 'ui-editor', 'ui-design', 'ui-misc']
+const sources = ['i18n', 'themes', 'fidelity', 'artwork', 'composition', 'engine', 'render', 'layout-review', 'docparse', 'studio-storage', 'images', 'docdb', 'brandkit', 'bridge', 'ui-shell', 'ui-editor', 'ui-design', 'ui-misc']
   .map(name => {
     const code = stripModuleSyntax(readFileSync(join(root, 'src', `${name}.mjs`), 'utf8'))
     return `/* ===== src/${name}.mjs ===== */\n${code.trim()}\n`
@@ -38,6 +48,8 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    ${compression.outputFiles[0].text}
+    const { zlibSync } = studioPngCompression
 
 ${sources}
 /* ===== plugin entry ===== */

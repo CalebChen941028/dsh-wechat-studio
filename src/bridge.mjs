@@ -18,6 +18,7 @@ const DEFAULT_TIMEOUT_MS = 45000
  * @returns {Promise<any>} the `value` of a successful envelope.
  */
 export async function callHost(action, payload = {}, options = {}) {
+  if (globalThis.wechatStudioHost?.call) return globalThis.wechatStudioHost.call(action, payload, options)
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const controller = typeof AbortController === 'function' ? new AbortController() : undefined
   const timer = controller === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs)
@@ -64,6 +65,7 @@ export async function callHost(action, payload = {}, options = {}) {
  * @returns {Promise<any>} final value.
  */
 export async function callHostStream(action, payload = {}, options = {}) {
+  if (globalThis.wechatStudioHost?.call) return globalThis.wechatStudioHost.call(action === 'aiEditStream' ? 'aiEdit' : action, payload, options)
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const externalSignal = options.signal !== undefined && options.signal !== null && typeof options.signal.aborted === 'boolean' ? options.signal : undefined
   const controller = externalSignal === undefined && typeof AbortController === 'function' ? new AbortController() : undefined
@@ -184,8 +186,9 @@ export async function copyRichHtml(html) {
   }
 }
 
-/** Trigger a browser download for generated text. */
+/** Trigger a browser download for generated text or bytes. */
 export function downloadFile(filename, content, mimeType) {
+  if (globalThis.wechatStudioHost?.download) return globalThis.wechatStudioHost.download(filename, content, mimeType)
   const blob = new Blob([content], { type: mimeType })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
@@ -195,6 +198,11 @@ export function downloadFile(filename, content, mimeType) {
   anchor.click()
   anchor.remove()
   setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+export function downloadPng(filename, dataUrl) {
+  const bytes = Uint8Array.from(atob(dataUrl.slice('data:image/png;base64,'.length)), character => character.charCodeAt(0))
+  return downloadFile(filename, bytes, 'image/png')
 }
 
 /** Read a File object as a data URL. */
@@ -223,6 +231,12 @@ export async function compressImage(dataUrl, maxEdge = 1080) {
   canvas.height = height
   const context = canvas.getContext('2d')
   if (context === null) throw new Error('当前环境无法处理图片')
+  if (/^data:image\/(?:png|webp);base64,/i.test(dataUrl)) {
+    context.drawImage(image, 0, 0, width, height)
+    const png = canvas.toDataURL('image/png')
+    const bytes = base64Bytes(png)
+    if (bytes <= 900 * 1024) return { dataUrl: png, mimeType: 'image/png', bytes }
+  }
   context.fillStyle = '#FFFFFF'
   context.fillRect(0, 0, width, height)
   context.drawImage(image, 0, 0, width, height)

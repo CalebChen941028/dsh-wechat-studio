@@ -7,6 +7,9 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
+    var studioPngCompression=(()=>{var tr=Object.defineProperty;var Cr=Object.getOwnPropertyDescriptor;var Ir=Object.getOwnPropertyNames;var Zr=Object.prototype.hasOwnProperty;var Br=(r,n)=>{for(var t in n)tr(r,t,{get:n[t],enumerable:!0})},Er=(r,n,t,e)=>{if(n&&typeof n=="object"||typeof n=="function")for(let i of Ir(n))!Zr.call(r,i)&&i!==t&&tr(r,i,{get:()=>n[i],enumerable:!(e=Cr(n,i))||e.enumerable});return r};var Gr=r=>Er(tr({},"__esModule",{value:!0}),r);var Yr={};Br(Yr,{zlibSync:()=>Dr});var B=Uint8Array,M=Uint16Array,sr=Int32Array,fr=new B([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),hr=new B([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),pr=new B([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),mr=function(r,n){for(var t=new M(31),e=0;e<31;++e)t[e]=n+=1<<r[e-1];for(var i=new sr(t[30]),e=1;e<30;++e)for(var a=t[e];a<t[e+1];++a)i[a]=a-t[e]<<5|e;return{b:t,r:i}},xr=mr(fr,2),Or=xr.b,ir=xr.r;Or[28]=258,ir[258]=28;var zr=mr(hr,0),Jr=zr.b,gr=zr.r,ar=new M(32768);for(h=0;h<32768;++h)L=(h&43690)>>1|(h&21845)<<1,L=(L&52428)>>2|(L&13107)<<2,L=(L&61680)>>4|(L&3855)<<4,ar[h]=((L&65280)>>8|(L&255)<<8)>>1;var L,h,X=(function(r,n,t){for(var e=r.length,i=0,a=new M(n);i<e;++i)r[i]&&++a[r[i]-1];var s=new M(n);for(i=1;i<n;++i)s[i]=s[i-1]+a[i-1]<<1;var l;if(t){l=new M(1<<n);var v=15-n;for(i=0;i<e;++i)if(r[i])for(var p=i<<4|r[i],o=n-r[i],w=s[r[i]-1]++<<o,S=w|(1<<o)-1;w<=S;++w)l[ar[w]>>v]=p}else for(l=new M(e),i=0;i<e;++i)r[i]&&(l[i]=ar[s[r[i]-1]++]>>15-r[i]);return l}),k=new B(288);for(h=0;h<144;++h)k[h]=8;var h;for(h=144;h<256;++h)k[h]=9;var h;for(h=256;h<280;++h)k[h]=7;var h;for(h=280;h<288;++h)k[h]=8;var h,d=new B(32);for(h=0;h<32;++h)d[h]=5;var h,qr=X(k,9,0);var Lr=X(d,5,0);var Ar=function(r){return(r+7)/8|0},Pr=function(r,n,t){return(n==null||n<0)&&(n=0),(t==null||t>r.length)&&(t=r.length),new B(r.subarray(n,t))};var P=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8},Q=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8,r[e+2]|=t>>16},er=function(r,n){for(var t=[],e=0;e<r.length;++e)r[e]&&t.push({s:e,f:r[e]});var i=t.length,a=t.slice();if(!i)return{t:Sr,l:0};if(i==1){var s=new B(t[0].s+1);return s[t[0].s]=1,{t:s,l:1}}t.sort(function(U,T){return U.f-T.f}),t.push({s:-1,f:25001});var l=t[0],v=t[1],p=0,o=1,w=2;for(t[0]={s:-1,f:l.f+v.f,l,r:v};o!=i-1;)l=t[t[p].f<t[w].f?p++:w++],v=t[p!=o&&t[p].f<t[w].f?p++:w++],t[o++]={s:-1,f:l.f+v.f,l,r:v};for(var S=a[0].s,e=1;e<i;++e)a[e].s>S&&(S=a[e].s);var m=new M(S+1),F=or(t[o-1],m,0);if(F>n){var e=0,g=0,$=F-n,N=1<<$;for(a.sort(function(T,x){return m[x.s]-m[T.s]||T.f-x.f});e<i;++e){var q=a[e].s;if(m[q]>n)g+=N-(1<<F-m[q]),m[q]=n;else break}for(g>>=$;g>0;){var R=a[e].s;m[R]<n?g-=1<<n-m[R]++-1:++e}for(;e>=0&&g;--e){var D=a[e].s;m[D]==n&&(--m[D],++g)}F=n}return{t:new B(m),l:F}},or=function(r,n,t){return r.s==-1?Math.max(or(r.l,n,t+1),or(r.r,n,t+1)):n[r.s]=t},yr=function(r){for(var n=r.length;n&&!r[--n];);for(var t=new M(++n),e=0,i=r[0],a=1,s=function(v){t[e++]=v},l=1;l<=n;++l)if(r[l]==i&&l!=n)++a;else{if(!i&&a>2){for(;a>138;a-=138)s(32754);a>2&&(s(a>10?a-11<<5|28690:a-3<<5|12305),a=0)}else if(a>3){for(s(i),--a;a>6;a-=6)s(8304);a>2&&(s(a-3<<5|8208),a=0)}for(;a--;)s(i);a=1,i=r[l]}return{c:t.subarray(0,e),n}},V=function(r,n){for(var t=0,e=0;e<n.length;++e)t+=r[e]*n[e];return t},Mr=function(r,n,t){var e=t.length,i=Ar(n+2);r[i]=e&255,r[i+1]=e>>8,r[i+2]=r[i]^255,r[i+3]=r[i+1]^255;for(var a=0;a<e;++a)r[i+a+4]=t[a];return(i+4+e)*8},wr=function(r,n,t,e,i,a,s,l,v,p,o){P(n,o++,t),++i[256];for(var w=er(i,15),S=w.t,m=w.l,F=er(a,15),g=F.t,$=F.l,N=yr(S),q=N.c,R=N.n,D=yr(g),U=D.c,T=D.n,x=new M(19),u=0;u<q.length;++u)++x[q[u]&31];for(var u=0;u<U.length;++u)++x[U[u]&31];for(var f=er(x,7),z=f.t,W=f.l,A=19;A>4&&!z[pr[A-1]];--A);var Y=p+5<<3,C=V(i,k)+V(a,d)+s,I=V(i,S)+V(a,g)+s+14+3*A+V(x,z)+2*x[16]+3*x[17]+7*x[18];if(v>=0&&Y<=C&&Y<=I)return Mr(n,o,r.subarray(v,v+p));var E,c,Z,H;if(P(n,o,1+(I<C)),o+=2,I<C){E=X(S,m,0),c=S,Z=X(g,$,0),H=g;var b=X(z,W,0);P(n,o,R-257),P(n,o+5,T-1),P(n,o+10,A-4),o+=14;for(var u=0;u<A;++u)P(n,o+3*u,z[pr[u]]);o+=3*A;for(var G=[q,U],K=0;K<2;++K)for(var j=G[K],u=0;u<j.length;++u){var O=j[u]&31;P(n,o,b[O]),o+=z[O],O>15&&(P(n,o,j[u]>>5&127),o+=j[u]>>12)}}else E=qr,c=k,Z=Lr,H=d;for(var u=0;u<l;++u){var y=e[u];if(y>255){var O=y>>18&31;Q(n,o,E[O+257]),o+=c[O+257],O>7&&(P(n,o,y>>23&31),o+=fr[O]);var J=y&31;Q(n,o,Z[J]),o+=H[J],J>3&&(Q(n,o,y>>5&8191),o+=hr[J])}else Q(n,o,E[y]),o+=c[y]}return Q(n,o,E[256]),o+c[256]},$r=new sr([65540,131080,131088,131104,262176,1048704,1048832,2114560,2117632]),Sr=new B(0),Hr=function(r,n,t,e,i,a){var s=a.z||r.length,l=new B(e+s+5*(1+Math.ceil(s/7e3))+i),v=l.subarray(e,l.length-i),p=a.l,o=(a.r||0)&7;if(n){o&&(v[0]=a.r>>3);for(var w=$r[n-1],S=w>>13,m=w&8191,F=(1<<t)-1,g=a.p||new M(32768),$=a.h||new M(F+1),N=Math.ceil(t/3),q=2*N,R=function(nr){return(r[nr]^r[nr+1]<<N^r[nr+2]<<q)&F},D=new sr(25e3),U=new M(288),T=new M(32),x=0,u=0,f=a.i||0,z=0,W=a.w||0,A=0;f+2<s;++f){var Y=R(f),C=f&32767,I=$[Y];if(g[C]=I,$[Y]=C,W<=f){var E=s-f;if((x>7e3||z>24576)&&(E>423||!p)){o=wr(r,v,0,D,U,T,u,z,A,f-A,o),z=x=u=0,A=f;for(var c=0;c<286;++c)U[c]=0;for(var c=0;c<30;++c)T[c]=0}var Z=2,H=0,b=m,G=C-I&32767;if(E>2&&Y==R(f-G))for(var K=Math.min(S,E)-1,j=Math.min(32767,f),O=Math.min(258,E);G<=j&&--b&&C!=I;){if(r[f+Z]==r[f+Z-G]){for(var y=0;y<O&&r[f+y]==r[f+y-G];++y);if(y>Z){if(Z=y,H=G,y>K)break;for(var J=Math.min(G,y-2),ur=0,c=0;c<J;++c){var _=f-G+c&32767,Tr=g[_],lr=_-Tr&32767;lr>ur&&(ur=lr,I=_)}}}C=I,I=g[C],G+=C-I&32767}if(H){D[z++]=268435456|ir[Z]<<18|gr[H];var vr=ir[Z]&31,cr=gr[H]&31;u+=fr[vr]+hr[cr],++U[257+vr],++T[cr],W=f+Z,++x}else D[z++]=r[f],++U[r[f]]}}for(f=Math.max(f,W);f<s;++f)D[z++]=r[f],++U[r[f]];o=wr(r,v,p,D,U,T,u,z,A,f-A,o),p||(a.r=o&7|v[o/8|0]<<3,o-=7,a.h=$,a.p=g,a.i=f,a.w=W)}else{for(var f=a.w||0;f<s+p;f+=65535){var rr=f+65535;rr>=s&&(v[o/8|0]=p,rr=s),o=Mr(v,o+1,r.subarray(f,rr))}a.i=s}return Pr(l,0,e+Ar(o)+i)};var Ur=function(){var r=1,n=0;return{p:function(t){for(var e=r,i=n,a=t.length|0,s=0;s!=a;){for(var l=Math.min(s+2655,a);s<l;++s)i+=e+=t[s];e=(e&65535)+15*(e>>16),i=(i&65535)+15*(i>>16)}r=e,n=i},d:function(){return r%=65521,n%=65521,(r&255)<<24|(r&65280)<<8|(n&255)<<8|n>>8}}},Nr=function(r,n,t,e,i){if(!i&&(i={l:1},n.dictionary)){var a=n.dictionary.subarray(-32768),s=new B(a.length+r.length);s.set(a),s.set(r,a.length),r=s,i.w=a.length}return Hr(r,n.level==null?6:n.level,n.mem==null?i.l?Math.ceil(Math.max(8,Math.min(13,Math.log(r.length)))*1.5):20:12+n.mem,t,e,i)};var Fr=function(r,n,t){for(;t;++n)r[n]=t,t>>>=8};var Rr=function(r,n){var t=n.level,e=t==0?0:t<6?1:t==9?3:2;if(r[0]=120,r[1]=e<<6|(n.dictionary&&32),r[1]|=31-(r[0]<<8|r[1])%31,n.dictionary){var i=Ur();i.p(n.dictionary),Fr(r,2,i.d())}};function Dr(r,n){n||(n={});var t=Ur();t.p(r);var e=Nr(r,n,n.dictionary?6:2,4);return Rr(e,n),Fr(e,e.length-4,t.d()),e}var kr=typeof TextDecoder<"u"&&new TextDecoder,Wr=0;try{kr.decode(Sr,{stream:!0}),Wr=1}catch{}return Gr(Yr);})();
+
+    const { zlibSync } = studioPngCompression
 
 /* ===== src/i18n.mjs ===== */
 /**
@@ -20,6 +23,124 @@ window.__ModuleLoader__.load({
 const UI_LANG_KEY = 'dsh.wechat-studio.uiLang'
 
 const UI_EN = {
+  '工作台视图': 'Studio view',
+  '正在读取本地草稿…': 'Loading local drafts…',
+  '草稿尚未写入本机。关闭前请从「更多」导出草稿 JSON。': 'Drafts are unsaved. Before closing, export the draft JSON from More.',
+  '版式审校 · {width}px': 'Layout review · {width}px',
+  '窄屏、图片地址和 HTML 体积检查通过。': 'Narrow-screen, image source and HTML size checks passed.',
+  '正文第 {block} 块': 'Body block {block}',
+  '定位到预览': 'Find in preview',
+  '收起检查项': 'Show fewer checks',
+  '查看全部 {count} 项': 'Show all {count} findings',
+  '让 AI 修整版式': 'Refine the layout with AI',
+  '正文栏太窄，长段落会频繁折行': 'The text column is narrow for a long passage',
+  '改用单栏，或缩小侧边插画、增加文字栏宽度。': 'Use a single column, or give the text more space beside the art.',
+  '表格在窄屏上会频繁折行': 'Table cells will wrap over several lines on a narrow screen',
+  '合并次要列，或改用保留全部文字的逐项对照。': 'Combine secondary columns or use stacked comparisons that preserve the text.',
+  '图片缺少有效地址': 'An image source is unavailable',
+  '等待本地素材载入，或在编辑区重新插入图片。': 'Wait for local images to load or reinsert the image in the editor.',
+  '方案缺少要求的开场插画': 'The requested opening illustration is missing',
+  '补绘开场插画，可放在封面内或主标题旁。': 'Add an opening illustration on the cover or alongside the title.',
+  '正文 HTML 已超过草稿接口限制': 'Article HTML exceeds the draft limit',
+  '简化嵌套组件或装饰样式，保留正文。': 'Simplify nested components or decorative styles and preserve the copy.',
+  '正文 HTML 接近草稿接口上限': 'Article HTML is near the draft limit',
+  '缩减重复装饰后再检查可用空间。': 'Reduce repeated decorations and check the available space again.',
+  '组件': 'Components',
+  '组件库': 'Components',
+  '打开组件库': 'Open components',
+  '插画图版、图文双栏、章节卡片': 'Image plates, text and image columns, and chapter cards',
+  '设置本段组件': 'Style this block',
+  '侧栏提示': 'Side note',
+  '居中摘句': 'Centered excerpt',
+  '章节卡片': 'Chapter card',
+  '时间线': 'Timeline',
+  '双栏对照': 'Side-by-side comparison',
+  '插画图版': 'Image plate',
+  '并排双图': 'Image pair',
+  '四宫格': 'Four-image grid',
+  '主图与小图': 'Hero and thumbnails',
+  '图文双栏': 'Text and image',
+  '起始段落': 'Start block',
+  '范围': 'Range',
+  '跟随组件': 'Component default',
+  '{count} 个内容块': '{count} blocks',
+  '需要相邻图片': 'Requires consecutive images',
+  '需要相邻的一张图与一段文字': 'Requires an image next to a text block',
+  '当前组件': 'Current component',
+  '移除组件': 'Remove component',
+  '底色': 'Fill',
+  '边框': 'Border',
+  '四边': 'All sides',
+  '左侧': 'Left',
+  '顶部': 'Top',
+  '上下': 'Top and bottom',
+  '内边距': 'Padding',
+  '写一段正文或插入图片后，给选中的内容设置组件。': 'Add text or an image to start styling blocks.',
+  '已应用「{name}」': 'Applied {name}',
+  '已插入 {count} 张图片': 'Inserted {count} image(s)',
+  '只排版': 'Layout only',
+  '海报插画': 'Illustrated poster',
+  '整页背景': 'Page background',
+  '标题区': 'Title area',
+  '章节标题': 'Section headings',
+  '分隔插画': 'Illustrated dividers',
+  '文末装饰': 'End ornament',
+  '文章插画': 'Article illustrations',
+  '下载「{name}」': 'Download {name}',
+  '把背景图转成普通插图': 'Show background art as inline images',
+  '告诉 AI 想用的画风，以及图案放在整页、标题旁还是某一节。': 'Describe the art style and where it belongs: across the page, beside a title, or in a particular section.',
+  '雾蓝水彩背景，章节配细线手绘': 'Misty blue watercolor with line art at each section',
+  '仿活字刊物，加纸张纹理和几何分隔': 'Letterpress style, with textured paper and geometric dividers',
+  '例如：整页用米白纸纹，第二节引文后画一条细墨线': 'Try an ivory paper texture and a fine ink ornament after the second quote.',
+  '例如：把这版的背景再淡一点': 'Try making the background a little softer.',
+  '继续改这版': 'Refine this preview',
+  '做成插画海报，配色和构图贴合文章': 'Create an illustrated poster with a palette and composition inspired by the article.',
+  '预览 AI 版式': 'Preview AI layout',
+  '主视觉由本地插画补全': 'The main visual uses a locally generated illustration.',
+  '当前模型使用了图片尺寸和图注': 'The model used image dimensions and captions.',
+  '对比版式': 'Compare layouts',
+  '方案 A': 'Option A',
+  '方案 B': 'Option B',
+  '正在预览 {name}': 'Previewing {name}',
+  '再生成一版': 'Generate another option',
+  '应用所选版式': 'Apply selected layout',
+  '看手机预览': 'Open phone preview',
+  '将当前选图的缩略图发给模型': 'Share a thumbnail of the selected image with the model',
+  '重排本节': 'Restyle this section',
+  '重排本节，让标题、正文和配图区分清楚': 'Restyle this section with clear hierarchy for headings, text, and images.',
+  '模型没有返回范围内可用的组件': 'The model returned no usable components for this range.',
+  '{count} 个组件范围无效或触及锁定内容，已略过': 'Skipped {count} components with invalid ranges or locked content.',
+  '锁定本节版式': 'Lock this section’s layout',
+  '解锁本节版式': 'Unlock this section’s layout',
+  '查看组件': 'View component',
+  '已选 {count} 块': '{count} blocks selected',
+  '一个组件最多包含 {count} 个内容块': 'A component can contain up to {count} blocks.',
+  '正文结构有改动，{count} 处组件需要重新选范围': 'The article structure changed. Select a new range for {count} components.',
+  '组件调节': 'Component adjustments',
+  '列宽': 'Column width',
+  '间距': 'Spacing',
+  '组件保存失败': 'Could not save the component.',
+  '收藏的组件': 'Saved components',
+  '收藏组件': 'Save component',
+  '移除收藏': 'Remove saved component',
+  '组件名称': 'Component name',
+  '我的组件': 'My component',
+  '检查正文与合集长度': 'Check article and collection length',
+  '图片仍由草稿或历史版本使用': 'A draft or saved version still uses this image.',
+  '图片删除失败': 'Could not delete this image.',
+  '导出主插画': 'Export main illustration',
+  '下载封面': 'Download cover',
+  '压缩措辞，保留原意': 'Tighten the wording and keep the meaning',
+  '草稿在生成期间有改动，请重新生成': 'The draft changed during generation. Run the request again.',
+  '正文已改动，请重新选择图片': 'The draft has changed. Select the image again.',
+  '对话已送来一篇文章': 'The chat sent an article',
+  '作为新草稿打开': 'Open as new draft',
+  '正文有无效图片': 'The article has an invalid image',
+  '换成公开图片链接或上传图片': 'Use a public image URL or upload an image',
+  '正文 HTML 估计 {count} 字符，草稿接口上限为 20,000 字符': 'Estimated HTML length is {count} characters. The draft API limit is 20,000.',
+  '正文 HTML 须少于 20,000 字符且小于 1MB': 'Article HTML must be under 20,000 characters and 1 MB.',
+  '有正文图片未能转存到微信 CDN': 'Some images could not be transferred to the WeChat CDN.',
+  '在 ZCode 插件详情的「配置」中填写公众号 AppID 与 AppSecret，再重新打开工作台。': 'Set your AppID and AppSecret in the ZCode plugin configuration, then reopen the studio.',
   '跟随应用': 'Follow app',
   '自动适配深浅': 'Matches light / dark',
   '浅色玻璃': 'Light glass',
@@ -1374,6 +1495,640 @@ function fidelityFor(themeId) {
   return row === undefined ? null : { themeId, testedAt: FIDELITY_TESTED_AT, ...row }
 }
 
+/* ===== src/artwork.mjs ===== */
+/** Shared raster output for model-designed illustrations. Coordinates are on a 0–100 canvas. */
+const ARTWORK_HEX = /^#[0-9a-f]{6}$/i
+const ARTWORK_RATIOS = { strip: 6, wide: 2.35, landscape: 1.6, square: 1, portrait: 0.8 }
+const ARTWORK_TEXTURES = ['paper', 'grain', 'fibers', 'halftone', 'wash']
+const ARTWORK_CACHE = new Map()
+
+function artworkNumber(value, fallback, min, max) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback
+}
+
+function artworkPoints(value, min, max) {
+  if (!Array.isArray(value) || value.length < min) return []
+  return value.slice(0, max).filter(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite))
+    .map(point => point.map(coordinate => artworkNumber(coordinate, 0, -50, 150)))
+}
+
+function normalizeArtwork(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const gradient = normalizeArtworkGradient(raw.gradient)
+  const textureInput = typeof raw.texture === 'string' ? { kind: raw.texture } : raw.texture
+  const texture = ARTWORK_TEXTURES.includes(textureInput?.kind)
+    ? { kind: textureInput.kind, amount: artworkNumber(textureInput.amount, 0.4, 0, 1) } : undefined
+  const layers = []
+  for (const layer of Array.isArray(raw.layers) ? raw.layers.slice(0, 28) : []) {
+    if (typeof layer?.color !== 'string' || !ARTWORK_HEX.test(layer.color)) continue
+    const { type, color } = layer
+    const opacity = artworkNumber(layer.opacity, 1, 0, 1)
+    const stroke = typeof layer.stroke === 'string' && ARTWORK_HEX.test(layer.stroke)
+      ? { stroke: layer.stroke, strokeWidth: artworkNumber(layer.strokeWidth, 0.45, 0.15, 8) } : {}
+    const appearance = { color, ...(opacity < 1 ? { opacity } : {}), ...stroke }
+    if (type === 'ellipse' || type === 'rect') {
+      const x = artworkNumber(layer.x, 50, -50, 150)
+      const y = artworkNumber(layer.y, 50, -50, 150)
+      const w = artworkNumber(layer.w, 30, 1, 180)
+      const h = artworkNumber(layer.h, 30, 1, 180)
+      const angle = artworkNumber(layer.angle, 0, -360, 360)
+      layers.push({ type, ...appearance, x, y, w, h, angle, ...(layer.fill === false ? { fill: false } : {}) })
+    } else if (type === 'polygon' || type === 'line' || type === 'curve') {
+      const min = type === 'curve' ? 4 : type === 'polygon' ? 3 : 2
+      const points = artworkPoints(layer.points, min, type === 'curve' ? 19 : 32)
+      if (points.length < min || (type === 'curve' && (points.length - 1) % 3 !== 0)) continue
+      const closed = type === 'polygon' || (type === 'curve' && layer.closed === true)
+      layers.push({ type, ...appearance, points, closed, weight: artworkNumber(layer.weight, 1, 0.15, 8),
+        ...(layer.fill === false ? { fill: false } : {}) })
+    }
+  }
+  if (layers.length === 0 && gradient === undefined && texture === undefined) return null
+  return {
+    aspect: typeof raw.aspect === 'string' && Object.hasOwn(ARTWORK_RATIOS, raw.aspect) ? raw.aspect : 'landscape',
+    background: raw.background === 'transparent' || (typeof raw.background === 'string' && ARTWORK_HEX.test(raw.background)) ? raw.background : '#F5EBD9',
+    grain: raw.grain !== false,
+    ...(gradient ? { gradient } : {}),
+    ...(texture ? { texture } : {}),
+    ...(Number.isFinite(raw.seed) ? { seed: Math.round(artworkNumber(raw.seed, 104729, 1, 2147483647)) } : {}),
+    alt: typeof raw.alt === 'string' ? raw.alt.replace(/\s+/g, ' ').trim().slice(0, 88) : '',
+    layers,
+  }
+}
+
+function normalizeArtworkGradient(raw) {
+  if (!['linear', 'radial'].includes(raw?.type) || !Array.isArray(raw.stops)) return undefined
+  const source = raw.stops.slice(0, 6)
+  const stops = source.flatMap((stop, index) => typeof stop?.color === 'string' && ARTWORK_HEX.test(stop.color)
+    ? [{ color: stop.color, at: artworkNumber(stop.at, index * 100 / (source.length - 1 || 1), 0, 100) }] : [])
+    .sort((a, b) => a.at - b.at)
+  if (stops.length < 2) return undefined
+  return raw.type === 'linear'
+    ? { type: 'linear', stops, angle: artworkNumber(raw.angle, 90, -360, 360) }
+    : { type: 'radial', stops, x: artworkNumber(raw.x, 50, -50, 150), y: artworkNumber(raw.y, 50, -50, 150),
+      radius: artworkNumber(raw.radius, 75, 8, 180) }
+}
+
+const ARTWORK_ALIGNS = ['left', 'center', 'right']
+
+/** A decorative placement can share visual grammar with a cover or a component. */
+function normalizeArtworkPlacement(raw, page = false) {
+  const artwork = normalizeArtwork(raw?.artwork)
+  if (artwork === null) return null
+  const position = page ? 'background' : ['before', 'after', 'left', 'right', 'background'].includes(raw.position) ? raw.position : 'before'
+  return {
+    artwork, position,
+    align: ARTWORK_ALIGNS.includes(raw.align) ? raw.align : 'center',
+    width: Math.round(artworkNumber(raw.width, page ? 100 : position === 'background' ? 100 : 42, 8, 100)),
+    ...(position === 'background' ? {
+      strength: artworkNumber(raw.strength, page ? 0.24 : 0.38, 0.05, 0.7),
+      edge: raw.edge === 'bottom' ? 'bottom' : raw.edge === 'center' ? 'center' : 'top',
+      ...(page && raw.repeat === true ? { repeat: true } : {}),
+    } : {}),
+  }
+}
+
+const ARTICLE_ARTWORK_SLOTS = ['page', 'title', 'headings', 'divider', 'end']
+
+function normalizeArticleArtwork(raw) {
+  const placements = {}
+  for (const key of ARTICLE_ARTWORK_SLOTS) {
+    const placement = normalizeArtworkPlacement(raw?.[key], key === 'page')
+    if (placement !== null) placements[key] = placement
+  }
+  return placements
+}
+
+function describesArtwork(instruction) {
+  return /插[画图]|(?:整页|页面)背景|背景(?:图|插画|上|换|画|为|改|加|淡)|底[图纹]|纸纹|纸张质感|纹理|章首|花纹|花边|图案|水彩|肌理|剪纸|版画|线稿|木刻|手绘|水墨|胶片颗粒|分隔(?:图|插画|装饰)|几何(?:图|形|装饰)|illustrat|watercolo[u]?r|line art|paper texture|background (?:image|art)|motif/i.test(instruction)
+}
+
+function requestsOpeningArtwork(instruction = '') {
+  const opening = /(?:开场|开头|题头|封面|首屏)(?:图|[^，、,.。；\n]{0,12}(?:主视觉|插[图画]|横幅|线描))|(?:插画|线描|线稿|水彩画)[^，、,.。；\n]{0,18}(?:放在|置于|用作|作)\s*(?:开场|开头|封面|首屏)|(?:opening|cover|hero) (?:illustration|artwork)/i
+  for (const phrase of instruction.split(/[。；;\n]/)) {
+    if (!opening.test(phrase)) continue
+    if (/(?:不要|不用|无需|不加|去掉|删掉|删除|移除|取消)[^，、,.]{0,12}(?:开场|开头|题头|封面|首屏)|(?:remove|skip|without) (?:the )?(?:opening|cover|hero)/i.test(phrase)) continue
+    return true
+  }
+  return false
+}
+
+function isLayoutInstruction(instruction) {
+  const request = instruction.replace(/(?:不(?:要|用|必)?|别|无需)(?:再)?(?:改写|改动|修改|更改|重写|改)(?:正文|文案|内容)|保留(?:原文|正文|文案)|keep (?:the )?(?:copy|text) unchanged/gi, '')
+  const editsCopy = /改写|润色|重写|扩写|精简|缩写|摘要改|删(?:掉|减|除)(?:正文|文案|段落|小节)|改(?:一下|短|长)(?:标题|文案|正文)|标题改(?:短|长|为|成)|rewrite|shorten|summari[sz]e/i.test(request)
+  return !editsCopy && (describesArtwork(request) || /排版|版式|版面|装饰|字号|配色|字体|行距|留白|海报|画册|杂志(?:感|风|版式)|layout|typography|decorat/i.test(request))
+}
+
+function artworkShape(layer) {
+  if (layer.type === 'polygon' || layer.type === 'line') return layer.points
+  if (layer.type === 'curve') {
+    const points = [layer.points[0]]
+    for (let index = 1; index < layer.points.length; index += 3) {
+      const start = layer.points[index - 1]
+      const [a, b, end] = layer.points.slice(index, index + 3)
+      for (let step = 1; step <= 20; step += 1) {
+        const t = step / 20
+        const s = 1 - t
+        points.push(start.map((value, axis) => s ** 3 * value + 3 * s * s * t * a[axis] + 3 * s * t * t * b[axis] + t ** 3 * end[axis]))
+      }
+    }
+    return points
+  }
+  const corners = layer.type === 'rect' ? [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+    : Array.from({ length: 72 }, (_, i) => [Math.cos(i * Math.PI / 36), Math.sin(i * Math.PI / 36)])
+  const radians = layer.angle * Math.PI / 180
+  const cos = Math.cos(radians)
+  const sin = Math.sin(radians)
+  return corners.map(([x, y]) => {
+    const dx = x * layer.w / 2
+    const dy = y * layer.h / 2
+    return [layer.x + dx * cos - dy * sin, layer.y + dx * sin + dy * cos]
+  })
+}
+
+function fillArtworkPolygon(pixels, width, height, points, color) {
+  const from = Math.max(0, Math.floor(Math.min(...points.map(point => point[1]))))
+  const to = Math.min(height, Math.ceil(Math.max(...points.map(point => point[1]))))
+  for (let y = from; y < to; y += 1) {
+    const scan = y + 0.5
+    const edges = []
+    for (let index = 0; index < points.length; index += 1) {
+      const [x1, y1] = points[index]
+      const [x2, y2] = points[(index + 1) % points.length]
+      if ((y1 > scan) !== (y2 > scan)) edges.push(x1 + (scan - y1) * (x2 - x1) / (y2 - y1))
+    }
+    edges.sort((a, b) => a - b)
+    for (let index = 0; index + 1 < edges.length; index += 2) {
+      const left = Math.max(0, Math.ceil(edges[index] - 0.5))
+      const right = Math.min(width, Math.ceil(edges[index + 1] - 0.5))
+      if (left < right) pixels.fill(color, y * width + left, y * width + right)
+    }
+  }
+}
+
+function strokeArtworkPath(pixels, width, height, points, color, radius) {
+  for (let index = 1; index < points.length; index += 1) {
+    const [ax, ay] = points[index - 1]
+    const [bx, by] = points[index]
+    const dx = bx - ax
+    const dy = by - ay
+    const lengthSquared = dx * dx + dy * dy || 1
+    const right = Math.min(width, Math.ceil(Math.max(ax, bx) + radius))
+    const bottom = Math.min(height, Math.ceil(Math.max(ay, by) + radius))
+    for (let y = Math.max(0, Math.floor(Math.min(ay, by) - radius)); y < bottom; y += 1) {
+      for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - radius)); x < right; x += 1) {
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / lengthSquared))
+        if ((x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2 <= radius ** 2) pixels[y * width + x] = color
+      }
+    }
+  }
+}
+
+const artworkPixel = color => 0xFF000000 | Number.parseInt(color.slice(1), 16)
+const artworkByte = value => Math.round(Math.max(0, Math.min(255, value)))
+const packArtworkPixel = (r, g, b, a) => (a << 24) | (r << 16) | (g << 8) | b
+
+function mixArtworkPixels(base, paint, ratio, alpha = 255) {
+  const channel = shift => {
+    const start = (base >>> shift) & 255
+    return Math.round(start + (((paint >>> shift) & 255) - start) * ratio)
+  }
+  return packArtworkPixel(channel(16), channel(8), channel(0), alpha)
+}
+
+function paintArtworkLayer(pixels, mask, width, height, points, color, opacity, radius) {
+  if (opacity <= 0) return
+  const target = opacity === 1 ? pixels : mask
+  const value = opacity === 1 ? color : 1
+  if (radius > 0) strokeArtworkPath(target, width, height, points, value, radius)
+  else fillArtworkPolygon(target, width, height, points, value)
+  if (target === pixels) return
+  for (let index = 0; index < mask.length; index += 1) {
+    if (mask[index] === 0) continue
+    const pixel = pixels[index]
+    const alpha = opacity + (1 - opacity) * (pixel >>> 24) / 255
+    pixels[index] = mixArtworkPixels(pixel, color, opacity / alpha, Math.round(255 * alpha))
+    mask[index] = 0
+  }
+}
+
+function paintArtworkGradient(pixels, width, height, gradient) {
+  const palette = new Uint32Array(513)
+  const { stops } = gradient
+  let cursor = 0
+  for (let index = 0; index < palette.length; index += 1) {
+    const percent = index * 100 / (palette.length - 1)
+    while (cursor + 1 < stops.length - 1 && percent > stops[cursor + 1].at) cursor += 1
+    const [a, b] = [stops[cursor], stops[cursor + 1]]
+    const ratio = artworkNumber((percent - a.at) / Math.max(0.001, b.at - a.at), 0, 0, 1)
+    palette[index] = mixArtworkPixels(artworkPixel(a.color), artworkPixel(b.color), ratio)
+  }
+  const angle = (gradient.angle ?? 0) * Math.PI / 180
+  const dx = Math.cos(angle)
+  const dy = Math.sin(angle)
+  const length = Math.abs(dx) + Math.abs(dy)
+  for (let y = 0; y < height; y += 1) {
+    const vertical = y / height
+    for (let x = 0; x < width; x += 1) {
+      const horizontal = x / width
+      const distance = gradient.type === 'linear'
+        ? 0.5 + ((horizontal - 0.5) * dx + (vertical - 0.5) * dy) / length
+        : Math.hypot(horizontal * 100 - gradient.x, vertical * 100 - gradient.y) / gradient.radius
+      const index = Math.round(Math.max(0, Math.min(1, distance)) * (palette.length - 1))
+      pixels[y * width + x] = palette[index]
+    }
+  }
+}
+
+function textureArtworkPixels(pixels, width, kind, amount, seed) {
+  if (amount <= 0) return
+  let random = seed
+  for (let index = 0; index < pixels.length; index += 1) {
+    const color = pixels[index]
+    const alpha = color >>> 24
+    if (alpha === 0) continue
+    random ^= random << 13
+    random ^= random >>> 17
+    random ^= random << 5
+    const sample = (random & 255) / 255 - 0.5
+    const x = index % width
+    const y = Math.floor(index / width)
+    let shade
+    switch (kind) {
+      case 'grain':
+        shade = sample * 57
+        break
+      case 'fibers':
+        shade = sample * 10 + (x % 7 === 0 ? -23 : 0) + (y % 11 === 0 ? 14 : 0)
+        break
+      case 'halftone': {
+        const radius = Math.hypot((x + y * 0.32) % 9 - 4.5, y % 8 - 4)
+        shade = radius < 2 ? -44 : sample * 7
+        break
+      }
+      case 'wash':
+        shade = sample * 13 + 11 * Math.sin(x * 0.061 + y * 0.047) + 7 * Math.cos(x * 0.137 - y * 0.021)
+        break
+      default:
+        shade = Math.abs(sample) > 0.41 ? sample * 56 : sample * 9
+        break
+    }
+    shade *= amount
+    pixels[index] = packArtworkPixel(artworkByte(((color >>> 16) & 255) + shade),
+      artworkByte(((color >>> 8) & 255) + shade), artworkByte((color & 255) + shade), alpha)
+  }
+}
+
+function rasterizeArtwork(art, width, height, underlay) {
+  const pixels = new Uint32Array(width * height)
+  if (art.gradient) paintArtworkGradient(pixels, width, height, art.gradient)
+  else if (art.background !== 'transparent') pixels.fill(artworkPixel(art.background))
+  const mask = new Uint8Array(pixels.length)
+  for (const layer of art.layers) {
+    const points = artworkShape(layer).map(([x, y]) => [x * width / 100, y * height / 100])
+    const open = layer.type === 'line' || (layer.type === 'curve' && !layer.closed)
+    const factor = width / 200
+    if (layer.fill !== false) {
+      paintArtworkLayer(pixels, mask, width, height, points, artworkPixel(layer.color),
+        layer.opacity ?? 1, open ? Math.max(0.62, layer.weight * factor) : 0)
+    }
+    if (layer.stroke) {
+      const path = open ? points : [...points, points[0]]
+      paintArtworkLayer(pixels, mask, width, height, path, artworkPixel(layer.stroke),
+        layer.opacity ?? 1, Math.max(0.62, layer.strokeWidth * factor))
+    }
+  }
+  const texture = art.texture ?? (art.grain ? { kind: 'paper', amount: 0.34 } : null)
+  if (texture !== null) textureArtworkPixels(pixels, width, texture.kind, texture.amount, art.seed ?? 104729 + art.layers.length)
+  if (underlay !== null) {
+    const base = artworkPixel(underlay.color)
+    for (let row = 0; row < height; row += 1) {
+      const y = row / Math.max(1, height - 1)
+      const distance = underlay.fade === 'top' ? y : underlay.fade === 'bottom' ? 1 - y
+        : underlay.fade === 'both' ? Math.min(y, 1 - y) : 1
+      const fade = Math.min(1, distance / 0.26)
+      const strength = underlay.strength * fade * fade * (3 - 2 * fade)
+      for (let index = row * width; index < (row + 1) * width; index += 1) {
+        pixels[index] = mixArtworkPixels(base, pixels[index], (pixels[index] >>> 24) / 255 * strength)
+      }
+    }
+  }
+  return pixels
+}
+
+function artworkChunk(type, payload) {
+  const bytes = new Uint8Array(payload.length + 12)
+  const view = new DataView(bytes.buffer)
+  view.setUint32(0, payload.length)
+  bytes.set(Array.from(type, character => character.charCodeAt(0)), 4)
+  bytes.set(payload, 8)
+  let crc = -1
+  for (let index = 4; index < bytes.length - 4; index += 1) {
+    crc ^= bytes[index]
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xEDB88320 : 0)
+  }
+  view.setUint32(bytes.length - 4, ~crc)
+  return bytes
+}
+
+function renderArtworkPng(artwork, options = {}) {
+  const art = normalizeArtwork(artwork)
+  if (art === null) return null
+  const underlay = typeof options.underlay?.color === 'string' && ARTWORK_HEX.test(options.underlay.color)
+    ? { color: options.underlay.color, strength: artworkNumber(options.underlay.strength, 0.25, 0, 1), fade: options.underlay.fade } : null
+  const channels = art.background === 'transparent' && !art.gradient && underlay === null ? 4 : 3
+  const ratio = ARTWORK_RATIOS[art.aspect]
+  // Keep the worst-case scanlines below the draft API's image limit.
+  const width = Math.min(Math.round(artworkNumber(options.width, 640, 64, 640)), Math.floor(Math.sqrt(910000 / channels * ratio)))
+  const height = Math.round(width / ratio)
+  const key = JSON.stringify([art, width, underlay])
+  if (ARTWORK_CACHE.has(key)) return ARTWORK_CACHE.get(key)
+  const pixels = rasterizeArtwork(art, width, height, underlay)
+  const header = new Uint8Array(13)
+  const view = new DataView(header.buffer)
+  view.setUint32(0, width)
+  view.setUint32(4, height)
+  header.set([8, channels === 4 ? 6 : 2], 8)
+  const stride = width * channels + 1
+  const scanlines = new Uint8Array(stride * height)
+  const shifts = channels === 4 ? [16, 8, 0, 24] : [16, 8, 0]
+  for (let y = 0; y < height; y += 1) {
+    let row = y * stride
+    scanlines[row++] = 1 // Subtract the pixel on the left to compress smooth colour fields.
+    let previous = 0
+    for (let x = 0; x < width; x += 1) {
+      const pixel = pixels[y * width + x]
+      for (const shift of shifts) scanlines[row++] = ((pixel >>> shift) & 255) - ((previous >>> shift) & 255)
+      previous = pixel
+    }
+  }
+  const chunks = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), artworkChunk('IHDR', header),
+    artworkChunk('IDAT', zlibSync(scanlines, { level: 5 })), artworkChunk('IEND', new Uint8Array())]
+  let binary = ''
+  for (const chunk of chunks) {
+    for (let offset = 0; offset < chunk.length; offset += 8192) binary += String.fromCharCode(...chunk.subarray(offset, offset + 8192))
+  }
+  const result = { dataUrl: `data:image/png;base64,${btoa(binary)}`, width, height, alt: art.alt }
+  if (ARTWORK_CACHE.size >= 28) ARTWORK_CACHE.delete(ARTWORK_CACHE.keys().next().value)
+  ARTWORK_CACHE.set(key, result)
+  return result
+}
+
+/** A local illustration when a model supplies typography but omits the picture. */
+function editorialArtwork(topic, colors) {
+  const accent = ARTWORK_HEX.test(colors?.accent) ? colors.accent : '#3C5A50'
+  const ellipse = (x, y, w, h, angle, color) => ({ type: 'ellipse', x, y, w, h, angle, color })
+  const polygon = (color, points) => ({ type: 'polygon', color, points })
+  const curve = (color, points, closed = false, weight = 0.45) => ({ type: 'curve', color, points, closed, weight })
+  const line = (color, points, weight = 0.35) => ({ type: 'line', color, points, weight })
+  if (['academic', 'tech', 'finance', 'business'].includes(topic)) {
+    return {
+      aspect: 'landscape', background: '#EDE7DC', grain: true, alt: '由圆弧和透视色块构成的几何插画',
+      layers: [
+        ellipse(66, 48, 45, 72, 0, '#BD5E45'), ellipse(66, 48, 36, 58, 0, '#EDE7DC'),
+        ellipse(66, 48, 23, 36, 0, accent),
+        polygon('#172E31', [[0, 76], [37, 29], [47, 42], [26, 76], [72, 76], [82, 100], [0, 100]]),
+        polygon(accent, [[27, 74], [47, 42], [56, 55], [41, 73]]),
+        ...[24, 29, 34, 39].map(y => line('#A58F70', [[8, y], [24, y]], 0.34)),
+        ...[18, 24, 30, 36].map(x => ellipse(x, 63, 0.9, 1.45, 0, '#BC5C46')),
+        curve('#F9EACD', [[9, 92], [42, 82], [60, 105], [90, 79]]),
+      ],
+    }
+  }
+  if (['writing', 'education', 'culture', 'general'].includes(topic)) {
+    return {
+      aspect: 'landscape', background: '#F4EADC', grain: true, alt: '晚霞下展开的书页插画',
+      layers: [
+        ellipse(68, 32, 33, 50, 0, '#C8644A'), ellipse(68, 32, 26, 40, 0, '#D5825B'),
+        curve('#B5B8A1', [[-8, 84], [27, 25], [34, 69], [59, 54], [81, 41], [85, 93], [109, 62], [109, 133], [-5, 133], [-8, 84]], true),
+        curve(accent, [[-4, 91], [28, 64], [77, 76], [103, 47], [103, 101], [103, 117], [100, 117], [4, 118], [-3, 114], [-4, 91]], true),
+        polygon('#283434', [[15, 67], [45, 61], [52, 75], [79, 60], [91, 87], [52, 99], [10, 87]]),
+        curve('#DEB879', [[16, 65], [28, 64], [45, 65], [52, 73], [53, 84], [53, 94], [51, 96], [38, 82], [20, 88], [12, 84], [14, 78], [15, 70], [16, 65]], true),
+        curve('#F9EBD1', [[52, 73], [64, 62], [67, 63], [80, 58], [81, 67], [87, 78], [88, 84], [70, 85], [59, 87], [51, 96], [52, 89], [53, 82], [52, 73]], true),
+        ...[0, 4.4, 8.8].map(y => curve('#97795A', [[57, 74 + y], [65, 70 + y], [72, 70 + y], [78, 67 + y]], false, 0.28)),
+        ...[0, 4, 8].map(y => curve('#8A684E', [[20, 71 + y], [30, 70 + y], [42, 73 + y], [46, 78 + y]], false, 0.26)),
+        curve('#7C6C56', [[18, 26], [22, 21], [22, 26], [25, 26], [28, 22], [32, 22], [35, 26]], false, 0.3),
+      ],
+    }
+  }
+  return {
+    aspect: 'landscape', background: '#EEE7D5', grain: true, alt: '纸纹底上的枝叶和日轮插画',
+    layers: [
+      ellipse(73, 36, 34, 54, 0, '#C87051'),
+      curve('#B7AF92', [[-5, 83], [32, 65], [58, 104], [105, 69], [102, 105], [88, 113], [-5, 113], [-5, 102], [-5, 93], [-5, 83]], true),
+      curve('#294A40', [[32, 108], [46, 69], [38, 40], [58, 11]], false, 0.75),
+      curve('#294A40', [[48, 79], [58, 68], [65, 62], [79, 58]], false, 0.48),
+      ellipse(42, 28, 11, 34, -35, '#284D43'), ellipse(61, 22, 12, 28, 57, accent),
+      ellipse(42, 52, 12, 30, -49, '#B88A47'), ellipse(60, 47, 16, 30, 62, '#557358'),
+      ellipse(75, 57, 13, 26, 52, '#2C4A41'), ellipse(60, 64, 10, 24, 43, '#66806A'),
+      ellipse(30, 69, 15, 26, -32, '#4C6E59'), ellipse(73, 78, 14, 21, 51, '#B48047'),
+      curve('#E8DFCA', [[20, 72], [31, 73], [34, 74], [43, 82]], false, 0.26),
+      ...[[21, 28], [83, 15], [16, 51], [86, 58], [25, 17]].map(([x, y]) => ellipse(x, y, 1, 1.55, 0, '#887952')),
+    ],
+  }
+}
+
+/* ===== src/composition.mjs ===== */
+/** Components describe how to present source blocks. They never supply article text or HTML. */
+const COMPONENT_LAYOUTS = ['stack', 'columns', 'feature', 'steps']
+const MAX_COMPONENTS = 80
+const MAX_COMPONENT_BLOCKS = 8
+
+const COMPONENT_STYLES = {
+  align: ['left', 'center', 'right'],
+  edge: ['none', 'all', 'top', 'left', 'ends'],
+  line: ['solid', 'dashed', 'dotted'],
+  marker: ['none', 'rule', 'dots', 'diamond', 'arch'],
+  heading: ['bar', 'rule', 'tag', 'numbered', 'line', 'dot', 'ghost', 'brush', 'band', 'folio'],
+  quote: ['bar', 'pull', 'card', 'center', 'tint', 'stamp', 'poster', 'margin'],
+  list: ['dot', 'num', 'square', 'arrow', 'dash'],
+  image: ['plain', 'rounded', 'shadow', 'frame', 'polaroid', 'full', 'plate'],
+}
+
+const COMPONENT_RECIPES = [
+  { id: 'note', label: '侧栏提示', layout: 'stack', count: 1, style: { edge: 'left', stroke: 3, padding: 15, radius: 6, fill: 'soft' } },
+  { id: 'band', label: '反白色带', layout: 'stack', count: 1, style: { fill: 'accent', align: 'center', padding: 20, heading: 'dot', marker: 'rule' } },
+  { id: 'extract', label: '居中摘句', layout: 'stack', count: 1, style: { edge: 'ends', padding: 12, align: 'center', marker: 'diamond', bodySize: 18, quote: 'center' } },
+  { id: 'chapter', label: '章节卡片', layout: 'stack', count: 2, style: { edge: 'all', padding: 16, gap: 10, radius: 12, fill: 'card', heading: 'dot' } },
+  { id: 'timeline', label: '时间线', layout: 'steps', count: 3, style: { gap: 12, fill: 'card', padding: 13, radius: 8 } },
+  { id: 'comparison', label: '双栏对照', layout: 'columns', count: 2, style: { edge: 'ends', padding: 10, gap: 13, heading: 'dot' } },
+  { id: 'plate', label: '插画图版', layout: 'stack', count: 1, media: true, style: { edge: 'top', padding: 10, fill: 'card', image: 'plain', marker: 'dots' } },
+  { id: 'diptych', label: '并排双图', layout: 'columns', count: 2, media: true, style: { image: 'rounded', gap: 9 } },
+  { id: 'mosaic', label: '四宫格', layout: 'columns', count: 4, media: true, style: { image: 'plain', gap: 10 } },
+  { id: 'gallery', label: '主图与小图', layout: 'feature', count: 3, media: true, style: { image: 'rounded', gap: 12, padding: 10, fill: 'card', radius: 9 } },
+  { id: 'spread', label: '图文双栏', layout: 'columns', count: 2, mixed: true, split: 56, style: { image: 'plain', gap: 10, padding: 10, fill: 'card', radius: 8 } },
+]
+
+const componentRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {}
+
+function normalizeComponentStyle(raw) {
+  const input = componentRecord(raw)
+  const style = {}
+  for (const [key, options] of Object.entries(COMPONENT_STYLES)) {
+    if (options.includes(input[key])) style[key] = input[key]
+  }
+  if (['paper', 'card', 'soft', 'accent'].includes(input.fill)) style.fill = input.fill
+  for (const key of ['background', 'ink', 'accent', 'border']) {
+    if (typeof input[key] === 'string' && /^#[0-9a-f]{6}$/i.test(input[key])) style[key] = input[key]
+  }
+  for (const [key, min, max] of [['padding', 0, 28], ['gap', 0, 30], ['radius', 0, 30], ['stroke', 1, 6], ['bodySize', 13, 22], ['imageWidth', 40, 100]]) {
+    if (typeof input[key] === 'number' && Number.isFinite(input[key])) style[key] = Math.round(Math.min(max, Math.max(min, input[key])))
+  }
+  return style
+}
+
+function normalizeComponents(raw) {
+  if (!Array.isArray(raw)) return []
+  const components = []
+  for (const entry of raw.slice(0, MAX_COMPONENTS)) {
+    if (!COMPONENT_LAYOUTS.includes(entry?.layout)) continue
+    const component = { layout: entry.layout, style: normalizeComponentStyle(entry.style) }
+    const placement = normalizeArtworkPlacement({
+      artwork: entry.artwork, position: entry.artworkPlacement, align: entry.artworkAlign,
+      width: entry.artworkWidth ?? 100, strength: entry.artworkStrength, edge: entry.artworkEdge,
+    })
+    if (placement !== null) {
+      component.artwork = placement.artwork
+      component.artworkPlacement = placement.position
+      component.artworkAlign = placement.align
+      component.artworkWidth = placement.width
+      if (placement.position === 'background') {
+        component.artworkStrength = placement.strength
+        component.artworkEdge = placement.edge
+      }
+    }
+    if (entry.columns === 3) component.columns = 3
+    if (Number.isInteger(entry.split) && entry.split >= 34 && entry.split <= 66) component.split = entry.split
+    if (COMPONENT_RECIPES.some(recipe => recipe.id === entry.recipe)) component.recipe = entry.recipe
+    if (Array.isArray(entry.targets)) {
+      if (entry.targets.length < 1 || entry.targets.length > MAX_COMPONENT_BLOCKS || !entry.targets.every(target => (
+        typeof target?.key === 'string' && /^[a-z]+:[a-z0-9]{1,7}$/.test(target.key)
+        && Number.isInteger(target.total) && Number.isInteger(target.occurrence) && target.occurrence >= 1 && target.occurrence <= target.total
+      ))) continue
+      component.targets = entry.targets.map(({ key, occurrence, total }) => ({ key, occurrence, total }))
+    } else {
+      const end = entry.end ?? entry.start
+      if (!Number.isInteger(entry.start) || !Number.isInteger(end) || entry.start < 1 || end < entry.start || end - entry.start >= MAX_COMPONENT_BLOCKS) continue
+      component.start = entry.start
+      component.end = end
+    }
+    components.push(component)
+  }
+  return components
+}
+
+function componentFingerprint(block) {
+  const source = block.type === 'image' ? block.src : null
+  // Sample large inline image payloads. Captions can change without moving an illustration.
+  const content = block.type === 'table' ? JSON.stringify([block.header, block.rows, block.align])
+    : source === null ? JSON.stringify([block.level, block.ordered, block.text, block.paragraphs, block.items])
+      : `${source.length}:${source.slice(0, 160)}:${source.slice(Math.floor(source.length / 2), Math.floor(source.length / 2) + 160)}:${source.slice(-160)}`
+  let hash = 2166136261
+  for (let offset = 0; offset < content.length; offset += 1) hash = Math.imul(hash ^ content.charCodeAt(offset), 16777619)
+  return `${block.type}:${(hash >>> 0).toString(36)}`
+}
+
+function indexComponents(blocks) {
+  const keys = []
+  const positions = new Map()
+  blocks.forEach((block, index) => {
+    const key = componentFingerprint(block)
+    const matches = positions.get(key) ?? []
+    matches.push(index)
+    positions.set(key, matches)
+    keys.push({ key, occurrence: matches.length })
+  })
+  return { positions, keys }
+}
+
+/** Carry the bindings through text edits, keeping identical moved blocks anchored. */
+function reconcileEditedComponents(design, before, after) {
+  const saved = design?.custom?.blueprint?.components
+  if (!Array.isArray(saved) || saved.length === 0) return { design, needsReview: 0 }
+  const placements = resolveComponents(before, saved)
+  if (placements.length === 0) return { design, needsReview: 0 }
+  const old = indexComponents(before)
+  const current = indexComponents(after)
+  const mapped = old.keys.map(({ key, occurrence }) => {
+    const matches = current.positions.get(key)
+    return matches?.length === old.positions.get(key).length ? matches[occurrence - 1] : -1
+  })
+  const used = new Set(mapped.filter(index => index >= 0))
+  // A single edited block between the same neighbours still belongs to its
+  // component. Splits, merges and unmatched sequences leave the range for review.
+  for (let index = 0; index < before.length; index += 1) {
+    if (mapped[index] !== -1) continue
+    const left = index === 0 ? -1 : mapped[index - 1]
+    const right = index === before.length - 1 ? after.length : mapped[index + 1]
+    if ((index > 0 && left < 0) || right !== left + 2 || used.has(left + 1)) continue
+    if (before[index].type !== after[left + 1]?.type) continue
+    mapped[index] = left + 1
+    used.add(left + 1)
+  }
+
+  const ranges = []
+  for (const { component, indexes } of placements) {
+    const adjusted = indexes.map(index => mapped[index]).sort((a, b) => a - b)
+    if (adjusted[0] < 0 || adjusted.some((value, offset) => value !== adjusted[0] + offset)) continue
+    const { targets, ...recipe } = component
+    ranges.push({ ...recipe, start: adjusted[0] + 1, end: adjusted.at(-1) + 1 })
+  }
+  const rebound = resolveComponents(after, ranges).map(entry => entry.component)
+  const needsReview = placements.length - rebound.length
+  if (needsReview === 0 && JSON.stringify(rebound) === JSON.stringify(saved)) return { design, needsReview }
+  return {
+    design: { ...design, custom: { ...design.custom, blueprint: { ...design.custom.blueprint, components: rebound } } },
+    needsReview,
+  }
+}
+
+/** Resolve source blocks in order. Invalidated or overlapping components leave the original blocks visible. */
+function resolveComponents(sourceBlocks, components, canUseIndex) {
+  const normalized = normalizeComponents(components)
+  if (normalized.length === 0) return []
+  const { positions, keys } = indexComponents(sourceBlocks)
+  const occupied = new Set()
+  const resolved = []
+  for (const component of normalized) {
+    const { start, end, targets, ...design } = component
+    let indexes
+    if (targets === undefined) {
+      if (end > sourceBlocks.length) continue
+      indexes = Array.from({ length: end - start + 1 }, (_, offset) => start + offset - 1)
+    } else {
+      indexes = targets.map(({ key, total, occurrence }) => {
+        const matches = positions.get(key)
+        return matches?.length === total ? matches[occurrence - 1] : -1
+      })
+      if (indexes.some((value, offset) => value < 0 || value !== indexes[0] + offset)) continue
+    }
+    if (indexes.some(index => occupied.has(index) || (canUseIndex && !canUseIndex(index)))) continue
+    for (const index of indexes) occupied.add(index)
+    resolved.push({
+      indexes,
+      component: {
+        ...design,
+        targets: indexes.map(index => ({ ...keys[index], total: positions.get(keys[index].key).length })),
+      },
+    })
+  }
+  return resolved.sort((a, b) => a.indexes[0] - b.indexes[0])
+}
+
+/** Rebind designs across an image re-encoding or a format conversion that preserves block order. */
+function rebindComponentImages(design, before, after) {
+  const original = design?.custom?.blueprint?.components
+  if (!Array.isArray(original) || original.length === 0 || before.length !== after.length) return design
+  if (before.some((block, index) => block.type !== after[index].type)) return design
+  const moved = resolveComponents(before, original).map(({ component, indexes }) => {
+    const { targets, ...rest } = component
+    return { ...rest, start: indexes[0] + 1, end: indexes.at(-1) + 1 }
+  })
+  return {
+    ...design,
+    custom: { ...design.custom, blueprint: { ...design.custom.blueprint, components: resolveComponents(after, moved).map(entry => entry.component) } },
+  }
+}
+
 /* ===== src/engine.mjs ===== */
 /**
  * Content parsing, topic analysis, and automatic layout composition.
@@ -1408,6 +2163,23 @@ const HEADING_LINE = /^(#{1,4})\s+(.*)$/
 const UL_LINE = /^\s*[-*+]\s+(.*)$/
 const OL_LINE = /^\s*\d{1,3}[.)]\s+(.*)$/
 const QUOTE_LINE = /^\s*>\s?(.*)$/
+
+function tableCells(line) {
+  if (!line?.includes('|')) return null
+  const input = line.trim().replace(/^\|/, '')
+  const cells = []
+  let cell = ''
+  let ended = false
+  for (let index = 0; index < input.length; index += 1) {
+    const character = input[index]
+    ended = character === '|'
+    if (character === '\\' && ['|', '\\'].includes(input[index + 1])) cell += input[++index]
+    else if (ended) { cells.push(cell.trim()); cell = '' }
+    else cell += character
+  }
+  if (!ended) cells.push(cell.trim())
+  return cells.length > 0 ? cells : null
+}
 
 /**
  * Split authored copy into typed blocks while keeping source line ranges so the
@@ -1452,6 +2224,29 @@ function parseArticle(text) {
     if (trimmed === '') {
       flushParagraph()
       continue
+    }
+
+    if (trimmed.includes('|') && lines[i + 1]?.includes('-')) {
+      const header = tableCells(trimmed)
+      const delimiter = tableCells(lines[i + 1])
+      if (header && delimiter?.length === header.length && delimiter.every(value => /^:?-+:?$/.test(value))) {
+        flushParagraph()
+        const start = i
+        const rows = []
+        let columns = header.length
+        i += 2
+        while (i < lines.length && !FENCE.test(lines[i].trim()) && !HEADING_LINE.test(lines[i].trim()) && !IMAGE_LINE.test(lines[i].trim())) {
+          const row = tableCells(lines[i])
+          if (row === null) break
+          rows.push(row)
+          columns = Math.max(columns, row.length)
+          i += 1
+        }
+        i -= 1
+        const align = delimiter.map(value => value.endsWith(':') ? value.startsWith(':') ? 'center' : 'right' : 'left')
+        blocks.push({ type: 'table', header, rows, columns, align, lines: [start, i] })
+        continue
+      }
     }
 
     const heading = HEADING_LINE.exec(trimmed)
@@ -1534,6 +2329,10 @@ function parseArticle(text) {
   flushParagraph()
 
   return { blocks, title }
+}
+
+function componentBlocks(text) {
+  return parseArticle(text).blocks.filter(block => block.type !== 'title')
 }
 
 /**
@@ -1724,7 +2523,7 @@ function contrastRatio(a, b) {
 function ensureReadable(foreground, background, minimum = 4.5) {
   if (!HEX_COLOR.test(foreground) || !HEX_COLOR.test(background)) return foreground
   if (contrastRatio(foreground, background) >= minimum) return foreground
-  const target = readableOn(background) === '#141414' ? '#000000' : '#FFFFFF'
+  const target = contrastRatio('#000000', background) >= contrastRatio('#FFFFFF', background) ? '#000000' : '#FFFFFF'
   for (let step = 1; step <= 10; step += 1) {
     const candidate = mixHex(foreground, target, step / 10)
     if (contrastRatio(candidate, background) >= minimum) return candidate
@@ -1797,6 +2596,7 @@ function normalizeCustomDesign(raw) {
     showMeta: optionBool('showMeta', true),
     showFooter: optionBool('showFooter', true),
     showEyebrow: optionBool('showEyebrow', true),
+    artworkAsImages: optionBool('artworkAsImages', false),
     eyebrow: optionText('eyebrow', 40),
     footerText: optionText('footerText', 140),
     footerSign: optionText('footerSign', 40),
@@ -1822,6 +2622,12 @@ function normalizeCustomDesign(raw) {
     },
     contents: blueprintRaw.contents === true,
   }
+  const artwork = normalizeArtwork(coverRaw.artwork)
+  if (artwork !== null) blueprint.cover.artwork = artwork
+  const artworkSlots = normalizeArticleArtwork(blueprintRaw.artwork)
+  if (Object.keys(artworkSlots).length > 0) blueprint.artwork = artworkSlots
+  const components = normalizeComponents(blueprintRaw.components)
+  if (components.length > 0) blueprint.components = components
   return {
     source: raw.source === 'local' ? 'local' : 'ai',
     name: typeof raw.name === 'string' ? raw.name.trim().slice(0, 24) : '',
@@ -1917,7 +2723,7 @@ function composeDesign(stored) {
     bodyFont: theme.type.bodyFont,
     titleSize: Math.round(pick(overrides.titleSize, theme.type.titleSize, 20, 40)),
     titleWeight: theme.type.titleWeight,
-    titleTracking: overrides.titleTracking ?? theme.type.titleTracking,
+    titleTracking: pickCustomEm(overrides.titleTracking ?? theme.type.titleTracking, theme.type.titleTracking, -0.02, 0.08),
     bodySize: Math.round(pick(overrides.bodySize, theme.type.bodySize, 13, 20) * 2) / 2,
     lineHeight: Math.round(pick(overrides.lineHeight, theme.type.lineHeight, 1.5, 2.4) * 100) / 100,
     letterSpacing: Math.round(pick(overrides.letterSpacing, parseFloat(theme.type.letterSpacing) || 0, 0, 0.06) * 1000) / 1000,
@@ -1965,6 +2771,7 @@ function composeDesign(stored) {
     eyebrow: optionText('eyebrow', ''),
     footerText: optionText('footerText', '如果这篇内容对你有帮助，欢迎点个「在看」或转发给需要的人。'),
     footerSign: optionText('footerSign', ''),
+    artworkAsImages: optionBool('artworkAsImages', false),
   }
 
   return {
@@ -2582,7 +3389,17 @@ const node = (tag, style, children = [], attrs = {}) => ({
 const text = value => String(value ?? '')
 const span = (style, children, attrs) => node('span', style, children, attrs)
 const section = (style, children, attrs) => node('section', style, children, attrs)
-const image = (attrs, style) => node('img', style, [], attrs)
+const image = (attrs, style) => node('img', style, [], { ...attrs, src: safeImageSource(attrs.src) })
+
+function safeImageSource(source) {
+  if (typeof source !== 'string') return ''
+  if (/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,[a-z0-9+/=]+$/i.test(source)) return source
+  try {
+    const url = new URL(source)
+    if (['https:', 'http:'].includes(url.protocol) && url.username === '' && url.password === '') return source
+  } catch { /* unusable URL */ }
+  return ''
+}
 
 /** rgba() string from a hex colour and alpha. */
 function rgba(hex, alpha) {
@@ -2698,6 +3515,8 @@ function ornamentNode(surface, colors) {
 /** Magazine-style opening block, using only inline styles WeChat keeps. */
 function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
   const { colors, type, layout, titleFont } = ctx
+  const illustration = cover.artwork ? renderArtworkPng(cover.artwork) : null
+  if (illustration !== null) return renderIllustratedCover(title, cover, ctx, meta, illustration)
   const ink = colors.accentInk
   const padding = `${layout.paddingX}px`
   const imageNode = imageBlock === null
@@ -2710,7 +3529,7 @@ function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
     span({}, text(cover.masthead || 'EDITION')),
     cover.issue === '' ? null : span({}, text(cover.issue)),
   ])
-  const kicker = cover.kicker === '' ? null : section({ fontSize: '11px', lineHeight: 1.6, letterSpacing: '0.14em', color: colors.accent, textTransform: 'uppercase', margin: '18px 0 8px' }, text(cover.kicker))
+  const kicker = cover.kicker === '' ? null : section({ fontSize: '11px', lineHeight: 1.6, letterSpacing: '0.14em', color: cover.style === 'poster' ? ink : colors.accent, textTransform: 'uppercase', margin: '18px 0 8px' }, text(cover.kicker))
   const lineList = cover.lines.length === 0 ? null : section({ marginTop: '18px', borderTop: `1px solid ${colors.border}`, paddingTop: '12px' }, cover.lines.map((line, index) => section({ display: 'flex', alignItems: 'baseline', gap: '10px', marginBottom: '7px' }, [
     span({ color: colors.accent, fontSize: '10px', letterSpacing: '0.08em' }, text(String(index + 1).padStart(2, '0'))),
     span({ color: colors.secondary, fontSize: '12px', lineHeight: 1.6 }, text(line)),
@@ -2762,6 +3581,114 @@ function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
     lineList,
     imageNode === null ? null : section({ margin: '20px 0 0' }, [imageNode, imageCaption]),
   ])
+}
+
+function artworkImage(illustration, extraStyle = {}) {
+  return image({ src: illustration.dataUrl, alt: illustration.alt }, {
+    width: '100%', maxWidth: '100%', height: 'auto', display: 'block', border: 0, ...extraStyle,
+  })
+}
+
+function artworkFigure(placement, { decorative = false, gap = 0, side = 'bottom', radius, fillWidth = false } = {}) {
+  const { width, align } = placement
+  const illustration = renderArtworkPng(placement.artwork, { width: Math.round(640 * width / 100) })
+  if (illustration === null) return null
+  const left = align === 'left' ? 0 : 'auto'
+  const right = align === 'right' ? 0 : 'auto'
+  return artworkImage({ ...illustration, alt: decorative ? '' : illustration.alt }, {
+    width: fillWidth ? '100%' : `${width}%`, marginLeft: left, marginRight: right, borderRadius: radius,
+    ...(side === 'top' ? { marginTop: gap } : { marginBottom: gap }),
+  })
+}
+
+function artworkBeside(placement, content, { decorative = false, gap = 10, radius } = {}) {
+  const share = Math.max(14, Math.min(44, placement.width))
+  const picture = artworkFigure({ ...placement, width: share }, { decorative, fillWidth: true, radius })
+  const left = placement.position === 'left'
+  return renderComponentRow(left ? [picture, content] : [content, picture], gap, left ? share : 100 - share, 'middle')
+}
+
+/** Make the darkest and lightest possible pixels safe before baking the underlay. */
+function readableArtworkStrength(requested, base, colors) {
+  const inks = [...new Set([colors.text, colors.secondary, colors.accent])]
+    .filter(ink => contrastRatio(ink, base) >= 4.5)
+  const readable = value => ['#000000', '#FFFFFF'].every(extreme => {
+    const background = mixHex(base, extreme, value)
+    return inks.every(ink => contrastRatio(ink, background) >= 4.5)
+  })
+  if (readable(requested)) return requested
+  let low = 0
+  let high = requested
+  for (let index = 0; index < 8; index += 1) {
+    const midpoint = (low + high) / 2
+    if (readable(midpoint)) low = midpoint
+    else high = midpoint
+  }
+  return low
+}
+
+function addArtworkBackground(owner, placement, colors) {
+  const color = owner.style.backgroundColor || colors.bg
+  const strength = readableArtworkStrength(placement.strength, color, colors)
+  const fade = placement.repeat ? undefined : placement.edge === 'top' ? 'bottom' : placement.edge === 'bottom' ? 'top' : 'both'
+  const art = renderArtworkPng(placement.artwork, { width: Math.round(640 * placement.width / 100), underlay: { color, strength, fade } })
+  if (art === null) return owner
+  return {
+    ...owner, style: { ...owner.style, backgroundColor: color },
+    artworkBackground: {
+      src: art.dataUrl, size: `${placement.width}% auto`, position: `${placement.align} ${placement.edge}`,
+      repeat: placement.repeat ? 'repeat-y' : 'no-repeat', alt: art.alt,
+    },
+  }
+}
+
+/** An illustration may flank a text node or sit behind it without changing the text. */
+function illustrateBlock(child, placement, ctx) {
+  if (!placement) return child
+  const { margin, marginTop, marginBottom, ...inside } = child.style
+  const outer = { margin, marginTop, marginBottom }
+  const content = { ...child, style: inside }
+  if (placement.position === 'background' && !ctx.design.decor.artworkAsImages) {
+    return addArtworkBackground(section({ ...outer, padding: '12px 14px' }, [content]), placement, ctx.colors)
+  }
+  if (placement.position === 'left' || placement.position === 'right') {
+    return section(outer, artworkBeside(placement, content, { decorative: true }))
+  }
+  const after = placement.position === 'after' || (placement.position === 'background' && placement.edge === 'bottom')
+  const art = artworkFigure(placement, { decorative: true, gap: 8, side: after ? 'top' : 'bottom' })
+  return section(outer, after ? [content, art] : [art, content])
+}
+
+/** Poster typography stays selectable. Only the illustration is rasterized. */
+function renderIllustratedCover(title, cover, ctx, meta, illustration) {
+  const { colors, type, layout, titleFont } = ctx
+  const spread = cover.style === 'split' && Array.from(title).length <= 16
+  const minimal = cover.style === 'minimal'
+  const colorField = cover.style === 'poster' ? colors.accent : minimal ? colors.bg : colors.card
+  const ink = ensureReadable(colors.text, colorField)
+  const captionInk = ensureReadable(colors.secondary, colorField)
+  const titleLength = Array.from(title).length
+  const titleSize = spread ? Math.min(32, Math.max(24, type.titleSize))
+    : Math.min(titleLength > 28 || minimal ? 38 : 52, Math.max(28, type.titleSize + 9))
+  const headline = section({ padding: spread ? '16px 12px 16px 16px' : `23px ${layout.paddingX + 5}px 21px`, textAlign: cover.align }, [
+    cover.masthead ? section({ marginBottom: '16px', fontSize: '11px', letterSpacing: '0.16em', color: captionInk }, text(cover.masthead)) : null,
+    section({ fontFamily: titleFont, fontSize: `${titleSize}px`, fontWeight: type.titleWeight, lineHeight: 1.16,
+      letterSpacing: '-0.025em', color: ink, wordBreak: 'break-word', textWrap: 'balance' }, text(title)),
+    cover.kicker ? section({ marginTop: '10px', color: captionInk, fontSize: '13px' }, text(cover.kicker)) : null,
+    ctx.design.decor.showMeta && meta.author ? section({ marginTop: '12px', fontSize: '12px', color: captionInk }, text(meta.author)) : null,
+  ])
+  const picture = artworkImage(illustration, minimal ? { width: '85%', margin: '0 auto 12px' } : {})
+  const deck = cover.lines.length === 0 ? null : section({ padding: `13px ${layout.paddingX + 5}px`, color: captionInk, fontSize: '13px', lineHeight: 1.6 },
+    cover.lines.map(line => section({ margin: '3px 0' }, text(line))))
+  const frame = { margin: `0 ${minimal ? 0 : -layout.paddingX}px ${type.paraGap + 7}px`, backgroundColor: colorField,
+    borderTop: `${minimal ? 1 : 3}px solid ${ensureReadable(colors.accent, colorField)}`, boxSizing: 'border-box' }
+  if (spread) {
+    const side = width => ({ display: 'inline-block', width, verticalAlign: 'middle', boxSizing: 'border-box' })
+    return section(frame, [section({ fontSize: 0 }, [
+      section(side('52%'), headline), section({ ...side('48%'), padding: '10px 10px 10px 0' }, picture),
+    ]), deck])
+  }
+  return section(frame, cover.style === 'magazine' ? [picture, headline, deck] : [headline, picture, deck])
 }
 
 /** Contents strip generated from the article headings. */
@@ -2821,18 +3748,28 @@ function buildArticle(input) {
     children.push(child)
     blockMap.push(sourceIndex)
   }
-  const mark = ornamentNode(surface, colors)
+  const blueprint = design.blueprint ?? null
+  const drawings = blueprint?.artwork
+  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge !== 'bottom') {
+    push(artworkFigure(drawings.page, { decorative: true, gap: 12 }))
+  }
+  const mark = drawings?.title ? null : ornamentNode(surface, colors)
   if (mark !== null) push(mark)
 
-  const blueprint = design.blueprint ?? null
-  const cover = blueprint?.cover?.enabled === true && titleText !== '' ? blueprint.cover : null
+  const cover = blueprint?.cover?.enabled === true && (titleText !== '' || blueprint.cover.artwork) ? blueprint.cover : null
   const sourceBlocks = blocks.filter(block => block.type !== 'title')
-  const coverImageBlock = cover !== null && cover.image === 'first'
-    ? sourceBlocks.find(block => block.type === 'image')
-    : null
+  const components = resolveComponents(sourceBlocks, blueprint?.components)
+  const placements = new Map()
+  for (const placement of components) {
+    const state = { ...placement, nodes: [], context: componentContext(ctx, placement.component) }
+    for (const index of placement.indexes) placements.set(index, state)
+  }
+  const firstImageIndex = cover !== null && cover.image === 'first' && !cover.artwork ? sourceBlocks.findIndex(block => block.type === 'image') : -1
+  const coverImageBlock = placements.has(firstImageIndex) ? null : sourceBlocks[firstImageIndex]
+  const resolvedImage = block => block === undefined ? null : { ...block, src: input.resolveImage?.(block.src) ?? block.src }
 
-  if (cover !== null) push(renderCoverBlock(titleText, cover, ctx, meta, coverImageBlock ?? null))
-  else if (titleText !== '') push(renderTitle(titleText, ctx, meta))
+  if (cover !== null) push(illustrateBlock(renderCoverBlock(titleText, cover, ctx, meta, resolvedImage(coverImageBlock ?? undefined)), drawings?.title, ctx))
+  else if (titleText !== '') push(illustrateBlock(renderTitle(titleText, ctx, meta), drawings?.title, ctx))
   if (blueprint?.contents === true) {
     const contents = renderContentsBlock(sourceBlocks, ctx)
     if (contents !== null) push(contents)
@@ -2847,44 +3784,62 @@ function buildArticle(input) {
   for (let sourceIndex = 0; sourceIndex < sourceBlocks.length; sourceIndex += 1) {
     const block = sourceBlocks[sourceIndex]
     if (block === coverImageBlock) continue
-    const before = children.length
+    const placement = placements.get(sourceIndex)
+    const local = placement?.context ?? ctx
+    let child
     switch (block.type) {
       case 'heading':
         headingIndex += 1
-        children.push(renderHeading(block, headingIndex, ctx))
+        child = illustrateBlock(renderHeading(block, headingIndex, local), drawings?.headings, local)
         break
       case 'paragraph': {
         const isLead = design.decor.lead && !didLead && block === firstParagraph && paragraphs.length >= 3 && block.text.length <= 140
         if (isLead) didLead = true
         const useDropCap = design.decor.dropCap === true && !didDropCap
         if (useDropCap) didDropCap = true
-        children.push(renderParagraph(block, ctx, isLead, useDropCap))
+        child = renderParagraph(block, local, isLead, useDropCap)
         break
       }
       case 'quote':
-        children.push(renderQuote(block, ctx))
+        child = renderQuote(block, local)
         break
       case 'list':
-        children.push(renderList(block, ctx))
+        child = renderList(block, local)
         break
       case 'image':
-        children.push(renderImage(block, ctx))
+        child = renderImage(resolvedImage(block), local)
+        break
+      case 'table':
+        child = renderDataTable(block, local)
         break
       case 'code':
-        children.push(renderCode(block, ctx))
+        child = renderCode(block, local)
         break
       case 'divider':
-        children.push(renderDivider(ctx))
+        child = !drawings?.divider || drawings.divider.position === 'background'
+          ? illustrateBlock(renderDivider(local), drawings?.divider, local)
+          : section({ margin: `0 0 ${type.paraGap}px` }, [artworkFigure(drawings.divider, { decorative: true })])
         break
       default:
         break
     }
-    if (children.length > before) blockMap.push(sourceIndex)
+    if (child === undefined) continue
+    child.sourceIndex = sourceIndex
+    if (placement === undefined) push(child, sourceIndex)
+    else {
+      child.style = { ...child.style, margin: 0, marginBottom: 0 }
+      placement.nodes.push(child)
+      if (sourceIndex === placement.indexes.at(-1)) push(renderComponent(placement, ctx))
+    }
   }
 
-  if (design.decor.showFooter && children.length > 1) push(renderFooter(ctx, meta))
+  if (design.decor.showFooter && children.length > 1) push(illustrateBlock(renderFooter(ctx, meta), drawings?.end, ctx))
+  else if (drawings?.end) push(artworkFigure(drawings.end, { decorative: true, gap: 12, side: 'top' }))
+  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge === 'bottom') {
+    push(artworkFigure(drawings.page, { decorative: true, gap: 12, side: 'top' }))
+  }
 
-  const root = section(
+  let root = section(
     {
       ...baseStyle,
       ...surfaceBackground(surface),
@@ -2895,8 +3850,123 @@ function buildArticle(input) {
     },
     children,
   )
+  if (drawings?.page && !design.decor.artworkAsImages) root = addArtworkBackground(root, drawings.page, colors)
 
   return { nodes: [root], title: titleText, blockStart, blockMap }
+}
+
+function componentContext(ctx, { style, layout }) {
+  const theme = ctx.colors
+  const fills = { paper: theme.bg, card: theme.card, soft: theme.accentSoft, accent: theme.accent }
+  const background = style.background ?? fills[style.fill]
+  const bg = background ?? theme.bg
+  const accent = ensureReadable(style.accent ?? theme.accent, bg)
+  const colors = {
+    ...theme, bg, accent,
+    text: ensureReadable(style.ink ?? theme.text, bg),
+    secondary: ensureReadable(theme.secondary, bg),
+    card: mixHex(bg, accent, 0.07),
+    accentSoft: mixHex(bg, accent, 0.12),
+    border: style.border ?? mixHex(bg, accent, 0.4),
+    accentInk: ensureReadable(readableOn(accent), accent),
+  }
+  const compact = layout === 'columns' || layout === 'feature'
+  const type = { ...ctx.type, bodySize: style.bodySize ?? ctx.type.bodySize }
+  const decor = {
+    ...ctx.design.decor,
+    sectionStyle: style.heading ?? ctx.design.decor.sectionStyle,
+    quoteStyle: style.quote ?? ctx.design.decor.quoteStyle,
+    listStyle: style.list ?? ctx.design.decor.listStyle,
+    imageStyle: style.image ?? ctx.design.decor.imageStyle,
+    imageWidth: style.imageWidth ?? (compact ? 100 : ctx.design.decor.imageWidth),
+  }
+  if (decor.imageStyle === 'full') decor.imageStyle = 'plain'
+  const design = { ...ctx.design, type, colors, decor }
+  return {
+    ...ctx, design, colors, type, background,
+    baseStyle: { ...ctx.baseStyle, textAlign: style.align ?? 'left', color: colors.text, fontSize: `${type.bodySize}px` },
+    bodyInline: value => styledRuns(parseInline(value), design),
+  }
+}
+
+function renderComponent({ component, nodes, context, indexes }, ctx) {
+  const { style, layout, split } = component
+  const { colors, background } = context
+  const gap = style.gap ?? 12
+  const border = `${style.stroke ?? 1}px ${style.line ?? 'solid'} ${style.border ?? colors.accent}`
+  const box = {
+    margin: `0 0 ${ctx.type.paraGap}px`, backgroundColor: background,
+    color: colors.text, padding: style.padding, borderRadius: style.radius,
+    border: style.edge === 'all' ? border : undefined,
+    borderTop: style.edge === 'top' || style.edge === 'ends' ? border : undefined,
+    borderBottom: style.edge === 'ends' ? border : undefined,
+    borderLeft: style.edge === 'left' ? border : undefined,
+    textAlign: style.align,
+  }
+  const marker = renderComponentMarker(style.marker, colors.accent, gap)
+  const space = (child, index) => section({ marginTop: index > 0 ? gap : undefined }, [child])
+  let body
+  if ((layout === 'columns' || layout === 'feature') && !nodes.some(child => child.tag === 'table')) {
+    const width = component.columns ?? 2
+    const hasHero = layout === 'feature' && nodes.length > 1
+    body = hasHero ? [nodes[0]] : []
+    for (let offset = hasHero ? 1 : 0; offset < nodes.length; offset += width) {
+      const row = nodes.slice(offset, offset + width)
+      const cells = row.length === 1 ? row : renderComponentRow(row, gap, split)
+      body.push(space(section({}, cells), offset))
+    }
+  } else if (layout === 'steps' && nodes.length > 1) {
+    body = nodes.map((child, index) => space(section({ borderLeft: `2px solid ${colors.border}`, paddingLeft: '12px' }, [
+      section({ fontSize: '11px', color: colors.accent, fontWeight: 700, marginBottom: '6px' }, text(String(index + 1).padStart(2, '0'))),
+      child,
+    ]), index))
+  } else {
+    body = nodes.map(space)
+  }
+  if (component.artwork) {
+    const placement = { artwork: component.artwork, align: component.artworkAlign, width: component.artworkWidth,
+      edge: component.artworkEdge, strength: component.artworkStrength, position: component.artworkPlacement }
+    if (component.artworkPlacement === 'background' && !ctx.design.decor.artworkAsImages) {
+      const frame = section({ ...box, padding: box.padding ?? 14 }, marker === null ? body : [marker, ...body])
+      return { ...addArtworkBackground(frame, placement, colors), component: true, componentSpec: component, componentRange: indexes }
+    }
+    if ((placement.position === 'left' || placement.position === 'right') && !nodes.some(child => child.tag === 'table')) {
+      body = artworkBeside(placement, section({}, body), { gap, radius: style.radius })
+    } else {
+      const after = placement.position === 'after' || placement.edge === 'bottom'
+      const picture = artworkFigure(placement, { gap, side: after ? 'top' : 'bottom', radius: style.radius })
+      if (after) body.push(picture)
+      else body.unshift(picture)
+    }
+  }
+  return { ...section(box, marker === null ? body : [marker, ...body]), component: true, componentSpec: component, componentRange: indexes }
+}
+
+function renderComponentRow(row, gap, split, verticalAlign = 'top') {
+  // Percent widths with explicit gutters survive paste without a stylesheet.
+  const gutter = Math.round(gap / 3)
+  const usable = 100 - gutter * (row.length - 1)
+  return row.map((child, index) => {
+    const width = row.length === 2 && split !== undefined
+      ? usable * (index === 0 ? split : 100 - split) / 100
+      : Math.floor(usable * 100 / row.length) / 100
+    return section({
+      display: 'inline-block', verticalAlign, width: `${width}%`,
+      marginRight: index < row.length - 1 && gutter > 0 ? `${gutter}%` : undefined,
+    }, [child])
+  })
+}
+
+function renderComponentMarker(marker, accent, gap) {
+  const style = { display: 'inline-block', backgroundColor: accent }
+  const shapes = {
+    rule: [{ width: '32px', height: '2px' }],
+    dots: [0, 1, 2].map(() => ({ width: '4px', height: '4px', borderRadius: '50%', margin: '0 2px' })),
+    diamond: [{ width: '6px', height: '6px', transform: 'rotate(45deg)' }],
+    arch: [{ width: '18px', height: '9px', borderRadius: '9px 9px 0 0' }],
+  }[marker]
+  if (!Array.isArray(shapes)) return null
+  return section({ textAlign: 'center', lineHeight: 1, marginBottom: gap }, shapes.map(shape => span({ ...style, ...shape })), { 'aria-hidden': 'true' })
 }
 
 /* ------------------------------------------------------------------ *
@@ -2912,6 +3982,7 @@ function renderTitle(title, ctx, meta) {
     fontWeight: type.titleWeight,
     lineHeight: 1.32,
     letterSpacing: type.titleTracking,
+    textWrap: 'balance',
     margin: 0,
   }
   const metaLine = metaLineText(meta)
@@ -3119,7 +4190,7 @@ function renderHeading(block, index, ctx) {
       ])
     case 'band':
       return section({ margin: gap, background: colors.text, padding: '10px 14px' }, [
-        span({ display: 'inline-block', color: colors.accent, fontSize: '11px', fontWeight: 700, letterSpacing: '0.18em', marginRight: '10px', verticalAlign: 'middle' }, text(String(index).padStart(2, '0'))),
+        span({ display: 'inline-block', color: ensureReadable(colors.accent, colors.text), fontSize: '11px', fontWeight: 700, letterSpacing: '0.18em', marginRight: '10px', verticalAlign: 'middle' }, text(String(index).padStart(2, '0'))),
         span({ ...headingStyle, color: colors.bg, fontSize: '18px', verticalAlign: 'middle' }, text(plainText(block.text))),
       ])
     case 'folio':
@@ -3177,7 +4248,7 @@ function renderParagraph(block, ctx, isLead, dropCap = false) {
   const style = {
     ...baseStyle,
     margin: `0 0 ${type.paraGap}px`,
-    textAlign: 'left',
+    textAlign: baseStyle.textAlign,
   }
   if (isLead) {
     style.fontSize = `${type.bodySize + 1}px`
@@ -3298,12 +4369,35 @@ function renderList(block, ctx) {
  * Media, divider, footer
  * ------------------------------------------------------------------ */
 
+function renderDataTable(block, ctx) {
+  const { colors, type } = ctx
+  const narrow = block.columns >= 5
+  const row = (values, head) => node('tr', {}, Array.from({ length: block.columns }, (_, index) => node(head ? 'th' : 'td', {
+    padding: narrow ? '7px 3px' : '9px 7px', textAlign: block.align[index] ?? 'left', verticalAlign: 'top',
+    borderBottom: `1px solid ${colors.border}`, wordBreak: 'break-word',
+    ...(head ? { fontWeight: 700, backgroundColor: colors.card, color: ensureReadable(colors.text, colors.card) } : {}),
+  }, ctx.bodyInline(values[index] ?? ''), head ? { scope: 'col' } : {})))
+  return node('table', {
+    width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', boxSizing: 'border-box',
+    margin: `0 0 ${type.paraGap}px`, fontSize: `${narrow ? 12 : Math.min(type.bodySize, 15)}px`, lineHeight: 1.55,
+    borderTop: `2px solid ${colors.accent}`, borderBottom: `2px solid ${colors.accent}`,
+  }, [node('thead', {}, [row(block.header, true)]), node('tbody', {}, block.rows.map(values => row(values, false)))])
+}
+
 function renderImage(block, ctx) {
   const { design, colors, type, layout } = ctx
   const alt = plainText(block.alt ?? '').trim()
-  const caption = alt === ''
-    ? []
-    : [section({ fontFamily: ctx.titleFont, fontStyle: 'italic', fontSize: '12px', lineHeight: 1.6, color: colors.secondary, textAlign: 'center', marginTop: '8px', letterSpacing: '0.04em' }, text(alt))]
+  const citation = /^(.*?)\s*[｜|]\s*(来源[:：]\s*.+)$/.exec(alt)
+  const renderCaption = (style = {}) => {
+    if (alt === '') return []
+    const captionStyle = { fontFamily: ctx.titleFont, fontStyle: 'italic', fontSize: '12px', lineHeight: 1.6,
+      color: colors.secondary, textAlign: 'center', marginTop: '8px', letterSpacing: '0.04em', ...style }
+    if (citation === null) return [section(captionStyle, text(alt))]
+    return [section(captionStyle, text(citation[1])), section({ ...captionStyle,
+      fontFamily: ctx.bodyFont, fontStyle: 'normal', fontSize: '11px', letterSpacing: '0em', marginTop: '3px', textTransform: undefined,
+    }, text(citation[2]))]
+  }
+  const caption = renderCaption()
   const width = design.decor.imageStyle === 'full' ? 100 : design.decor.imageWidth
   const align = design.decor.imageAlign
   const base = {
@@ -3328,17 +4422,17 @@ function renderImage(block, ctx) {
     case 'polaroid':
       return wrap({ background: '#FFFFFF', padding: '10px 10px 12px', boxShadow: '0 8px 22px rgba(0, 0, 0, 0.12)', borderRadius: '4px' }, [
         image({ src: block.src, alt }, base),
-        ...(alt === '' ? [] : [section({ fontSize: '12px', lineHeight: 1.6, color: colors.secondary, textAlign: 'center', marginTop: '10px', fontFamily: ctx.titleFont, fontStyle: 'italic' }, text(alt))]),
+        ...renderCaption({ marginTop: '10px', letterSpacing: undefined }),
       ])
     case 'plate':
       return wrap({ background: colors.card, padding: '10px 10px 12px', borderTop: `3px solid ${colors.accent}`, borderBottom: `1px solid ${colors.border}` }, [
         image({ src: block.src, alt }, base),
-        ...(alt === '' ? [] : [section({ fontSize: '11px', lineHeight: 1.6, color: colors.secondary, textAlign: 'center', marginTop: '10px', letterSpacing: '0.12em', textTransform: 'uppercase' }, text(alt))]),
+        ...renderCaption({ fontFamily: ctx.bodyFont, fontStyle: 'normal', fontSize: '11px', marginTop: '10px', letterSpacing: '0.12em', textTransform: 'uppercase' }),
       ])
     case 'full':
       return section({ margin: `0 ${-layout.paddingX}px ${type.paraGap + 2}px` }, [
         image({ src: block.src, alt }, { ...base, display: 'block' }),
-        ...(alt === '' ? [] : [section({ fontSize: '12px', lineHeight: 1.6, color: colors.secondary, textAlign: 'center', marginTop: '8px', fontFamily: ctx.titleFont, fontStyle: 'italic' }, text(alt))]),
+        ...renderCaption({ letterSpacing: undefined }),
       ])
     case 'plain':
     default:
@@ -3470,27 +4564,54 @@ function styledRuns(runs, design) {
  * @param {any[]} nodes render tree.
  * @returns {string} self-contained HTML.
  */
-function serializeNodes(nodes) {
-  return nodes.map(serializeNode).join('')
+function serializeNodes(nodes, options = {}) {
+  return nodes.map(node => serializeNode(node, options)).join('')
 }
 
-function serializeNode(current) {
+/** Resolve only the typed illustration source into inline CSS. */
+function articleNodeStyle(current, imageSource = value => value) {
+  const artwork = current.artworkBackground
+  if (!artwork) return current.style
+  const { backgroundImage, backgroundRepeat, backgroundSize, backgroundPosition, ...style } = current.style
+  const source = safeImageSource(imageSource(artwork.src))
+  if (!source) return style
+  const cssSource = source.startsWith('data:') ? source : new URL(source).href
+  return {
+    ...style, backgroundImage: `url("${cssSource}")`,
+    backgroundRepeat: artwork.repeat, backgroundSize: artwork.size, backgroundPosition: artwork.position,
+  }
+}
+
+const INHERITED_DRAFT_STYLES = ['color', 'fontFamily', 'fontSize', 'lineHeight', 'textAlign', 'wordBreak']
+
+function serializeNode(current, options, inherited = {}) {
   if (typeof current === 'string') return escapeHtml(current)
   if (current === null || current === undefined) return ''
-  if (current.tag === 'img') {
-    const attrs = Object.entries(current.attrs ?? {})
-      .filter(([, value]) => value !== undefined && value !== null && value !== '')
-      .map(([key, value]) => ` ${key}="${escapeHtml(value)}"`)
-      .join('')
-    return `<img${attrs} style="${styleToCss(current.style)}">`
-  }
   if (current.tag === 'br') return '<br>'
-  const children = current.children.map(serializeNode).join('')
-  const attrs = Object.entries(current.attrs ?? {})
-    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+  let style = articleNodeStyle(current, options.imageSource)
+  let nextInherited = inherited
+  if (options.compact === true) {
+    style = { ...style }
+    nextInherited = { ...inherited }
+    const inheritsDefaults = current.tag === 'section' || current.tag === 'span'
+    for (const key of INHERITED_DRAFT_STYLES) {
+      const value = style[key]
+      if (value === undefined || value === null || value === '') continue
+      if (inheritsDefaults && value === inherited[key]) delete style[key]
+      nextInherited[key] = value
+    }
+  }
+  const css = styleToCss(style)
+  const styleAttr = options.compact && css === '' ? '' : ` style="${escapeHtml(css)}"`
+  const attributes = current.tag === 'img' && options.imageSource !== undefined
+    ? { ...current.attrs, src: options.imageSource(current.attrs?.src) } : current.attrs
+  const attrs = Object.entries(attributes ?? {})
+    .filter(([key, value]) => value !== undefined && value !== null && (value !== '' || (key === 'alt' && current.tag === 'img')))
     .map(([key, value]) => ` ${key}="${escapeHtml(value)}"`)
     .join('')
-  return `<${current.tag}${attrs} style="${styleToCss(current.style)}">${children}</${current.tag}>`
+  if (current.tag === 'img') return `<img${attrs}${styleAttr}>`
+  const children = current.children.map(child => serializeNode(child, options, nextInherited)).join('')
+  return `<${current.tag}${attrs}${styleAttr}>${children}</${current.tag}>`
 }
 
 /**
@@ -3499,15 +4620,15 @@ function serializeNode(current) {
  * @param {Function} h React.createElement.
  * @returns {any[]} React children.
  */
-function nodesToReact(nodes, h) {
+function nodesToReact(nodes, h, decorate) {
   return nodes.map((current, index) => {
     if (typeof current === 'string') return current
     if (current === null || current === undefined) return null
-    const props = { key: index, ...(current.attrs ?? {}), style: reactStyle(current.style) }
-    if (current.tag === 'img') {
-      return h('img', { ...props, loading: 'lazy', decoding: 'async' })
-    }
-    return h(current.tag, props, ...nodesToReact(current.children, h))
+    const props = { key: index, ...(current.attrs ?? {}), style: reactStyle(articleNodeStyle(current)) }
+    const element = current.tag === 'img'
+      ? h('img', { ...props, src: props.src || undefined, loading: 'lazy', decoding: 'async' })
+      : h(current.tag, props, ...nodesToReact(current.children, h, decorate))
+    return Number.isInteger(current.sourceIndex) && decorate !== undefined ? decorate(element, current.sourceIndex) : element
   })
 }
 
@@ -3552,19 +4673,49 @@ function escapeHtml(value) {
  * @returns {string[]} data URLs in document order.
  */
 function collectDataImages(nodes) {
-  const found = []
+  return collectArticleImages(nodes).filter(src => src.startsWith('data:image/'))
+}
+
+function isWechatImage(source) {
+  try {
+    return ['mmbiz.qpic.cn', 'mmbiz.qlogo.cn', 'wx.qlogo.cn'].includes(new URL(source).hostname)
+  } catch { return false }
+}
+
+function collectRemoteImages(nodes) {
+  return collectArticleImages(nodes).filter(src => /^https?:\/\//i.test(src) && !isWechatImage(src))
+}
+
+function collectArticleImages(nodes) {
+  const found = new Set()
   const walk = list => {
     for (const current of list) {
       if (typeof current === 'string' || !current) continue
       if (current.tag === 'img') {
-        const src = current.attrs?.src
-        if (typeof src === 'string' && src.startsWith('data:image/')) found.push(src)
+        found.add(current.attrs?.src || '')
       }
+      if (current.artworkBackground) found.add(current.artworkBackground.src)
       walk(current.children ?? [])
     }
   }
   walk(nodes)
-  return found
+  return [...found]
+}
+
+/** The draft API measures the serialized HTML, including tags and styles. */
+function measureDraftHtml(html) {
+  let characters = 0
+  for (const _character of html) characters += 1
+  const bytes = new TextEncoder().encode(html).length
+  return { characters, bytes, tooLarge: characters >= 20000 || bytes >= 1024 * 1024 }
+}
+
+/** Lower bound and a typical CDN estimate, before making any upload request. */
+function estimateWechatDraft(nodes) {
+  const count = imageSource => measureDraftHtml(serializeNodes(nodes, { compact: true, imageSource }))
+  const minimum = count(src => isWechatImage(src) ? src : '')
+  const estimate = count(src => !src || isWechatImage(src) ? src : `https://mmbiz.qpic.cn/mmbiz_jpg/${'0'.repeat(120)}/0`)
+  return { minimum, estimate }
 }
 
 /**
@@ -3580,10 +4731,99 @@ function rewriteImageSources(nodes, mapping) {
         const src = current.attrs?.src
         if (typeof src === 'string' && mapping.has(src)) current.attrs.src = mapping.get(src)
       }
+      if (mapping.has(current.artworkBackground?.src)) {
+        current.artworkBackground.src = mapping.get(current.artworkBackground.src)
+      }
       walk(current.children ?? [])
     }
   }
   walk(nodes)
+}
+
+/* ===== src/layout-review.mjs ===== */
+const REVIEW_VIEWPORT = 320
+const layoutFindings = {
+  'narrow-text': ['正文栏太窄，长段落会频繁折行', '改用单栏，或缩小侧边插画、增加文字栏宽度。'],
+  'dense-table': ['表格在窄屏上会频繁折行', '合并次要列，或改用保留全部文字的逐项对照。'],
+  'invalid-image': ['图片缺少有效地址', '等待本地素材载入，或在编辑区重新插入图片。'],
+  'missing-opening-art': ['方案缺少要求的开场插画', '补绘开场插画，可放在封面内或主标题旁。'],
+  'html-limit': ['正文 HTML 已超过草稿接口限制', '简化嵌套组件或装饰样式，保留正文。'],
+  'html-near-limit': ['正文 HTML 接近草稿接口上限', '缩减重复装饰后再检查可用空间。'],
+}
+
+function layoutPaddingX(style) {
+  const values = String(style.padding ?? 0).trim().split(/\s+/)
+  const left = style.paddingLeft ?? values[3] ?? values[1] ?? values[0]
+  const right = style.paddingRight ?? values[1] ?? values[0]
+  const px = value => /^\d+(?:\.\d+)?(?:px)?$/.test(String(value)) ? parseFloat(value) : 0
+  return px(left) + px(right)
+}
+
+function layoutTextUnits(node) {
+  if (node == null) return 0
+  if (typeof node === 'string') {
+    let units = 0
+    for (const char of node) {
+      if (!/\s/.test(char)) units += char.codePointAt(0) < 128 ? 0.55 : 1
+    }
+    return units
+  }
+  return (node.children ?? []).reduce((sum, child) => sum + layoutTextUnits(child), 0)
+}
+
+/** Inspect the same inline-style tree used for preview and draft export. Block numbers are 1-based, excluding the title. */
+function reviewArticleLayout(article, blocks, { design, openingArtwork = false } = {}) {
+  const body = blocks.filter(block => block.type !== 'title')
+  const found = new Map()
+  const add = (code, sourceIndex, level = 'warning') => {
+    const block = Number.isInteger(sourceIndex) ? sourceIndex + 1 : null
+    const [message, suggestion] = layoutFindings[code]
+    found.set(`${code}:${block}`, { code, block, level, message, suggestion, designFix: code !== 'invalid-image' && code !== 'dense-table' })
+  }
+
+  const visit = (node, parentWidth, parentSize, sourceIndex, inColumn) => {
+    if (node == null || typeof node === 'string') return
+    const { style = {}, tag, children = [] } = node
+    const blockIndex = node.sourceIndex ?? sourceIndex
+    const isColumn = style.display === 'inline-block' && /^\d+(?:\.\d+)?%$/.test(style.width)
+    const outerWidth = isColumn ? parentWidth * parseFloat(style.width) / 100 : parentWidth
+    const width = Math.max(0, outerWidth - layoutPaddingX(style))
+    const fontSize = parseFloat(style.fontSize) || parentSize
+    if (tag === 'img' && !node.attrs?.src) add('invalid-image', blockIndex, 'error')
+
+    if (node.sourceIndex !== undefined && (inColumn || isColumn) && width < fontSize * 9
+      && ['paragraph', 'quote', 'list'].includes(body[blockIndex]?.type) && layoutTextUnits(node) >= 42) {
+      add('narrow-text', blockIndex)
+    }
+    if (tag === 'table' && body[blockIndex]?.columns >= 4) {
+      const columns = body[blockIndex].columns
+      const dense = children.some(group => group.children.some(row => row.children.some(cell => {
+        const cellCapacity = Math.max(1, (width / columns - layoutPaddingX(cell.style)) / fontSize)
+        return layoutTextUnits(cell) > cellCapacity * 3
+      })))
+      if (dense) add('dense-table', blockIndex)
+    }
+    for (const child of children) visit(child, width, fontSize, blockIndex, inColumn || isColumn)
+  }
+  for (const root of article.nodes) visit(root, REVIEW_VIEWPORT, 16, null, false)
+
+  if (openingArtwork) {
+    const blueprint = design?.blueprint
+    const coverArtwork = blueprint?.cover?.enabled === true && blueprint.cover.artwork
+    if (!coverArtwork && !(article.title && blueprint?.artwork?.title)) add('missing-opening-art', null)
+  }
+
+  const html = estimateWechatDraft(article.nodes)
+  if (html.minimum.tooLarge) add('html-limit', null, 'error')
+  else if (html.estimate.characters >= 18000 || html.estimate.bytes >= 1024 * 1024) add('html-near-limit', null)
+
+  return { viewport: REVIEW_VIEWPORT, html, issues: [...found.values()].sort((a, b) => Number(b.level === 'error') - Number(a.level === 'error')) }
+}
+
+function reviewLayoutInput({ markdown, title, custom, direction }) {
+  const { blocks } = parseArticle(markdown)
+  const design = composeDesign({ custom })
+  return reviewArticleLayout(buildArticle({ blocks, design, meta: { title } }), blocks, { design, openingArtwork: requestsOpeningArtwork(direction) })
 }
 
 /* ===== src/docparse.mjs ===== */
@@ -3638,6 +4878,21 @@ function normalizeMarkdown(text) {
  * HTML
  * ------------------------------------------------------------------ */
 
+const HTML_BLOCK_TAGS = new Set(['p', 'blockquote', 'ul', 'ol', 'pre', 'img', 'figure', 'table', 'hr',
+  'div', 'section', 'article', 'main', 'body', 'header', 'aside'])
+
+function htmlImageSource(image) {
+  const raw = image.getAttribute('data-src')?.trim() ?? ''
+  const lazy = safeImageSource(raw.startsWith('//') ? `https:${raw}` : raw)
+  if (isWechatImage(lazy)) return lazy
+  return image.getAttribute('src')?.trim() || lazy
+}
+
+function markdownImage(image, alt = image.getAttribute('alt') ?? '') {
+  const src = htmlImageSource(image)
+  return src === '' ? '' : `![${alt}](${src})`
+}
+
 /** Map one HTML document to Markdown, keeping headings, lists, quotes and images. */
 function htmlToMarkdown(html) {
   if (typeof DOMParser !== 'function') throw new Error('当前环境无法解析 HTML')
@@ -3645,8 +4900,19 @@ function htmlToMarkdown(html) {
   for (const node of document.querySelectorAll('script, style, noscript, iframe, svg, nav, footer, form')) node.remove()
   const blocks = []
   const walk = (element) => {
-    for (const child of element.children) {
+    const inline = []
+    const flush = () => {
+      if (inline.length === 0) return
+      const value = inlineTextNodes(inline)
+      if (value !== '') blocks.push(value)
+      inline.length = 0
+    }
+    for (const child of element.childNodes) {
+      if (child.nodeType === 3) { inline.push(child); continue }
+      if (child.nodeType !== 1) continue
       const tag = child.tagName.toLowerCase()
+      if (!HTML_BLOCK_TAGS.has(tag) && !/^h[1-6]$/.test(tag)) { inline.push(child); continue }
+      flush()
       if (/^h[1-6]$/.test(tag)) {
         const level = Number(tag.slice(1))
         const value = inlineText(child)
@@ -3679,30 +4945,35 @@ function htmlToMarkdown(html) {
         continue
       }
       if (tag === 'img') {
-        const src = child.getAttribute('src') ?? ''
-        if (src !== '') blocks.push(`![${child.getAttribute('alt') ?? ''}](${src})`)
+        const value = markdownImage(child)
+        if (value !== '') blocks.push(value)
         continue
       }
       if (tag === 'figure') {
         const image = child.querySelector('img')
         if (image) {
-          const src = image.getAttribute('src') ?? ''
           const caption = child.querySelector('figcaption')?.textContent?.trim() ?? image.getAttribute('alt') ?? ''
-          if (src !== '') blocks.push(`![${caption}](${src})`)
+          const value = markdownImage(image, caption)
+          if (value !== '') blocks.push(value)
         }
+        continue
+      }
+      if (tag === 'table') {
+        const caption = child.caption ? inlineText(child.caption) : ''
+        if (caption) blocks.push(caption)
+        const table = markdownTable(Array.from(child.rows, row => Array.from(row.cells).flatMap(cell => [
+          inlineText(cell), ...Array(Math.min(64, cell.colSpan) - 1).fill(''),
+        ])))
+        if (table) blocks.push(table)
         continue
       }
       if (tag === 'hr') {
         blocks.push('---')
         continue
       }
-      if (['div', 'section', 'article', 'main', 'body', 'header', 'aside'].includes(tag)) {
-        walk(child)
-        continue
-      }
-      const value = inlineText(child)
-      if (value !== '') blocks.push(value)
+      walk(child)
     }
+    flush()
   }
   walk(document.body)
   return blocks.join('\n\n')
@@ -3733,10 +5004,14 @@ function markdownFromClipboard(html, text) {
 }
 
 function inlineText(element) {
+  return inlineTextNodes(element.childNodes)
+}
+
+function inlineTextNodes(nodes) {
   let out = ''
   const visit = (node) => {
     if (node.nodeType === 3) {
-      out += node.nodeValue
+      out += node.nodeValue.replace(/\s+/g, ' ')
       return
     }
     if (node.nodeType !== 1) return
@@ -3759,10 +5034,15 @@ function inlineText(element) {
       out += `\`${node.textContent}\``
       return
     }
+    if (tag === 'img') {
+      const value = markdownImage(node)
+      if (value !== '') out += `\n\n${value}\n\n`
+      return
+    }
     for (const child of node.childNodes) visit(child)
   }
-  for (const child of element.childNodes) visit(child)
-  return out.replace(/\s+/g, ' ').replace(/ ?\n ?/g, '\n').trim()
+  for (const child of nodes) visit(child)
+  return out.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').trim()
 }
 
 function childText(node) {
@@ -3772,6 +5052,14 @@ function childText(node) {
     else if (child.nodeType === 1) out += childText(child)
   }
   return out.replace(/\s+/g, ' ').trim()
+}
+
+function markdownTable(rows) {
+  const width = rows.reduce((count, row) => Math.max(count, row.length), 0)
+  if (width === 0) return ''
+  const line = row => `| ${Array.from({ length: width }, (_, index) => (row[index] ?? '')
+    .replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()).join(' | ')} |`
+  return [line(rows[0]), line(Array(width).fill('---')), ...rows.slice(1).map(line)].join('\n')
 }
 
 /* ------------------------------------------------------------------ *
@@ -3975,18 +5263,18 @@ function docxXmlToMarkdown(xml, resolveImage) {
         continue
       }
       if (local === 'tbl') {
-        for (const row of child.getElementsByTagNameNS('*', 'tr')) {
-          const cells = []
-          for (const cell of row.getElementsByTagNameNS('*', 'tc')) {
-            const value = Array.from(cell.getElementsByTagNameNS('*', 'p'))
-              .map(paragraph => readParagraph(paragraph))
-              .filter(Boolean)
-              .join(' ')
-            cells.push(value)
-          }
-          const line = cells.filter(cell => cell !== '').join(' ｜ ')
-          if (line !== '') blocks.push(line)
-        }
+        const images = []
+        const rows = Array.from(child.children).filter(row => row.localName === 'tr').map(row =>
+          Array.from(row.children).filter(cell => cell.localName === 'tc').flatMap(cell => {
+            const paragraphs = Array.from(cell.getElementsByTagNameNS('*', 'p'))
+            for (const paragraph of paragraphs) images.push(...readParagraphImages(paragraph, resolveImage))
+            const span = cell.getElementsByTagNameNS('*', 'gridSpan')[0]
+            const width = Math.max(1, Math.min(64, Number(span?.getAttributeNS(span.namespaceURI, 'val')) || 1))
+            return [paragraphs.map(readParagraph).filter(Boolean).join(' '), ...Array(Math.floor(width) - 1).fill('')]
+          }))
+        const table = markdownTable(rows)
+        if (table) blocks.push(table)
+        blocks.push(...images)
         continue
       }
       if (local === 'sectPr') continue
@@ -4054,6 +5342,24 @@ function readParagraph(paragraph) {
   return text
 }
 
+/* ===== src/studio-storage.mjs ===== */
+/** Use the ZCode plugin data directory when the host supplies a storage bridge. */
+function hasStudioStorage() {
+  return typeof globalThis.wechatStudioHost?.storage === 'function'
+}
+
+async function withStudioStorage(store, run) {
+  const operations = []
+  const record = (type, fields = {}) => operations.push({ type, ...fields }) - 1
+  const selected = run({
+    get: id => record('get', { id }), getAll: () => record('getAll'), count: () => record('count'),
+    put: row => record('put', { row }), delete: id => record('delete', { id }), clear: () => record('clear'),
+  })
+  if (operations.length === 0) return undefined
+  const results = await globalThis.wechatStudioHost.storage(store, operations)
+  return selected === undefined ? undefined : results[selected] ?? undefined
+}
+
 /* ===== src/images.mjs ===== */
 /**
  * Image registry.
@@ -4065,6 +5371,7 @@ function readParagraph(paragraph) {
  * If IndexedDB is unavailable (private mode, unusual embeds), callers fall back
  * to inline data URLs so the editor still works.
  */
+
 
 const DB_NAME = 'dsh-wechat-studio-images'
 const STORE_NAME = 'images'
@@ -4113,7 +5420,7 @@ function openDb() {
 }
 
 /** Run one transaction and swallow storage errors (the cache still serves the session). */
-async function withStore(mode, run) {
+async function withLocalImageStore(mode, run) {
   const db = await openDb()
   if (db === null) return null
   return new Promise((resolve) => {
@@ -4127,12 +5434,16 @@ async function withStore(mode, run) {
         request.onerror = () => { result = null }
       }
       tx.oncomplete = () => resolve(result)
-      tx.onerror = () => resolve(result)
-      tx.onabort = () => resolve(result)
+      tx.onerror = tx.onabort = () => resolve(null)
     } catch {
       resolve(null)
     }
   })
+}
+
+function withStore(mode, run) {
+  if (hasStudioStorage()) return withStudioStorage(STORE_NAME, run).catch(() => null)
+  return withLocalImageStore(mode, run)
 }
 
 /** Load every stored image into the in-memory cache. */
@@ -4144,6 +5455,14 @@ function loadImages() {
     for (const row of rows) {
       if (row !== null && typeof row === 'object' && typeof row.id === 'string' && typeof row.dataUrl === 'string') {
         cache.set(row.id, row)
+      }
+    }
+    if (hasStudioStorage()) {
+      const previous = await withLocalImageStore('readonly', store => store.getAll())
+      for (const row of previous ?? []) {
+        if (!row?.id || !row?.dataUrl || cache.has(row.id)) continue
+        cache.set(row.id, row)
+        await withStore('readwrite', store => store.put(row))
       }
     }
     return true
@@ -4245,28 +5564,35 @@ async function materializeInlineImages(text, meta = {}) {
 }
 
 /**
- * Delete images not referenced by any draft text. Runs after drafts change so
- * deleted files do not keep IndexedDB space forever.
- * @param {string[]} texts current draft Markdown texts.
+ * Delete old unreferenced imports. The caller includes draft and restore history.
+ * @param {string[]} texts retained Markdown.
+ * @param {{ olderThan?: number }} options cutoff for newly imported files.
  * @returns {Promise<number>} number of removed images.
  */
-async function pruneImages(texts) {
+async function pruneImages(texts, { olderThan = Infinity } = {}) {
+  // A separate panel can hold a reference in its unsaved history.
+  if (hasStudioStorage()) return 0
   const referenced = new Set()
   for (const text of texts) for (const id of collectImageRefIds(text)) referenced.add(id)
-  const stale = [...cache.keys()].filter(id => !referenced.has(id))
+  const stale = [...cache.values()]
+    .filter(row => row.kind !== 'library' && row.createdAt < olderThan && !referenced.has(row.id))
+    .map(row => row.id)
   if (stale.length === 0) return 0
-  for (const id of stale) cache.delete(id)
   const db = await openDb()
-  if (db !== null) {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite')
-      const store = tx.objectStore(STORE_NAME)
-      for (const id of stale) store.delete(id)
-      await new Promise((resolve) => { tx.oncomplete = resolve; tx.onerror = resolve; tx.onabort = resolve })
-    } catch {
-      // Cache cleanup is enough for this session.
-    }
+  if (db === null) return 0
+  try {
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const store = tx.objectStore(STORE_NAME)
+    for (const id of stale) store.delete(id)
+    const saved = await new Promise(resolve => {
+      tx.oncomplete = () => resolve(true)
+      tx.onerror = tx.onabort = () => resolve(false)
+    })
+    if (!saved) return 0
+  } catch {
+    return 0
   }
+  for (const id of stale) cache.delete(id)
   return stale.length
 }
 
@@ -4275,16 +5601,21 @@ async function pruneImages(texts) {
 async function listImages() {
   const rows = await withStore('readonly', store => store.getAll())
   if (!Array.isArray(rows)) return []
-  return rows
-    .filter(row => row && typeof row.id === 'string' && typeof row.dataUrl === 'string')
+  const valid = rows.filter(row => row && typeof row.id === 'string' && typeof row.dataUrl === 'string')
+  for (const row of valid) cache.set(row.id, row)
+  return valid
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
 }
 
 /** Delete one stored image and drop it from the cache. */
 async function deleteImage(id) {
+  const result = await withStore('readwrite', store => {
+    store.delete(id)
+    return store.count()
+  })
+  if (result === null) return false
   cache.delete(id)
-  const result = await withStore('readwrite', store => store.delete(id))
-  return result !== null
+  return true
 }
 
 /* ===== src/docdb.mjs ===== */
@@ -4296,6 +5627,7 @@ async function deleteImage(id) {
  * Falls back to the caller's localStorage path when IndexedDB is unavailable.
  */
 
+
 const DOC_DB_NAME = 'dsh-wechat-studio-docs'
 const DOC_STORE_NAME = 'state'
 const DOC_SNAPSHOT_STORE = 'snapshots'
@@ -4306,6 +5638,9 @@ const DOC_ROW_ID = 'docs'
 
 let docDbPromise
 let docLoadingPromise
+let studioDocRevision
+let studioActiveId = ''
+let studioDocWrite = Promise.resolve()
 
 function hasDocIndexedDb() {
   try {
@@ -4336,7 +5671,7 @@ function openDocDb() {
   return docDbPromise
 }
 
-function withDocStore(mode, run, storeName = DOC_STORE_NAME) {
+function withLocalDocStore(mode, run, storeName = DOC_STORE_NAME) {
   return openDocDb().then(db => {
     if (db === null) return null
     return new Promise((resolve) => {
@@ -4349,8 +5684,7 @@ function withDocStore(mode, run, storeName = DOC_STORE_NAME) {
           request.onerror = () => { result = null }
         }
         tx.oncomplete = () => resolve(result)
-        tx.onerror = () => resolve(result)
-        tx.onabort = () => resolve(result)
+        tx.onerror = tx.onabort = () => resolve(null)
       } catch {
         resolve(null)
       }
@@ -4358,10 +5692,24 @@ function withDocStore(mode, run, storeName = DOC_STORE_NAME) {
   }).catch(() => null)
 }
 
+function withDocStore(mode, run, storeName = DOC_STORE_NAME) {
+  if (hasStudioStorage()) return withStudioStorage(storeName, run).catch(() => null)
+  return withLocalDocStore(mode, run, storeName)
+}
+
+function studioDocLocation() {
+  return { activeId: studioActiveId, exists: studioDocRevision > 0 }
+}
+
 /** Load stored drafts; null when IndexedDB is unavailable or empty. */
 function loadDocsFromDb() {
   if (docLoadingPromise !== undefined) return docLoadingPromise
-  docLoadingPromise = withDocStore('readonly', store => store.get(DOC_ROW_ID)).then(row => {
+  docLoadingPromise = withDocStore('readonly', store => store.get(DOC_ROW_ID)).then(async row => {
+    if (hasStudioStorage() && row !== null) {
+      studioDocRevision = row?.revision ?? 0
+      studioActiveId = row?.activeId ?? ''
+      if (row === undefined) row = await withLocalDocStore('readonly', store => store.get(DOC_ROW_ID))
+    }
     if (row === null || row === undefined || !Array.isArray(row.items)) return null
     const items = row.items.filter(entry => entry && typeof entry.id === 'string' && typeof entry.text === 'string')
     return items.length === 0 ? null : items
@@ -4370,15 +5718,42 @@ function loadDocsFromDb() {
 }
 
 /** Persist the full draft array as one record. */
-async function saveDocsToDb(items) {
+async function saveDocsToDb(items, activeId) {
   if (!Array.isArray(items)) return false
-  const result = await withDocStore('readwrite', store => store.put({ id: DOC_ROW_ID, items, updatedAt: Date.now() }))
+  const row = { id: DOC_ROW_ID, items, activeId, updatedAt: Date.now() }
+  if (hasStudioStorage()) {
+    const write = studioDocWrite.then(async () => {
+      if (studioDocRevision === undefined) return false
+      const next = await withDocStore('readwrite', store => store.put({ ...row, revision: studioDocRevision }))
+      if (!Number.isSafeInteger(next)) return false
+      studioDocRevision = next
+      studioActiveId = activeId ?? ''
+      return true
+    })
+    studioDocWrite = write
+    return write
+  }
+  const result = await withDocStore('readwrite', store => store.put(row))
   return result !== null && result !== undefined
 }
 
 /** Remove the stored draft array (not used by normal flows). */
 async function clearDocsDb() {
   await withDocStore('readwrite', store => store.delete(DOC_ROW_ID))
+}
+
+/** Markdown that can still be opened or restored, including in another tab. */
+async function readRetainedImageTexts() {
+  const [current, snapshots, ledger, snippets] = await Promise.all([
+    withDocStore('readonly', store => store.get(DOC_ROW_ID)),
+    withDocStore('readonly', store => store.getAll(), DOC_SNAPSHOT_STORE),
+    withDocStore('readonly', store => store.getAll(), DOC_LEDGER_STORE),
+    withDocStore('readonly', store => store.getAll(), DOC_SNIPPET_STORE),
+  ])
+  // When any store could not be read, a reference might still exist there.
+  if ((current !== undefined && !Array.isArray(current?.items)) || ![snapshots, ledger, snippets].every(Array.isArray)) return null
+  return [...(current?.items ?? []), ...snapshots, ...ledger, ...snippets]
+    .map(item => item?.text).filter(value => typeof value === 'string')
 }
 
 
@@ -4591,6 +5966,7 @@ const DEFAULT_TIMEOUT_MS = 45000
  * @returns {Promise<any>} the `value` of a successful envelope.
  */
 async function callHost(action, payload = {}, options = {}) {
+  if (globalThis.wechatStudioHost?.call) return globalThis.wechatStudioHost.call(action, payload, options)
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const controller = typeof AbortController === 'function' ? new AbortController() : undefined
   const timer = controller === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs)
@@ -4637,6 +6013,7 @@ async function callHost(action, payload = {}, options = {}) {
  * @returns {Promise<any>} final value.
  */
 async function callHostStream(action, payload = {}, options = {}) {
+  if (globalThis.wechatStudioHost?.call) return globalThis.wechatStudioHost.call(action === 'aiEditStream' ? 'aiEdit' : action, payload, options)
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const externalSignal = options.signal !== undefined && options.signal !== null && typeof options.signal.aborted === 'boolean' ? options.signal : undefined
   const controller = externalSignal === undefined && typeof AbortController === 'function' ? new AbortController() : undefined
@@ -4757,8 +6134,9 @@ async function copyRichHtml(html) {
   }
 }
 
-/** Trigger a browser download for generated text. */
+/** Trigger a browser download for generated text or bytes. */
 function downloadFile(filename, content, mimeType) {
+  if (globalThis.wechatStudioHost?.download) return globalThis.wechatStudioHost.download(filename, content, mimeType)
   const blob = new Blob([content], { type: mimeType })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
@@ -4768,6 +6146,11 @@ function downloadFile(filename, content, mimeType) {
   anchor.click()
   anchor.remove()
   setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+function downloadPng(filename, dataUrl) {
+  const bytes = Uint8Array.from(atob(dataUrl.slice('data:image/png;base64,'.length)), character => character.charCodeAt(0))
+  return downloadFile(filename, bytes, 'image/png')
 }
 
 /** Read a File object as a data URL. */
@@ -4796,6 +6179,12 @@ async function compressImage(dataUrl, maxEdge = 1080) {
   canvas.height = height
   const context = canvas.getContext('2d')
   if (context === null) throw new Error('当前环境无法处理图片')
+  if (/^data:image\/(?:png|webp);base64,/i.test(dataUrl)) {
+    context.drawImage(image, 0, 0, width, height)
+    const png = canvas.toDataURL('image/png')
+    const bytes = base64Bytes(png)
+    if (bytes <= 900 * 1024) return { dataUrl: png, mimeType: 'image/png', bytes }
+  }
   context.fillStyle = '#FFFFFF'
   context.fillRect(0, 0, width, height)
   context.drawImage(image, 0, 0, width, height)
@@ -4868,6 +6257,7 @@ function cssColorIsDark(value) {
 function detectHostDark() {
   try {
     const root = document.documentElement
+    if (root.dataset.theme === 'light' || root.dataset.theme === 'dark') return root.dataset.theme === 'dark'
     const styles = window.getComputedStyle(root)
     const base = styles.getPropertyValue('--dsw-alias-bg-base').trim()
     if (base !== '') return cssColorIsDark(base)
@@ -5005,16 +6395,13 @@ function useElementWidth(ref) {
   React.useEffect(() => {
     const element = ref.current
     if (!element) return undefined
-    setWidth(element.clientWidth)
+    const onResize = () => setWidth(element.clientWidth)
+    onResize()
     if (typeof ResizeObserver !== 'function') {
-      const onResize = () => setWidth(element.clientWidth)
       window.addEventListener('resize', onResize)
       return () => window.removeEventListener('resize', onResize)
     }
-    const observer = new ResizeObserver(entries => {
-      const entry = entries[0]
-      if (entry) setWidth(Math.round(entry.contentRect.width))
-    })
+    const observer = new ResizeObserver(onResize)
     observer.observe(element)
     return () => observer.disconnect()
   }, [ref])
@@ -5037,6 +6424,7 @@ function serializeDocs(docs) {
 }
 
 function useDocumentStore() {
+  const studioStorage = hasStudioStorage()
   const initialRef = React.useRef(null)
   if (initialRef.current === null) initialRef.current = loadStore()
   const [docs, setDocs] = React.useState(initialRef.current.docs)
@@ -5047,6 +6435,8 @@ function useDocumentStore() {
   const [hydrated, setHydrated] = React.useState(false)
   const [storageMode, setStorageMode] = React.useState('local')
   const [remoteNotice, setRemoteNotice] = React.useState(null)
+  const [layoutReview, setLayoutReview] = React.useState(null)
+  const savedStudioDocs = React.useRef(null)
   const channelRef = React.useRef(null)
   const tabIdRef = React.useRef(`tab-${Math.random().toString(36).slice(2, 9)}`)
   const docsRef = React.useRef(docs)
@@ -5069,19 +6459,21 @@ function useDocumentStore() {
       if (cancelled) return
       if (Array.isArray(stored) && stored.length > 0) {
         setDocs(stored)
-        let remembered = ''
-        try { remembered = localStorage.getItem(ACTIVE_KEY) ?? '' } catch { remembered = '' }
-        setActiveId((current) => (
-          stored.some(entry => entry.id === current) ? current
-            : stored.some(entry => entry.id === remembered) ? remembered
-              : stored[0].id
-        ))
+        const location = studioDocLocation()
+        let remembered = location.activeId
+        try { remembered ||= localStorage.getItem(ACTIVE_KEY) ?? '' } catch { /* private mode */ }
+        const id = stored.some(entry => entry.id === remembered) ? remembered
+          : stored.some(entry => entry.id === initial.activeId) ? initial.activeId : stored[0].id
+        setActiveId(current => !studioStorage && stored.some(entry => entry.id === current) ? current : id)
+        if (studioStorage && location.exists) savedStudioDocs.current = { docs: stored, activeId: id }
         setStorageMode('idb')
         setHydrated(true)
         return
       }
-      saveDocsToDb(serializeDocs(initial.docs)).then((saved) => {
+      saveDocsToDb(serializeDocs(initial.docs), initial.activeId).then((saved) => {
         if (cancelled) return
+        if (studioStorage && saved) savedStudioDocs.current = initial
+        if (studioStorage && !saved) setPersistError(true)
         setStorageMode(saved ? 'idb' : 'local')
         setHydrated(true)
         if (saved) {
@@ -5094,12 +6486,20 @@ function useDocumentStore() {
       if (!cancelled) { setStorageMode('local'); setHydrated(true) }
     })
     return () => { cancelled = true }
-  }, [])
+  }, [studioStorage])
 
   React.useEffect(() => {
     if (!hydrated) return undefined
+    if (studioStorage && savedStudioDocs.current?.docs === docs && savedStudioDocs.current.activeId === activeId) return undefined
     const timer = setTimeout(() => {
       const cleaned = serializeDocs(docs)
+      if (studioStorage) {
+        saveDocsToDb(cleaned, activeId).then(saved => {
+          if (saved) savedStudioDocs.current = { docs, activeId }
+          setPersistError(!saved)
+        })
+        return
+      }
       if (storageMode === 'idb') {
         saveDocsToDb(cleaned).then((saved) => {
           if (!saved) {
@@ -5129,10 +6529,10 @@ function useDocumentStore() {
       }
     }, 350)
     return () => clearTimeout(timer)
-  }, [docs, activeId, hydrated, storageMode])
+  }, [docs, activeId, hydrated, storageMode, studioStorage])
 
   React.useEffect(() => {
-    if (typeof BroadcastChannel !== 'function') return undefined
+    if (studioStorage || typeof BroadcastChannel !== 'function') return undefined
     const channel = new BroadcastChannel('dsh.wechat-studio.docs.v1')
     channelRef.current = channel
     channel.onmessage = (event) => {
@@ -5146,7 +6546,7 @@ function useDocumentStore() {
       if (newer) setRemoteNotice({ docs: data.docs, activeId: data.activeId })
     }
     return () => { channel.close(); channelRef.current = null }
-  }, [])
+  }, [studioStorage])
 
   React.useEffect(() => {
     if (!hydrated || channelRef.current === null) return undefined
@@ -5169,8 +6569,13 @@ function useDocumentStore() {
   const updateDoc = React.useCallback((updater, options = {}) => {
     const current = docRef.current
     if (!current) return
-    const next = typeof updater === 'function' ? updater(current) : updater
+    let next = typeof updater === 'function' ? updater(current) : updater
     if (next === undefined || next === null || next === current) return
+    if (next.text !== current.text && next.design === current.design && current.design?.custom?.blueprint?.components?.length > 0) {
+      const layout = reconcileEditedComponents(current.design, componentBlocks(current.text), componentBlocks(next.text))
+      if (layout.design !== next.design) next = { ...next, design: layout.design }
+      if (layout.needsReview > 0) setLayoutReview({ id: current.id, count: layout.needsReview })
+    }
     const now = Date.now()
     const coalesce = options.coalesce
     const shouldPush = options.history !== false
@@ -5196,6 +6601,7 @@ function useDocumentStore() {
     if (stack.length === 0) return
     const previous = stack[stack.length - 1]
     const current = docRef.current
+    setLayoutReview(null)
     setPast(list => list.slice(0, -1))
     setFuture(list => [current, ...list].slice(0, 60))
     setDocs(list => list.map(entry => (entry.id === current.id ? previous : entry)))
@@ -5245,8 +6651,9 @@ function useDocumentStore() {
 
   return {
     docs, doc, activeId, updateDoc, updateDesign, updateMeta,
-    undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError,
+    undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError, loading: studioStorage && !hydrated,
     remoteNotice, acceptRemote, dismissRemote: () => setRemoteNotice(null),
+    layoutReview: layoutReview?.id === doc?.id ? layoutReview : null, dismissLayoutReview: () => setLayoutReview(null),
     historyTexts: () => [...pastRef.current, ...futureRef.current].map(entry => entry.text),
     selectDoc, addDoc, removeDoc,
     getDoc: () => docRef.current,
@@ -5276,11 +6683,16 @@ function StudioPanel(props) {
   }, [width])
   const [tab, setTab] = React.useState('theme')
   const [selectedBlock, setSelectedBlock] = React.useState(null)
+  const [markedBlocks, setMarkedBlocks] = React.useState(null)
+  React.useEffect(() => { setMarkedBlocks(null) }, [doc.id, doc.text])
+  const [layoutPreview, setLayoutPreview] = React.useState(null)
   const [toasts, setToasts] = React.useState([])
   const [hostStatus, setHostStatus] = React.useState({ phase: 'loading', configured: false, appIdPreview: null, message: '' })
   const [imageReady, setImageReady] = React.useState(false)
   const [imageVersion, setImageVersion] = React.useState(0)
   const [snapshotVersion, setSnapshotVersion] = React.useState(0)
+  const [agentDraft, setAgentDraft] = React.useState(null)
+  React.useEffect(() => globalThis.wechatStudioHost?.onDraft?.(setAgentDraft), [])
   const [helpOpen, setHelpOpen] = React.useState(() => { try { return localStorage.getItem(HELP_SEEN_KEY) !== '1' } catch { return false } })
   const [snippetsOpen, setSnippetsOpen] = React.useState(false)
   const [imagesOpen, setImagesOpen] = React.useState(false)
@@ -5322,11 +6734,16 @@ function StudioPanel(props) {
     return () => { cancelled = true }
   }, [])
   React.useEffect(() => {
-    if (!imageReady) return undefined
-    // Orphaned images should not occupy IndexedDB forever.
-    const timer = setTimeout(() => { pruneImages([...store.docs.map(entry => entry.text), ...store.historyTexts()]) }, 3000)
-    return () => clearTimeout(timer)
-  }, [store.docs, imageReady])
+    if (hasStudioStorage() || !imageReady) return undefined
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const retained = await readRetainedImageTexts()
+      if (cancelled || retained === null) return
+      const active = [...store.docs.map(entry => entry.text), ...store.historyTexts()]
+      await pruneImages([...active, ...retained], { olderThan: Date.now() - 5 * 60_000 })
+    }, 3000)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [store.docs, store.canUndo, store.canRedo, imageReady])
   const [appearance, setAppearance] = React.useState(loadAppearance)
   const [device, setDevice] = React.useState(() => {
     try { return localStorage.getItem(DEVICE_KEY) === 'android' ? 'android' : 'iphone' } catch { return 'iphone' }
@@ -5364,7 +6781,7 @@ function StudioPanel(props) {
     }
     if (persistWarnedRef.current) return
     persistWarnedRef.current = true
-    toast(t('浏览器存储写入失败，这轮修改只保存在内存里，刷新会丢失。请导出草稿 JSON，或删掉带大图的草稿。'), 'error')
+    if (!hasStudioStorage()) toast(t('浏览器存储写入失败，这轮修改只保存在内存里，刷新会丢失。请导出草稿 JSON，或删掉带大图的草稿。'), 'error')
   }, [store.persistError, toast])
 
 
@@ -5375,7 +6792,7 @@ function StudioPanel(props) {
     callHost('status')
       .then(value => {
         if (cancelled) return
-        setHostStatus({ phase: 'ready', configured: value.configured === true, appIdPreview: value.appIdPreview ?? null, message: '' })
+        setHostStatus({ phase: 'ready', configured: value.configured === true, appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
       })
       .catch(error => {
         if (cancelled) return
@@ -5387,11 +6804,13 @@ function StudioPanel(props) {
   // Keep typing responsive on long articles: the preview catches up through a
   // deferred value while the editor itself updates immediately.
   const deferredText = React.useDeferredValue(doc.text)
-  const renderText = React.useMemo(() => expandImageRefs(deferredText), [deferredText, imageVersion])
   // Counting/ranking must not count base64 payloads as article characters.
   const measureText = React.useMemo(() => deferredText.replace(/data:image\/[a-zA-Z+]+;base64,[^)\s]+/g, ''), [deferredText])
-  const parsed = React.useMemo(() => parseArticle(renderText), [renderText])
+  const parsed = React.useMemo(() => parseArticle(deferredText), [deferredText])
   const design = React.useMemo(() => composeDesign(doc.design), [doc.design])
+  const activePreview = layoutPreview?.id === doc.id && layoutPreview.text === doc.text && layoutPreview.baseDesign === doc.design
+    ? layoutPreview : null
+  const shownDesign = React.useMemo(() => activePreview ? composeDesign(activePreview.design) : design, [activePreview, design])
   const features = React.useMemo(() => measure(parsed.blocks, measureText), [parsed.blocks, measureText])
   const analysis = React.useMemo(() => autoCompose(parsed.blocks, measureText, 0).analysis, [parsed.blocks, measureText])
   const date = formatDate(doc.updatedAt)
@@ -5402,9 +6821,16 @@ function StudioPanel(props) {
     readingMinutes: features.readingMinutes,
   }
   const article = React.useMemo(
-    () => buildArticle({ blocks: parsed.blocks, design, meta }),
-    [parsed.blocks, design, meta.author, meta.title, date, features.readingMinutes],
+    () => buildArticle({ blocks: parsed.blocks, design, meta, resolveImage: expandImageRefs }),
+    [parsed.blocks, design, meta.author, meta.title, date, features.readingMinutes, imageVersion],
   )
+  const shownArticle = React.useMemo(() => activePreview
+    ? buildArticle({ blocks: parsed.blocks, design: shownDesign, meta, resolveImage: expandImageRefs }) : article,
+  [activePreview, parsed.blocks, shownDesign, article, imageVersion])
+  const candidateReview = React.useMemo(() => activePreview
+    ? { design: activePreview.design, report: reviewArticleLayout(shownArticle, parsed.blocks,
+      { design: shownDesign, openingArtwork: activePreview.openingArtwork }) } : null,
+  [activePreview, shownArticle, shownDesign, parsed.blocks])
 
   const scrollEditorToBlock = React.useCallback((index, shouldFocus) => {
     const block = parsed.blocks.filter(entry => entry.type !== 'title')[index]
@@ -5446,11 +6872,13 @@ function StudioPanel(props) {
   }, [store, toast])
 
   const goToBlock = React.useCallback((index) => {
+    setMarkedBlocks(null)
     setSelectedBlock(index)
     scrollEditorToBlock(index, true)
   }, [scrollEditorToBlock])
 
   const syncBlockFromCaret = React.useCallback((event) => {
+    setMarkedBlocks(null)
     const element = event.currentTarget
     const line = element.value.slice(0, element.selectionStart).split('\n').length - 1
     const blocks = parsed.blocks.filter(entry => entry.type !== 'title')
@@ -5465,6 +6893,20 @@ function StudioPanel(props) {
     setSelectedBlock(found >= 0 ? found : null)
   }, [parsed.blocks])
 
+  const selectPreviewBlock = (index, extend) => {
+    if (extend && selectedBlock !== null) {
+      const range = [Math.min(selectedBlock, index), Math.max(selectedBlock, index)]
+      if (range[1] - range[0] + 1 > MAX_COMPONENT_BLOCKS) {
+        toast(t('一个组件最多包含 {count} 个内容块', { count: MAX_COMPONENT_BLOCKS }))
+        return
+      }
+      setMarkedBlocks(range)
+      return
+    }
+    setMarkedBlocks(null)
+    setSelectedBlock(index === selectedBlock ? null : index)
+  }
+
   const copyArticle = async () => {
     if (doc.text.trim() === '') {
       toast('编辑区还是空的，先写点内容再复制', 'error')
@@ -5474,8 +6916,9 @@ function StudioPanel(props) {
       toast('正文图片还在从本地图库读取，等一秒再复制。', 'error')
       return
     }
-    const tree = buildArticle({ blocks: parsed.blocks, design, meta })
-    const html = serializeNodes(tree.nodes)
+    const latest = parseArticle(doc.text)
+    const tree = buildArticle({ blocks: latest.blocks, design, meta, resolveImage: expandImageRefs })
+    const html = serializeNodes(tree.nodes, { compact: true })
     try {
       const mode = await copyRichHtml(html)
       toast(mode === 'rich' ? t('已复制带样式的正文，粘到公众号编辑器即可') : t('已复制，样式可能不完整'), 'success')
@@ -5513,7 +6956,7 @@ function StudioPanel(props) {
       const shrunk = await shrinkMarkdownImages(String(text ?? ''))
       const body = (await materializeInlineImages(shrunk, { kind: 'import' })).trim()
       bumpImages()
-      if (body.length < 20) throw new Error(t('这份文档里没有可用的正文'))
+      if (body === '') throw new Error(t('这份文档里没有可用的正文'))
       const parsedNow = parseArticle(body)
       const designNow = autoCompose(parsedNow.blocks, body, 0).design
       store.addDoc(body, designNow)
@@ -5544,6 +6987,7 @@ function StudioPanel(props) {
     { id: 'design', label: t('打开 AI 设计'), hint: t('在对话里让 AI 直接设计版式'), run: () => openDesign('ai') },
     { id: 'copy', label: t('复制 HTML'), hint: t('复制带内联样式的正文'), run: copyArticle },
     { id: 'theme', label: t('打开设计面板'), hint: t('配色、字号、底纹、版式 DNA'), run: () => openDesign('theme') },
+    { id: 'components', label: t('打开组件库'), hint: t('插画图版、图文双栏、章节卡片'), run: () => openDesign('components') },
     { id: 'publish', label: t('打开发布面板'), hint: t('草稿、对账单、发布检查'), run: () => openDesign('publish') },
     { id: 'ai', label: t('打开 AI 修改'), hint: t('对话修改正文或版式'), run: () => openDesign('ai') },
     { id: 'snapshot', label: t('保存版本快照'), hint: t('当前正文存入历史版本'), run: () => takeSnapshot('manual', true) },
@@ -5568,19 +7012,24 @@ function StudioPanel(props) {
   ].filter(Boolean).join(' ')
 
   const accentInk = readableOn(appearance.accent)
-  return h('div', {
+  const rootProps = {
     className: rootClassNames,
     ref: rootRef,
     'data-skin': appearance.skin,
     'data-dark': hostDark ? 'true' : 'false',
     style: { '--ws-accent': appearance.accent, '--ws-accent-ink': accentInk },
-  },
-    h('style', { dangerouslySetInnerHTML: { __html: STUDIO_CSS } }),
+  }
+  const studioCss = h('style', { dangerouslySetInnerHTML: { __html: STUDIO_CSS } })
+  if (store.loading) return h('div', rootProps, studioCss, h('p', { role: 'status' }, t('正在读取本地草稿…')))
+  return h('div', rootProps,
+    studioCss,
     h(TopBar, {
       store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen,
       onCopy: copyArticle, onOpenDesign: openDesign,
-      onImportDocument: importDocument, toast, appearance, setAppearance, onHelp: () => { setHelpFirstRun(false); setHelpOpen(true) },
+      onImportDocument: importDocument, onImagesChanged: bumpImages, toast, appearance, setAppearance, onHelp: () => { setHelpFirstRun(false); setHelpOpen(true) },
     }),
+    hasStudioStorage() && store.persistError ? h('div', { className: 'ws-remote-banner', role: 'alert' },
+      t('草稿尚未写入本机。关闭前请从「更多」导出草稿 JSON。')) : null,
     store.remoteNotice
       ? h('div', { className: 'ws-remote-banner' },
         h('span', null, t('另一个窗口更新了草稿；直接覆盖会丢掉这边的修改。')),
@@ -5588,6 +7037,30 @@ function StudioPanel(props) {
         h('button', { type: 'button', className: 'ws-link', onClick: store.dismissRemote }, t('继续用当前版本')),
       )
       : null,
+    agentDraft === null ? null : h('div', { className: 'ws-remote-banner' },
+      h('span', null, t('对话已送来一篇文章')),
+      h('button', { type: 'button', className: 'ws-link', onClick: async () => {
+        try {
+          const rendered = await materializeInlineImages(agentDraft.markdown, { kind: 'agent' })
+          const imported = rebindComponentImages(agentDraft.design, componentBlocks(agentDraft.markdown), componentBlocks(rendered))
+          store.addDoc(rendered, imported, agentDraft.meta)
+          setSelectedBlock(null)
+          bumpImages()
+          globalThis.wechatStudioHost?.dismissDraft?.(agentDraft)
+          setAgentDraft(current => current === agentDraft ? null : current)
+          if (narrow) setNarrowView('preview')
+        } catch (error) { toast(error.message || t('导入失败'), 'error') }
+      } }, t('作为新草稿打开')),
+      h('button', { type: 'button', className: 'ws-link', onClick: () => {
+        globalThis.wechatStudioHost?.dismissDraft?.(agentDraft)
+        setAgentDraft(null)
+      } }, t('关闭')),
+    ),
+    store.layoutReview ? h('div', { className: 'ws-remote-banner' },
+      h('span', null, t('正文结构有改动，{count} 处组件需要重新选范围', { count: store.layoutReview.count })),
+      h('button', { type: 'button', className: 'ws-link', onClick: () => { openDesign('components'); store.dismissLayoutReview() } }, t('查看组件')),
+      h('button', { type: 'button', className: 'ws-link', onClick: store.dismissLayoutReview }, t('关闭')),
+    ) : null,
     h('div', { className: 'ws-body' },
       h(DocRail, {
         store, parsed, features, textareaRef, toast, narrow, selectedBlock, setSelectedBlock,
@@ -5597,13 +7070,25 @@ function StudioPanel(props) {
         onOpenAi: () => openDesign('ai'),
       }),
       h(PreviewStage, {
-        article, design, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged: bumpImages, device, setDevice,
+        article: shownArticle, design: shownDesign, layoutPreview: activePreview?.label, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged: bumpImages, device, setDevice,
+        markedBlocks, onSelectPreviewBlock: selectPreviewBlock,
+        onOpenComponents: () => openDesign('components'),
       }),
       compact && !narrow && rightOpen ? h('div', { className: 'ws-scrim', onClick: () => setRightOpen(false) }) : null,
       h(DesignPanel, {
         store, design, doc, analysis, features, hostStatus, setHostStatus, tab, setTab, toast, parsed, article, selectedBlock,
         narrow, compact, showClose: narrow || compact, onClose: closeDesign,
         takeSnapshot, snapshotVersion,
+        onLayoutPreview: setLayoutPreview,
+        candidateReview,
+        onLocateReviewBlock: (index) => {
+          setMarkedBlocks(null)
+          setSelectedBlock(index)
+          if (narrow) setNarrowView('preview')
+          else if (compact) setRightOpen(false)
+        },
+        markedBlocks,
+        onShowPreview: narrow ? () => setNarrowView('preview') : compact ? () => setRightOpen(false) : undefined,
       }),
     ),
     paletteOpen ? h(CommandPalette, { commands: paletteCommands, onClose: () => setPaletteOpen(false) }) : null,
@@ -5910,7 +7395,13 @@ function ImageLibraryDialog({ store, toast, textareaRef, onClose }) {
     }
   }
   const remove = async (id) => {
-    await deleteImage(id)
+    const retained = await readRetainedImageTexts()
+    const active = [...store.docs.map(entry => entry.text), ...store.historyTexts()]
+    if (retained === null || [...active, ...retained].some(value => collectImageRefIds(value).includes(id))) {
+      toast(t('图片仍由草稿或历史版本使用'), 'error')
+      return
+    }
+    if (!await deleteImage(id)) { toast(t('图片删除失败'), 'error'); return }
     refresh()
   }
   return h('div', { className: 'ws-modal-scrim', onClick: event => { if (event.target === event.currentTarget) onClose() } },
@@ -6016,6 +7507,7 @@ function TopBar(props) {
   const { store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen, onCopy, onOpenDesign, onImportDocument, toast, appearance, setAppearance, onHelp } = props
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
+  const cover = design.blueprint?.cover
   React.useEffect(() => {
     if (!appearanceOpen && !menuOpen) return undefined
     const onPointerDown = (event) => {
@@ -6031,19 +7523,28 @@ function TopBar(props) {
 
   const exportHtml = () => {
     const tree = buildArticle({
-      blocks: parseArticle(expandImageRefs(store.doc.text)).blocks,
+      blocks: parseArticle(store.doc.text).blocks,
       design,
       meta: { title: store.doc.meta.title, author: store.doc.meta.author, date: formatDate(store.doc.updatedAt), readingMinutes: features.readingMinutes },
+      resolveImage: expandImageRefs,
     })
-    downloadFile(`${(store.doc.meta.title || 'wechat-article').slice(0, 40)}.html`, serializeNodes(tree.nodes), 'text/html;charset=utf-8')
+    downloadFile(`${(store.doc.meta.title || 'wechat-article').slice(0, 40)}.html`, serializeNodes(tree.nodes, { compact: true }), 'text/html;charset=utf-8')
     setMenuOpen(false)
   }
   const exportMarkdown = () => {
     downloadFile(`${(store.doc.meta.title || 'wechat-article').slice(0, 40)}.md`, expandImageRefs(store.doc.text), 'text/markdown;charset=utf-8')
     setMenuOpen(false)
   }
+  const exportArtwork = () => {
+    const illustration = renderArtworkPng(cover.artwork)
+    if (illustration) downloadPng('wechat-illustration.png', illustration.dataUrl)
+    setMenuOpen(false)
+  }
   const exportJson = () => {
-    downloadFile('wechat-studio-draft.json', JSON.stringify({ ...store.doc, text: expandImageRefs(store.doc.text) }, null, 2), 'application/json;charset=utf-8')
+    const current = store.doc
+    const text = expandImageRefs(current.text)
+    const exportedDesign = rebindComponentImages(current.design, componentBlocks(current.text), componentBlocks(text))
+    downloadFile('wechat-studio-draft.json', JSON.stringify({ ...current, text, design: exportedDesign }, null, 2), 'application/json;charset=utf-8')
     setMenuOpen(false)
   }
   const importFile = async (event) => {
@@ -6059,8 +7560,9 @@ function TopBar(props) {
       const parsed = JSON.parse(content)
       if (!parsed || typeof parsed.text !== 'string') throw new Error(t('这个 JSON 里没有可用的正文'))
       const importedText = await materializeInlineImages(parsed.text, { kind: 'import' })
-      bumpImages()
-      store.addDoc(importedText, parsed.design, parsed.meta)
+      props.onImagesChanged?.()
+      const importedDesign = rebindComponentImages(parsed.design, componentBlocks(parsed.text), componentBlocks(importedText))
+      store.addDoc(importedText, importedDesign, parsed.meta)
       toast(`已导入「${parsed.meta?.title || t('未命名草稿')}」`, 'success')
     } catch (error) {
       toast(error.message || t('导入失败'), 'error')
@@ -6074,11 +7576,11 @@ function TopBar(props) {
       compact ? null : h('span', { className: 'ws-badge' }, t(design.themeName)),
     ),
     narrow
-      ? h('div', { className: 'ws-seg' },
-        h('button', { type: 'button', className: narrowView === 'write' ? 'on' : '', onClick: () => setNarrowView('write') }, t('编辑')),
-        h('button', { type: 'button', className: narrowView === 'preview' ? 'on' : '', onClick: () => setNarrowView('preview') }, t('预览')),
-        h('button', { type: 'button', className: narrowView === 'design' ? 'on' : '', onClick: () => setNarrowView('design') }, t('设计')),
-      )
+      ? h('div', { className: 'ws-seg', role: 'group', 'aria-label': t('工作台视图') },
+        [['write', t('编辑')], ['preview', t('预览')], ['design', t('设计')]].map(([view, label]) => h('button', {
+          key: view, type: 'button', className: narrowView === view ? 'on' : '', 'aria-pressed': narrowView === view,
+          onClick: () => setNarrowView(view),
+        }, label)))
       : null,
     h('div', { className: 'ws-top-spacer' }),
     !narrow
@@ -6157,6 +7659,7 @@ function TopBar(props) {
       menuOpen
         ? h('div', { className: 'ws-menu', onMouseLeave: () => setMenuOpen(false) },
           h('button', { type: 'button', onClick: exportHtml }, h(Icon, { name: 'download', size: 14 }), t('导出 HTML')),
+          cover?.enabled && cover.artwork ? h('button', { type: 'button', onClick: exportArtwork }, h(Icon, { name: 'download', size: 14 }), t('导出主插画')) : null,
           h('button', { type: 'button', onClick: exportMarkdown }, h(Icon, { name: 'download', size: 14 }), t('导出 Markdown')),
           h('button', { type: 'button', onClick: exportJson }, h(Icon, { name: 'download', size: 14 }), t('导出草稿 JSON')),
           h('button', { type: 'button', onClick: () => fileRef.current?.click() }, h(Icon, { name: 'upload', size: 14 }), t('导入 .md / .txt / .json')),
@@ -6172,6 +7675,19 @@ function TopBar(props) {
 /* ------------------------------------------------------------------ *
  * Left rail: drafts, title, toolbar, editor
  * ------------------------------------------------------------------ */
+
+/** Process serially to keep image order and avoid decoding several large files at once. */
+async function imageMarkdownFromFiles(files, maxEdge) {
+  const lines = []
+  for (const file of files) {
+    const raw = await readFileAsDataUrl(file)
+    const compressed = await compressImage(raw, maxEdge)
+    const alt = String(file.name || t('配图')).replace(/\.[^.]+$/, '').replace(/[\[\]\r\n]/g, ' ').trim()
+    const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
+    lines.push(`![${alt}](${ref})`)
+  }
+  return lines.join('\n\n')
+}
 
 function DocRail(props) {
   const { store, parsed, features, textareaRef, toast, selectedBlock, setSelectedBlock, onGoToBlock, onEditorCaret, onOpenSnippets, onOpenImages, onImportDocument, onContentPasted, onOpenAi, onImagesChanged } = props
@@ -6225,16 +7741,27 @@ function DocRail(props) {
     })
   }
 
-  const insertImageFile = async (file) => {
-    if (!file) return
+  const insertImageFiles = async (files) => {
+    if (files.length === 0) return
+    const element = textareaRef.current
+    if (!element) return
+    const { selectionStart: start, selectionEnd: end } = element
     try {
-      const raw = await readFileAsDataUrl(file)
-      const compressed = await compressImage(raw, 720)
-      const alt = String(file.name ?? t('配图')).replace(/\.[^.]+$/, '') || t('配图')
-      const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
-      insertText(`\n\n![${alt}](${ref})\n\n`)
-      if (typeof onImagesChanged === 'function') onImagesChanged()
-      toast('图片已插入正文，发布时会自动转存到微信 CDN', 'success')
+      const images = await imageMarkdownFromFiles(files, 1200)
+      const current = store.getDoc()
+      if (current.id !== doc.id) return
+      const unchanged = current.text === doc.text
+      const insertAt = unchanged ? start : current.text.length
+      const resumeAt = unchanged ? end : insertAt
+      const snippet = `\n\n${images}\n\n`
+      store.updateDoc(state => ({ ...state, text: `${state.text.slice(0, insertAt)}${snippet}${state.text.slice(resumeAt)}` }))
+      onImagesChanged?.()
+      requestAnimationFrame(() => {
+        if (textareaRef.current !== element || store.getDoc().id !== doc.id) return
+        element.focus()
+        element.setSelectionRange(insertAt + snippet.length, insertAt + snippet.length)
+      })
+      toast(t('已插入 {count} 张图片', { count: files.length }), 'success')
     } catch (error) {
       toast(error.message || t('图片处理失败'), 'error')
     }
@@ -6374,9 +7901,10 @@ function DocRail(props) {
     onDrop: event => {
       event.preventDefault()
       setDragging(false)
-      const file = event.dataTransfer?.files?.[0]
+      const files = Array.from(event.dataTransfer?.files ?? [])
+      const file = files[0]
       if (!file) return
-      if (String(file.type).startsWith('image/')) insertImageFile(file)
+      if (files.every(entry => /^image\//.test(entry.type))) insertImageFiles(files)
       else onImportDocument(file)
     },
   },
@@ -6424,11 +7952,12 @@ function DocRail(props) {
           ref: imageRef,
           type: 'file',
           accept: 'image/*',
+          multiple: true,
           style: { display: 'none' },
           onChange: event => {
-            const file = event.target.files?.[0]
+            const files = Array.from(event.target.files ?? [])
             event.target.value = ''
-            if (file) insertImageFile(file)
+            insertImageFiles(files)
           },
         }),
       ),
@@ -6503,10 +8032,10 @@ function DocRail(props) {
         meta: current.meta.sample === true ? { ...current.meta, sample: false } : current.meta,
       }), { coalesce: 'text' }),
       onPaste: event => {
-        const imageFile = Array.from(event.clipboardData?.files ?? []).find(file => String(file.type).startsWith('image/'))
-        if (imageFile) {
+        const images = Array.from(event.clipboardData?.files ?? []).filter(file => /^image\//.test(file.type))
+        if (images.length > 0) {
           event.preventDefault()
-          insertImageFile(imageFile)
+          insertImageFiles(images)
           return
         }
         const pasted = event.clipboardData?.getData('text') ?? ''
@@ -6748,7 +8277,9 @@ function PreviewStage(props) {
       context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height)
       const compressed = await compressImage(canvas.toDataURL('image/jpeg', 0.9), 1200)
       const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
-      store.updateDoc(current => ({ ...current, text: replaceImageSource(current.text, block.lines[0], ref) }))
+      if (store.getDoc().id !== doc.id || store.getDoc().text !== doc.text) throw new Error(t('正文已改动，请重新选择图片'))
+      const next = replaceImageSource(doc.text, block.lines[0], ref)
+      store.updateDoc(current => ({ ...current, text: next, design: rebindComponentImages(current.design, componentBlocks(current.text), componentBlocks(next)) }))
       if (typeof onImagesChanged === 'function') onImagesChanged()
       setCropBlock(null)
       toast(t('图片已裁剪'))
@@ -6769,42 +8300,45 @@ function PreviewStage(props) {
     try {
       const raw = await readFileAsDataUrl(file)
       const compressed = await compressImage(raw, 1200)
-      const alt = String(file.name ?? t('配图')).replace(/\.[^.]+$/, '') || t('配图')
       const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
-      const lines = doc.text.split('\n')
-      const next = [
-        ...lines.slice(0, block.lines[0]),
-        `![${alt}](${ref})`,
-        ...lines.slice(block.lines[1] + 1),
-      ].join('\n')
-      store.updateDoc(current => ({ ...current, text: next }))
+      if (store.getDoc().id !== doc.id || store.getDoc().text !== doc.text) throw new Error(t('正文已改动，请重新选择图片'))
+      const next = replaceImageSource(doc.text, block.lines[0], ref)
+      store.updateDoc(current => ({ ...current, text: next, design: rebindComponentImages(current.design, componentBlocks(current.text), componentBlocks(next)) }))
       if (typeof onImagesChanged === 'function') onImagesChanged()
       toast('图片已替换')
     } catch (error) {
       toast(error.message || t('图片处理失败'), 'error')
     }
   }
-  const insertPreviewImage = async (file) => {
-    if (!file) return
+  const insertPreviewImages = async (files) => {
+    if (files.length === 0) return
     try {
-      const raw = await readFileAsDataUrl(file)
-      const compressed = await compressImage(raw, 1200)
-      const alt = String(file.name ?? t('配图')).replace(/\.[^.]+$/, '') || t('配图')
-      const ref = await materializeImage(compressed.dataUrl, { kind: 'content' })
+      const images = await imageMarkdownFromFiles(files, 1200)
+      const current = store.getDoc()
+      if (current.id !== doc.id) return
+      const firstImage = componentBlocks(current.text).length
       store.updateDoc(current => ({
         ...current,
-        text: `${current.text.trimEnd()}${current.text.trim() === '' ? '' : '\n\n'}![${alt}](${ref})`,
+        text: [current.text.trimEnd(), images].filter(Boolean).join('\n\n'),
       }))
-      if (typeof onImagesChanged === 'function') onImagesChanged()
-      toast('插图已加到正文末尾')
+      onImagesChanged?.()
+      setSelectedBlock(firstImage)
+      toast(t('已插入 {count} 张图片', { count: files.length }), 'success')
     } catch (error) {
       toast(error.message || t('图片处理失败'), 'error')
     }
   }
   const root = article.nodes[0]
-  const blockStart = Number.isInteger(article.blockStart) ? article.blockStart : (article.title !== '' ? 1 : 0)
-  const blockMap = Array.isArray(article.blockMap) ? article.blockMap : null
   const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
+  const adjustPreviewComponent = (indexes, patch) => store.updateDesign(saved => {
+    const source = resolveComponents(componentBlocks(store.getDoc().text), saved.custom?.blueprint?.components)
+    const target = source.find(entry => entry.indexes[0] === indexes[0] && entry.indexes.at(-1) === indexes.at(-1))
+    if (!target) return saved
+    const components = source.map(entry => entry !== target ? entry.component : {
+      ...entry.component, ...patch, style: { ...entry.component.style, ...patch.style },
+    })
+    return { ...saved, custom: { ...saved.custom, blueprint: { ...saved.custom.blueprint, components } } }
+  })
 
   const moveBlock = (index, direction) => {
     const blocks = parsed.blocks
@@ -6907,27 +8441,32 @@ function PreviewStage(props) {
 
   return h('section', { className: 'ws-mid' },
     h('div', { className: 'ws-stage' },
+      props.layoutPreview ? h('div', { className: 'ws-layout-preview-status', role: 'status' },
+        h(Icon, { name: 'palette', size: 14 }), t('正在预览 {name}', { name: props.layoutPreview })) : null,
       h(WechatPhoneChrome, { brand: surfaceBrand, source: surface === 'article' ? source : '', empty: doc.text.trim() === '' && surface === 'article', device, surface },
         surface === 'article' ? h(ArticleBody, {
-          root, blockStart, blockMap, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel,
+          root, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage,
           captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption,
           dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage,
-          aiHashes, lockedHashes, toggleLock,
+          aiHashes, lockedHashes, toggleLock, onOpenComponents: props.onOpenComponents,
+          markedBlocks: props.markedBlocks, onSelectPreviewBlock: props.onSelectPreviewBlock,
+          onAdjustComponent: props.layoutPreview ? undefined : adjustPreviewComponent,
         }) : h(SurfacePreview, { surface, title: surfaceTitle, digest: surfaceDigest, cover: surfaceCover, account: surfaceAccount, date }),
       ),
       h('input', {
         ref: previewImageRef,
         type: 'file',
         accept: 'image/*',
+        multiple: true,
         style: { display: 'none' },
         onChange: event => {
-          const file = event.target.files?.[0]
+          const files = Array.from(event.target.files ?? [])
           const replaceIndex = pendingReplaceRef.current
           pendingReplaceRef.current = null
           event.target.value = ''
-          if (!file) return
-          if (replaceIndex !== null) replaceImageFile(replaceIndex, file)
-          else insertPreviewImage(file)
+          if (files.length === 0) return
+          if (replaceIndex !== null) replaceImageFile(replaceIndex, files[0])
+          else insertPreviewImages(files)
         },
       }),
       h('div', { className: 'ws-stage-bar' },
@@ -6940,6 +8479,8 @@ function PreviewStage(props) {
           }, label)),
         ),
         h('button', { type: 'button', className: 'ws-mini-btn', onClick: () => previewImageRef.current?.click() }, t('插入图片')),
+        h('button', { type: 'button', className: 'ws-mini-btn', onClick: props.onOpenComponents }, t('组件库')),
+        props.markedBlocks ? h('span', { className: 'ws-stage-chip' }, t('已选 {count} 块', { count: props.markedBlocks[1] - props.markedBlocks[0] + 1 })) : null,
         h('div', { className: 'ws-device-switch' },
           h('button', { type: 'button', className: 'ws-device-btn' + (device !== 'android' ? ' on' : ''), onClick: () => setDevice('iphone') }, 'iPhone'),
           h('button', { type: 'button', className: 'ws-device-btn' + (device === 'android' ? ' on' : ''), onClick: () => setDevice('android') }, 'Android'),
@@ -7008,25 +8549,21 @@ function SurfacePreview({ surface, title, digest, cover, account, date }) {
 }
 
 function ArticleBody(props) {
-  const { root, blockStart, blockMap, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage, captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption, dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage, aiHashes, lockedHashes, toggleLock } = props
+  const { root, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage, captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption, dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage, aiHashes, lockedHashes, toggleLock, onOpenComponents } = props
   const [hovered, setHovered] = React.useState(null)
   const children = root.children
 
-  return h('div', {
-    className: 'ws-article',
-    style: root.style,
-  }, children.map((child, index) => {
-    const blockIndex = Array.isArray(blockMap) ? (blockMap[index] ?? -1) : index - blockStart
-    const block = blockIndex >= 0 && blockIndex < sourceBlocks.length ? sourceBlocks[blockIndex] : null
-    const content = nodesToReact([child], h)
-    if (!block) return h('div', { key: index, className: 'ws-block' }, content)
+  const decorate = (content, blockIndex) => {
+    const block = sourceBlocks[blockIndex]
+    if (!block) return content
     const isSelected = selectedBlock === blockIndex
+    const marked = props.markedBlocks !== null && props.markedBlocks !== undefined && blockIndex >= props.markedBlocks[0] && blockIndex <= props.markedBlocks[1]
     const blockHash = hashBlock(block.text)
     const isAi = aiHashes.includes(blockHash)
     const isLocked = lockedHashes.includes(blockHash)
     return h('div', {
-      key: index,
-      className: 'ws-block' + (isSelected ? ' selected' : '') + (hovered === blockIndex ? ' hovered' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
+      key: `source-${blockIndex}`,
+      className: 'ws-block' + (isSelected || marked ? ' selected' : '') + (hovered === blockIndex ? ' hovered' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
       'data-block': blockIndex,
       draggable: true,
       onDragStart: () => setDragIndex(blockIndex),
@@ -7035,7 +8572,7 @@ function ArticleBody(props) {
       onDrop: event => { event.preventDefault(); moveBlockTo(dragIndex, blockIndex) },
       onMouseEnter: () => setHovered(blockIndex),
       onMouseLeave: () => setHovered(value => (value === blockIndex ? null : value)),
-      onClick: () => setSelectedBlock(isSelected ? null : blockIndex),
+      onClick: event => props.onSelectPreviewBlock ? props.onSelectPreviewBlock(blockIndex, event.shiftKey) : setSelectedBlock(isSelected ? null : blockIndex),
     },
     isSelected ? h('div', { className: 'ws-block-tag' }, `${isLocked ? `${t('锁定')} · ` : ''}${isAi ? `${t('AI 改写')} · ` : ''}${blockLabel(block)}`) : null,
     (isAi || isLocked) ? h('span', { className: 'ws-block-origin' }, isLocked ? t('锁定') : t('AI 改写')) : null,
@@ -7072,6 +8609,7 @@ function ArticleBody(props) {
       )
       : null,
     h('div', { className: 'ws-block-tools' },
+      h('button', { type: 'button', title: t('设置本段组件'), onClick: event => { event.stopPropagation(); setSelectedBlock(blockIndex); onOpenComponents() } }, h(Icon, { name: 'palette', size: 12 })),
       block.type === 'image' ? h('button', { type: 'button', title: t('裁剪图片'), onClick: event => { event.stopPropagation(); setCropBlock(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
       block.type === 'image' ? h('button', { type: 'button', title: t('编辑图注'), onClick: event => { event.stopPropagation(); startCaption(blockIndex) } }, h(Icon, { name: 'pen', size: 12 })) : null,
       block.type === 'image' ? h('button', { type: 'button', title: t('替换图片'), onClick: event => { event.stopPropagation(); replaceImage(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
@@ -7082,6 +8620,31 @@ function ArticleBody(props) {
       h('button', { type: 'button', title: t('删除这一段'), onClick: event => { event.stopPropagation(); removeBlock(blockIndex) } }, h(Icon, { name: 'trash', size: 12 })),
     ),
     )
+  }
+  const previewImageFallback = globalThis.wechatStudioHost?.previewImageFallback
+  const onImageError = typeof previewImageFallback !== 'function' ? undefined : event => {
+    const target = event.target
+    const source = target.tagName === 'IMG' ? target.getAttribute('src') : ''
+    if (!/^https?:\/\//i.test(source ?? '')) return
+    previewImageFallback(source).then(url => {
+      if (target.isConnected && target.getAttribute('src') === source && safeImageSource(url)) target.src = url
+    }).catch(() => {})
+  }
+  return h('div', { className: 'ws-article', style: articleNodeStyle(root), onError: onImageError }, children.map((child, index) => {
+    const [content] = nodesToReact([child], h, decorate)
+    if (child.component && child.componentRange?.includes(selectedBlock) && props.onAdjustComponent && child.componentRange.length > 1) {
+      const spec = child.componentSpec
+      const split = spec.layout === 'columns' && spec.columns !== 3
+      return h('div', { key: index, className: 'ws-component-visual' },
+        h('div', { className: 'ws-component-visual-tools', 'aria-label': t('组件调节') },
+          split ? h('label', null, t('列宽'), h('input', { type: 'range', min: 34, max: 66, value: spec.split ?? 50,
+            onChange: event => props.onAdjustComponent(child.componentRange, { split: Number(event.target.value) }) })) : null,
+          h('label', null, t('间距'), h('input', { type: 'range', min: 0, max: 30, value: spec.style.gap ?? 12,
+            onChange: event => props.onAdjustComponent(child.componentRange, { style: { gap: Number(event.target.value) } }) })),
+        ), content)
+    }
+    if (child.sourceIndex !== undefined || child.component === true) return React.cloneElement(content, { key: index })
+    return h('div', { key: index, className: 'ws-block' }, content)
   }))
 }
 
@@ -7093,6 +8656,7 @@ const TABS = [
   { id: 'ai', label: t('AI') },
   { id: 'theme', label: t('设计') },
   { id: 'type', label: t('排版') },
+  { id: 'components', label: t('组件') },
   { id: 'decor', label: t('装饰') },
   { id: 'publish', label: t('发布') },
 ]
@@ -7112,11 +8676,14 @@ function DesignPanel(props) {
     ),
     h('div', { className: 'ws-panel' },
       h('div', { className: 'ws-pane' + (tab === 'ai' ? '' : ' ws-pane-hidden') },
-        h(AiSection, { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot })),
+        h(AiSection, { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, onLayoutPreview: props.onLayoutPreview,
+          onShowPreview: props.onShowPreview, candidateReview: props.candidateReview, onLocateReviewBlock: props.onLocateReviewBlock })),
       h('div', { className: 'ws-pane' + (tab === 'theme' ? '' : ' ws-pane-hidden') },
         h(ThemeSection, { store, design, analysis, doc, toast })),
       h('div', { className: 'ws-pane' + (tab === 'type' ? '' : ' ws-pane-hidden') },
         h(TypeSection, { store, design, doc, parsed, toast })),
+      tab === 'components' ? h('div', { className: 'ws-pane' },
+        h(ComponentSection, { store, design, doc, selectedBlock, markedBlocks: props.markedBlocks, toast })) : null,
       h('div', { className: 'ws-pane' + (tab === 'decor' ? '' : ' ws-pane-hidden') },
         h(DecorSection, { store, design, toast })),
       h('div', { className: 'ws-pane' + (tab === 'publish' ? '' : ' ws-pane-hidden') },
@@ -7124,6 +8691,169 @@ function DesignPanel(props) {
           store, design, doc, parsed, article, features, hostStatus, setHostStatus, toast, takeSnapshot, snapshotVersion,
         })),
     ),
+  )
+}
+
+const SAVED_COMPONENTS_KEY = 'dsh.wechat-studio.savedComponents.v1'
+
+function loadSavedComponents() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVED_COMPONENTS_KEY) || '[]')
+    return Array.isArray(saved) ? saved.filter(entry => typeof entry?.label === 'string' && typeof entry?.id === 'string'
+      && [1, 2, 3, 4, 5, 6, 7, 8].includes(entry.count) && COMPONENT_LAYOUTS.includes(entry.layout)).slice(0, 24) : []
+  } catch { return [] }
+}
+
+function ComponentSection({ store, design, doc, selectedBlock, markedBlocks, toast }) {
+  const blocks = React.useMemo(() => componentBlocks(doc.text), [doc.text])
+  const placements = React.useMemo(() => resolveComponents(blocks, design.blueprint?.components), [blocks, design.blueprint])
+  const [manualStart, setManualStart] = React.useState(null)
+  const [count, setCount] = React.useState(0)
+  const [saved, setSaved] = React.useState(loadSavedComponents)
+  const [saveName, setSaveName] = React.useState(null)
+  React.useEffect(() => {
+    setManualStart(markedBlocks?.[0] ?? null)
+    setCount(markedBlocks ? markedBlocks[1] - markedBlocks[0] + 1 : 0)
+    setSaveName(null)
+  }, [doc.id, selectedBlock, markedBlocks])
+  const start = Math.min(Math.max(manualStart ?? selectedBlock ?? 0, 0), blocks.length - 1)
+  const active = placements.find(place => place.indexes.includes(start))
+  const activeStyle = active?.component.style ?? {}
+  const describe = block => block?.alt || block?.text || block?.paragraphs?.[0] || block?.items?.[0] || block?.header?.join(' / ') || t(block?.type === 'image' ? '图片' : '分割线')
+
+  const update = (replacement, indexes) => {
+    const current = store.getDoc()
+    if (current.id !== doc.id || current.text !== doc.text) return
+    const components = placements.filter(place => !place.indexes.some(index => indexes.includes(index))).map(place => place.component)
+    if (replacement) components.push(replacement)
+    store.updateDoc(entry => {
+      const custom = normalizeCustomDesign(entry.design.custom) ?? customDesignFromLegacy(entry.design)
+      const bound = resolveComponents(blocks, components).map(place => place.component)
+      return { ...entry, design: { ...entry.design, custom: { ...custom, blueprint: { ...custom.blueprint, components: bound } } } }
+    })
+  }
+  const rangeFor = recipe => blocks.slice(start, start + (count || recipe.count))
+  const available = recipe => {
+    const range = rangeFor(recipe)
+    if (start < 0 || range.length < (count || recipe.count)) return false
+    if (recipe.media) return range.every(block => block.type === 'image') && range.length >= recipe.count
+    if (recipe.mixed) return range.length === 2 && range.filter(block => block.type === 'image').length === 1
+    return range.length >= recipe.count
+  }
+  const apply = recipe => {
+    const indexes = rangeFor(recipe).map((_, index) => start + index)
+    update({ start: start + 1, end: indexes.at(-1) + 1, layout: recipe.layout, style: recipe.style, split: recipe.split, columns: recipe.columns,
+      artwork: recipe.artwork, artworkPlacement: recipe.artworkPlacement, recipe: recipe.id }, indexes)
+    toast(t('已应用「{name}」', { name: t(recipe.label) }), 'success')
+  }
+  const styleChange = patch => active && update({ ...active.component, style: { ...activeStyle, ...patch } }, active.indexes)
+  const saveComponents = items => {
+    try { localStorage.setItem(SAVED_COMPONENTS_KEY, JSON.stringify(items)); setSaved(items) }
+    catch { toast(t('组件保存失败'), 'error') }
+  }
+  const saveComponent = () => {
+    const label = saveName?.trim().slice(0, 30)
+    if (!label || !active) return
+    const { targets, recipe, ...appearance } = active.component
+    const entry = { ...appearance, id: `saved-${Date.now()}`, label, count: active.indexes.length,
+      media: active.indexes.every(index => blocks[index].type === 'image') }
+    saveComponents([entry, ...saved.filter(item => item.label !== label)].slice(0, 24))
+    setSaveName(null)
+  }
+
+  return h('div', { className: 'ws-component-panel' },
+    h('div', { className: 'ws-card-head' }, h(Icon, { name: 'palette', size: 16 }), h('span', null, t('组件库'))),
+    blocks.length === 0 ? h('p', { className: 'ws-hint' }, t('写一段正文或插入图片后，给选中的内容设置组件。')) : h(React.Fragment, null,
+      h('div', { className: 'ws-component-range' },
+        h('label', null, t('起始段落'), h('select', { className: 'ws-input', value: start, onChange: event => { setManualStart(Number(event.target.value)); setCount(0) } },
+          blocks.map((block, index) => h('option', { key: index, value: index }, `${index + 1} · ${describe(block).replace(/\s+/g, ' ').slice(0, 38)}`)))),
+        h('label', null, t('范围'), h('select', { className: 'ws-input', value: count, onChange: event => setCount(Number(event.target.value)) },
+          h('option', { value: 0 }, t('跟随组件')),
+          Array.from({ length: Math.min(MAX_COMPONENT_BLOCKS, blocks.length - start) }, (_, index) => h('option', { key: index, value: index + 1 }, t('{count} 个内容块', { count: index + 1 }))))),
+      ),
+      h('div', { className: 'ws-component-cards' }, COMPONENT_RECIPES.map(recipe => h('button', {
+        key: recipe.id, className: 'ws-component-card' + (active?.component.recipe === recipe.id ? ' on' : ''),
+        type: 'button', disabled: !available(recipe), onClick: () => apply(recipe),
+        title: recipe.media ? t('需要相邻图片') : recipe.mixed ? t('需要相邻的一张图与一段文字') : undefined,
+      }, h('span', { className: `ws-component-swatch ${recipe.id}`, 'aria-hidden': true },
+        h('i'), h('i'), h('i'), h('i')), h('span', null, t(recipe.label))))),
+      saved.length > 0 ? h('div', { className: 'ws-component-style' },
+        h('div', { className: 'ws-card-head' }, h('span', null, t('收藏的组件'))),
+        saved.map(recipe => h('div', { key: recipe.id, className: 'ws-row' },
+          h(Button, { disabled: !available(recipe), onClick: () => apply(recipe) }, recipe.label),
+          h(Button, { variant: 'ghost', onClick: () => saveComponents(saved.filter(item => item.id !== recipe.id)) }, t('移除收藏'))))) : null,
+      active ? h('div', { className: 'ws-component-style' },
+        h('div', { className: 'ws-card-head' },
+          h('span', null, t('当前组件')), h('button', { type: 'button', className: 'ws-link', onClick: () => update(null, active.indexes) }, t('移除组件'))),
+        h('div', { className: 'ws-component-range' },
+          h('label', null, t('底色'), h('input', { type: 'color', value: activeStyle.background ?? componentBackground(activeStyle.fill, design.colors), onChange: event => styleChange({ background: event.target.value }) })),
+          h('label', null, t('边框'), h('select', { className: 'ws-input', value: activeStyle.edge ?? 'none', onChange: event => styleChange({ edge: event.target.value }) },
+            [['none', '无'], ['all', '四边'], ['left', '左侧'], ['top', '顶部'], ['ends', '上下']].map(([value, label]) => h('option', { key: value, value }, t(label))))),
+          h('label', null, t('内边距'), h('input', { className: 'ws-input', type: 'number', min: 0, max: 28, value: activeStyle.padding ?? 0, onChange: event => styleChange({ padding: Number(event.target.value) }) })),
+        ),
+        saveName === null ? h(Button, { variant: 'ghost', onClick: () => setSaveName(t(COMPONENT_RECIPES.find(recipe => recipe.id === active.component.recipe)?.label || '我的组件')) }, t('收藏组件'))
+          : h('div', { className: 'ws-row' }, h('input', { className: 'ws-input', 'aria-label': t('组件名称'), maxLength: 30, value: saveName, onChange: event => setSaveName(event.target.value) }),
+            h(Button, { variant: 'primary', disabled: !saveName.trim(), onClick: saveComponent }, t('保存'))),
+      ) : null,
+    ),
+  )
+}
+
+function componentBackground(fill, colors) {
+  return { accent: colors.accent, card: colors.card, soft: colors.accentSoft }[fill] ?? colors.bg
+}
+
+async function layoutImageHints(blocks, selectedImage) {
+  const selected = blocks[selectedImage]?.type === 'image' ? selectedImage : -1
+  const candidates = blocks.map((block, index) => ({ block, index })).filter(({ block }) => block.type === 'image')
+  candidates.sort((a, b) => Number(b.index === selected) - Number(a.index === selected))
+  const hints = await Promise.all(candidates.slice(0, 24).map(async ({ block, index }) => {
+    let image = document.querySelector(`.ws-article [data-block="${index}"] img`)
+    const src = expandImageRefs(block.src)
+    if (!image?.naturalWidth && /^data:image\//i.test(src)) {
+      let timer
+      try {
+        image = await Promise.race([loadImage(src), new Promise(resolve => { timer = setTimeout(() => resolve(null), 1000) })])
+      } catch { return null } finally { clearTimeout(timer) }
+    }
+    const width = image?.naturalWidth || image?.width
+    const height = image?.naturalHeight || image?.height
+    if (!width || !height || image.complete === false) return null
+    const hint = { index: index + 1, width, height }
+    if (index === selected && /^data:image\//i.test(src)) {
+      try {
+        const canvas = document.createElement('canvas')
+        const scale = Math.min(1, 256 / Math.max(width, height))
+        canvas.width = Math.max(1, Math.round(width * scale))
+        canvas.height = Math.max(1, Math.round(height * scale))
+        const context = canvas.getContext('2d')
+        context.fillStyle = '#FFFFFF'
+        context.fillRect(0, 0, canvas.width, canvas.height)
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        hint.thumbnail = canvas.toDataURL('image/jpeg', 0.74)
+      } catch { /* Dimensions still inform the layout. */ }
+    }
+    return hint
+  }))
+  return hints.filter(Boolean)
+}
+
+function LayoutReviewCard({ review, busy, onLocate, onRepair }) {
+  const [expanded, setExpanded] = React.useState(false)
+  const { issues, viewport } = review
+  const visible = expanded ? issues : issues.slice(0, 4)
+  return h('div', { className: 'ws-layout-review' },
+    h('strong', null, t('版式审校 · {width}px', { width: viewport })),
+    issues.length === 0 ? h('p', { className: 'ws-hint' }, t('窄屏、图片地址和 HTML 体积检查通过。')) : null,
+    visible.length === 0 ? null : h('ul', null, visible.map(issue => h('li', { key: `${issue.code}:${issue.block}` },
+      h('div', { className: issue.level === 'error' ? 'ws-error-text' : undefined },
+        `${issue.block === null ? '' : `${t('正文第 {block} 块', { block: issue.block })} · `}${t(issue.message)}`),
+      h('span', { className: 'ws-hint' }, t(issue.suggestion)),
+      issue.block === null ? null : h('button', { type: 'button', className: 'ws-link', onClick: () => onLocate(issue.block - 1) }, t('定位到预览')),
+    ))),
+    issues.length > 4 ? h('button', { type: 'button', className: 'ws-link', onClick: () => setExpanded(value => !value) },
+      expanded ? t('收起检查项') : t('查看全部 {count} 项', { count: issues.length })) : null,
+    issues.some(issue => issue.designFix) ? h(Button, { disabled: busy, onClick: onRepair }, t('让 AI 修整版式')) : null,
   )
 }
 
@@ -7136,9 +8866,12 @@ function AiSection(props) {
   const [phase, setPhase] = React.useState('')
   const [chunked, setChunked] = React.useState(false)
   const [pending, setPending] = React.useState(null)
+  const [alternate, setAlternate] = React.useState(null)
+  const [layoutChoice, setLayoutChoice] = React.useState('first')
+  const [thumbnailConsent, setThumbnailConsent] = React.useState(null)
   const [scopeMode, setScopeMode] = React.useState('selection')
   const [stylePreset, setStylePreset] = React.useState('')
-  const [fresh, setFresh] = React.useState(true)
+  const [fresh, setFresh] = React.useState(() => doc.design?.custom?.source !== 'ai')
   const [memoryEvents, setMemoryEvents] = React.useState([])
   const abortRef = React.useRef(null)
   const refreshMemory = React.useCallback(() => {
@@ -7155,6 +8888,8 @@ function AiSection(props) {
 
   const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
   const selectedEntry = selectedBlock !== null ? sourceBlocks[selectedBlock] : undefined
+  const includeThumbnail = selectedEntry?.type === 'image' && thumbnailConsent?.docId === doc.id
+    && thumbnailConsent.index === selectedBlock && thumbnailConsent.src === selectedEntry.src
   const canScope = selectedEntry !== undefined && ['paragraph', 'heading', 'quote', 'list'].includes(selectedEntry.type)
   const selectedPreview = selectedEntry === undefined
     ? ''
@@ -7167,13 +8902,14 @@ function AiSection(props) {
     if (canScope) setScopeMode('selection')
   }, [selectedBlock, canScope])
   const sectionRange = (() => {
-    if (!canScope) return [0, -1]
+    if (selectedEntry === undefined) return [0, -1]
     let start = selectedBlock
     if (sourceBlocks[selectedBlock].type !== 'heading') {
       while (start > 0 && sourceBlocks[start].type !== 'heading') start -= 1
     }
     let end = start + 1
-    while (end < sourceBlocks.length && sourceBlocks[end].type !== 'heading') end += 1
+    const level = sourceBlocks[start].level ?? 1
+    while (end < sourceBlocks.length && (sourceBlocks[end].type !== 'heading' || sourceBlocks[end].level > level)) end += 1
     return [start, end - 1]
   })()
   const effectiveScope = !canScope || scopeMode === 'document'
@@ -7188,20 +8924,75 @@ function AiSection(props) {
   const isLockedBlock = (block) => lockedHashes.includes(hashBlock(block.text))
   const scopeLocked = effectiveScope !== null && sourceBlocks.slice(effectiveScope[0], effectiveScope[1] + 1).some(isLockedBlock)
   const documentLocked = sourceBlocks.some(isLockedBlock)
+  const pinnedSections = Array.isArray(doc.meta.pinnedLayoutSections) ? doc.meta.pinnedLayoutSections : []
+  const sectionKey = block => block?.type === 'heading' ? `heading:${hashBlock(block.text)}` : 'intro'
+  const activeSectionKey = selectedEntry === undefined ? '' : sectionKey(sourceBlocks[sectionRange[0]])
+  const lockLayout = () => store.updateMeta({ pinnedLayoutSections: pinnedSections.includes(activeSectionKey)
+    ? pinnedSections.filter(value => value !== activeSectionKey) : [...pinnedSections, activeSectionKey] })
+  const locksKey = value => JSON.stringify([value.meta.lockedHashes ?? [], value.meta.pinnedLayoutSections ?? []])
+  const hasLockedLayout = documentLocked || pinnedSections.length > 0
+  const activeSuggestion = layoutChoice === 'second' && alternate !== null ? alternate : pending
+  const canRefinePreview = activeSuggestion?.layoutOnly === true && layoutChoice !== 'current'
+    && activeSuggestion.baseId === doc.id && activeSuggestion.baseText === doc.text
+    && activeSuggestion.baseDesign === doc.design && activeSuggestion.locks === locksKey(doc)
+  const candidateReview = canRefinePreview && props.candidateReview?.design === activeSuggestion.design
+    ? props.candidateReview.report : null
+  React.useEffect(() => {
+    if (!canRefinePreview) {
+      props.onLayoutPreview?.(null)
+      return
+    }
+    props.onLayoutPreview?.({ id: doc.id, text: doc.text, baseDesign: doc.design, design: activeSuggestion.design,
+      openingArtwork: activeSuggestion.openingArtwork,
+      label: layoutChoice === 'second' ? t('方案 B') : t('方案 A') })
+  }, [activeSuggestion, canRefinePreview, layoutChoice, doc.id, doc.text, doc.design, props.onLayoutPreview])
+  React.useEffect(() => {
+    setPending(null)
+    setAlternate(null)
+    setLayoutChoice('first')
+    setFresh(doc.design?.custom?.source !== 'ai')
+  }, [doc.id])
+  React.useEffect(() => { setThumbnailConsent(null) }, [doc.id, selectedBlock, selectedEntry?.src])
   const styleInstruction = stylePreset === 'concise' ? '语气更克制，删掉套话与重复。'
     : stylePreset === 'spoken' ? '语气更口语，像在跟朋友说话。'
       : stylePreset === 'shorter' ? '尽量压缩篇幅，保留信息，不删事实。' : ''
 
-  const send = async (override) => {
+  const send = async (override, layoutRequested = false, settings = {}) => {
     const instruction = String(override ?? input).trim()
     if (instruction === '' || busy) return
-    if (pending !== null) { toast(t('先应用或放弃当前建议')); return }
+    const layoutOnly = layoutRequested || isLayoutInstruction(instruction)
+    const refiningPreview = settings.refinePreview === true && canRefinePreview
+    const revising = settings.variation || refiningPreview
+    if (pending !== null && !revising) { toast(t('先应用或放弃当前建议')); return }
+    if (revising && (pending?.baseId !== doc.id || pending?.baseText !== doc.text || pending?.baseDesign !== doc.design || pending?.locks !== locksKey(doc))) {
+      setPending(null)
+      setAlternate(null)
+      toast(t('草稿在生成期间有改动，请重新生成'), 'error')
+      return
+    }
     if (doc.text.trim() === '') {
       toast('编辑区还是空的，先写点内容', 'error')
       return
     }
-    if (scopeLocked) { toast(t('改写范围里有锁定段落，先在预览里解锁')); return }
-    if (effectiveScope === null && documentLocked) { toast(t('全文里有锁定段落，先解锁或只改选中段/本节')); return }
+    if (!layoutOnly && scopeLocked) { toast(t('改写范围里有锁定段落，先在预览里解锁')); return }
+    if (!layoutOnly && effectiveScope === null && documentLocked) { toast(t('全文里有锁定段落，先解锁或只改选中段/本节')); return }
+    const selectionLines = layoutOnly ? null : scopeLines
+    const lockedBlocks = []
+    if (layoutOnly) {
+      const sections = []
+      for (const [index, block] of sourceBlocks.entries()) {
+        if (block.type === 'heading') {
+          const level = block.level ?? 2
+          while (sections.at(-1)?.level >= level) sections.pop()
+          sections.push({ level, pinned: pinnedSections.includes(sectionKey(block)) })
+        }
+        if (isLockedBlock(block) || (sections.length === 0 ? pinnedSections.includes('intro') : sections.some(item => item.pinned))) lockedBlocks.push(index + 1)
+      }
+    }
+    const thisSection = settings.section || (layoutOnly && /本节|这一节|当前(?:小节|章节)|this section/i.test(instruction))
+    const layoutScope = settings.range ?? (refiningPreview ? activeSuggestion.layoutScope : undefined)
+      ?? (thisSection && sectionRange[1] >= sectionRange[0]
+      ? { start: sectionRange[0] + 1, end: sectionRange[1] + 1 } : undefined)
     setInput('')
     const sentText = doc.text
     setMessages(list => [...list, { role: 'user', content: instruction }])
@@ -7210,7 +9001,7 @@ function AiSection(props) {
     setPhase('')
     try {
       let value
-      const useChunks = scopeLines === null && chunked && doc.text.length > LONG_TEXT_CHUNK_THRESHOLD
+      const useChunks = !layoutOnly && selectionLines === null && chunked && doc.text.length > LONG_TEXT_CHUNK_THRESHOLD
       if (useChunks) {
         const chunks = splitMarkdownChunks(doc.text, 3200)
         if (chunks.length === 0) throw Object.assign(new Error(t('文章为空，无法分段')), { code: 'text-required' })
@@ -7219,8 +9010,10 @@ function AiSection(props) {
         for (let index = 0; index < chunks.length; index += 1) {
           setPhase(t('第 {index}/{total} 段改写中', { index: index + 1, total: chunks.length }))
           const part = await callHost('aiEdit', {
+            draftId: doc.id,
             instruction: `${instruction}\n\n${styleInstruction}\n\n（这是全文第 ${index + 1}/${chunks.length} 段。只改写这一段，保持 Markdown 结构；不要输出 design；不要添加原文没有的事实。）`,
             text: chunks[index],
+            purpose: 'copy',
             title: doc.meta.title,
             design: doc.design,
             meta: { author: doc.meta.author, digest: doc.meta.digest },
@@ -7240,42 +9033,49 @@ function AiSection(props) {
         abortRef.current = controller
         const effectiveInstruction = [
           instruction,
-          styleInstruction,
-          scopeLines === null ? '' : '（只改写下面这部分，不要改其他段落；保持 Markdown 结构；不要输出 design 和 meta。）',
+          layoutOnly ? '' : styleInstruction,
+          selectionLines === null ? '' : '（只改写下面这部分，保持 Markdown 结构。）',
         ].filter(Boolean).join('\n\n')
+        const imageHints = layoutOnly ? await layoutImageHints(sourceBlocks, includeThumbnail ? selectedBlock : -1) : []
+        if (controller?.signal.aborted) return
         value = await callHostStream('aiEditStream', {
+          draftId: doc.id,
           instruction: effectiveInstruction,
-          text: scopeLines === null ? doc.text : scopeText,
+          text: selectionLines === null ? doc.text : scopeText,
+          purpose: layoutOnly ? 'layout' : selectionLines !== null ? 'copy' : undefined,
           title: doc.meta.title,
-          design: doc.design,
+          design: refiningPreview ? activeSuggestion.design : doc.design,
           meta: { author: doc.meta.author, digest: doc.meta.digest },
           history: messages.slice(-6).map(message => ({ role: message.role === 'assistant' ? 'assistant' : 'user', content: message.content })),
           styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
           styleMemory: memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction),
-          mode: fresh ? 'fresh' : 'refine',
+          mode: layoutScope || refiningPreview ? 'refine' : fresh ? 'fresh' : 'refine',
+          ...(layoutOnly ? { imageHints, layoutScope, lockedBlocks,
+            visual: settings.poster ? 'poster' : describesArtwork(instruction) ? 'illustration' : undefined,
+            variation: settings.variation === true } : {}),
         }, { timeoutMs: 150000, onProgress: chars => setProgress(chars), signal: controller?.signal })
       }
 
-      const current = store.doc
-      const typedMeanwhile = typeof value.text === 'string' && current.text !== sentText
+      const current = store.getDoc()
+      if (current.id !== doc.id || current.text !== sentText || (value.design && current.design !== doc.design) || (layoutOnly && locksKey(current) !== locksKey(doc))) {
+        throw new Error(t('草稿在生成期间有改动，请重新生成'))
+      }
       let nextText
-      if (scopeLines !== null) {
+      if (selectionLines !== null) {
         if (typeof value.text !== 'string' || value.text.trim() === '') {
           throw Object.assign(new Error(t('AI 没有返回选中段落的改写结果')), { code: 'selection-empty' })
         }
-        if (!typedMeanwhile) {
-          const currentLines = current.text.split('\n')
-          nextText = [
-            ...currentLines.slice(0, sourceBlocks[effectiveScope[0]].lines[0]),
-            ...value.text.trim().split('\n'),
-            ...currentLines.slice(sourceBlocks[effectiveScope[1]].lines[1] + 1),
-          ].join('\n')
-        }
-      } else if (typeof value.text === 'string' && value.text.trim() !== '' && value.text !== current.text && !typedMeanwhile) {
+        const currentLines = current.text.split('\n')
+        nextText = [
+          ...currentLines.slice(0, sourceBlocks[effectiveScope[0]].lines[0]),
+          ...value.text.trim().split('\n'),
+          ...currentLines.slice(sourceBlocks[effectiveScope[1]].lines[1] + 1),
+        ].join('\n')
+      } else if (!layoutOnly && typeof value.text === 'string' && value.text.trim() !== '' && value.text !== current.text) {
         nextText = value.text
       }
       let nextDesign
-      if (scopeLines === null && value.design && typeof value.design === 'object') {
+      if (selectionLines === null && value.design && typeof value.design === 'object') {
         if (value.design.custom !== undefined && value.design.custom !== null) {
           nextDesign = {
             custom: value.design.custom,
@@ -7286,15 +9086,18 @@ function AiSection(props) {
           nextDesign = { custom: customDesignFromLegacy(value.design), overrides: {} }
         }
       }
-      const nextMeta = scopeLines === null && value.meta && typeof value.meta === 'object' ? { ...current.meta, ...value.meta } : undefined
+      const nextMeta = !layoutOnly && selectionLines === null && value.meta && typeof value.meta === 'object' ? value.meta : undefined
 
       // Design-only changes are reversible and are the point of the AI flow:
       // apply them immediately instead of hiding the result behind a confirm card.
-      if (scopeLines === null && nextDesign !== undefined && nextText === undefined && nextMeta === undefined && !typedMeanwhile) {
+      if (!layoutOnly && selectionLines === null && nextDesign !== undefined && nextText === undefined && nextMeta === undefined) {
         if (typeof takeSnapshot === 'function') {
           try { await takeSnapshot('before-ai') } catch { /* snapshot is best-effort; never block the design */ }
         }
+        const latest = store.getDoc()
+        if (latest.id !== current.id || latest.text !== sentText || latest.design !== current.design) throw new Error(t('草稿在生成期间有改动，请重新生成'))
         store.updateDoc(state => ({ ...state, design: nextDesign }))
+        setFresh(false)
         appendStyleEvent({ docId: current.id, type: 'accepted', instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
         const appliedName = composeDesign(nextDesign).themeName
         setMessages(list => [...list, {
@@ -7313,26 +9116,43 @@ function AiSection(props) {
       if (nextText !== undefined) changes.push(t('正文'))
       if (nextDesign !== undefined) changes.push(t('版式'))
       if (nextMeta !== undefined) changes.push(t('标题/摘要'))
-      if (typedMeanwhile) changes.push(t('正文有改动，未覆盖'))
 
       if (nextText !== undefined || nextDesign !== undefined || nextMeta !== undefined) {
-        setPending({
+        const proposal = {
           baseText: sentText,
+          baseId: current.id,
+          baseDesign: current.design,
+          locks: locksKey(current),
           instruction,
           text: nextText,
           design: nextDesign,
           meta: nextMeta,
-          reply: scopeLines === null ? (value.reply || t('已修改')) : (value.reply ? `${scopeMode === 'section' ? t('已改写本节') : t('已改写选中段落')}。${value.reply}` : (scopeMode === 'section' ? t('已改写本节') : t('已改写选中段落'))),
+          reply: selectionLines === null ? (value.reply || t('已修改')) : (value.reply ? `${scopeMode === 'section' ? t('已改写本节') : t('已改写选中段落')}。${value.reply}` : (scopeMode === 'section' ? t('已改写本节') : t('已改写选中段落'))),
           model: value.model?.model ?? '',
           parseError: value.parseError === true,
+          layoutOnly,
+          layoutScope,
+          poster: settings.poster === true,
+          skippedComponents: value.skippedComponents ?? 0,
+          localArtwork: value.localArtwork === true,
+          openingArtwork: value.openingArtwork === true,
+          usedThumbnails: value.usedThumbnails,
           changes,
           diff: nextText === undefined ? [] : diffTextLines(sentText, nextText),
-        })
+        }
+        if (revising) {
+          setAlternate(proposal)
+          setLayoutChoice('second')
+        } else {
+          setPending(proposal)
+          setAlternate(null)
+          setLayoutChoice('first')
+        }
       } else {
-        const designRequest = /设计|版式|排版|风格|海报|画册|杂志|创意|审美|模板|好看|丑/.test(instruction)
+        const designRequest = layoutOnly || /设计|版式|排版|风格|海报|画册|杂志|创意|审美|模板|好看|丑/.test(instruction)
         setMessages(list => [...list, {
           role: 'assistant',
-          content: designRequest && scopeLines === null
+          content: designRequest && selectionLines === null
             ? `${value.reply || t('已修改')}（${t('模型只回了说明，没有返回可应用的版式；请再试一次，或直接说「改版式」。')}）`
             : (value.reply || t('已修改')),
           applied: changes,
@@ -7340,31 +9160,42 @@ function AiSection(props) {
           model: value.model?.model ?? '',
           parseError: value.parseError === true,
         }])
-        if (designRequest && scopeLines === null) toast(t('模型没有返回版式，请再试一次'), 'error')
+        if (value.skippedComponents > 0) toast(t('模型没有返回范围内可用的组件'), 'error')
+        else if (designRequest && selectionLines === null) toast(t('模型没有返回版式，请再试一次'), 'error')
       }
     } catch (error) {
       setMessages(list => [...list, { role: 'error', content: error.message || t('修改失败'), code: error.code }])
     } finally {
+      abortRef.current = null
       setBusy(false)
       setPhase('')
       requestAnimationFrame(() => inputRef.current?.focus())
     }
   }
 
+  const submit = () => canRefinePreview ? send(input, true, { refinePreview: true }) : send()
+
   const applyPending = async () => {
-    if (pending === null) return
+    const pending = activeSuggestion
+    if (pending === null || (pending.layoutOnly && layoutChoice === 'current')) return
     if (typeof takeSnapshot === 'function') {
       try { await takeSnapshot('before-ai') } catch { /* snapshot is best-effort */ }
     }
     const applied = []
     const patch = {}
-    const current = store.doc
+    const current = store.getDoc()
+    if (current.id !== pending.baseId || (pending.design !== undefined && (current.design !== pending.baseDesign || current.text !== pending.baseText || locksKey(current) !== pending.locks))) {
+      setPending(null)
+      setAlternate(null)
+      toast(t('草稿在生成期间有改动，请重新生成'), 'error')
+      return
+    }
     const textSafe = pending.text !== undefined && current.text === pending.baseText
     if (pending.text !== undefined) {
       if (textSafe) { patch.text = pending.text; applied.push(t('正文')) }
       else applied.push(t('正文有改动，未覆盖'))
     }
-    if (pending.design !== undefined) { patch.design = pending.design; applied.push(t('版式')) }
+    if (pending.design !== undefined) { patch.design = pending.design; applied.push(t('版式')); setFresh(false) }
     if (pending.meta !== undefined) { patch.meta = { ...current.meta, ...pending.meta }; applied.push(t('标题/摘要')) }
     if (patch.text !== undefined) {
       const beforeBlocks = parseArticle(current.text).blocks
@@ -7391,6 +9222,7 @@ function AiSection(props) {
     }])
     if (Object.keys(patch).length > 0) toast(t('已应用 AI 修改：{parts}', { parts: applied.join('、') }), 'success')
     setPending(null)
+    setAlternate(null)
   }
 
   const discardPending = () => {
@@ -7398,9 +9230,12 @@ function AiSection(props) {
     setMessages(list => [...list, { role: 'assistant', content: t('已放弃这次 AI 修改'), applied: [] }])
     appendStyleEvent({ docId: store.doc.id, type: 'discarded', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
     setPending(null)
+    setAlternate(null)
   }
 
-  const suggestions = [t('自由发挥，不要套主题'), t('做成海报感'), t('做成画册感'), t('做成构成感'), t('按内容重新精排'), t('标题更有冲击力'), t('第二段压缩到两行'), t('换成杂志版式'), t('加一个小节标题'), t('行距调到 1.9')]
+  const copyPrompts = [t('压缩措辞，保留原意'), t('标题更有冲击力'), t('加一个小节标题')]
+  const designPrompts = [t('按内容重新精排'), t('雾蓝水彩背景，章节配细线手绘'), t('仿活字刊物，加纸张纹理和几何分隔'), t('做成画册感'), t('做成海报感')]
+  const suggestions = canScope && scopeMode !== 'document' ? copyPrompts : [...copyPrompts.slice(0, 1), ...designPrompts, ...copyPrompts.slice(1)]
 
   return h('div', { className: 'ws-chat' },
     h('div', { className: 'ws-card-head' },
@@ -7410,13 +9245,13 @@ function AiSection(props) {
     ),
     messages.length === 0
       ? h('div', { className: 'ws-chat-empty' },
-        h('p', null, t('直接说想怎么改，AI 会改正文、重做版式或调细节，改完可以撤销。')),
+        h('p', null, t('告诉 AI 想用的画风，以及图案放在整页、标题旁还是某一节。')),
         h('div', { className: 'ws-chips' },
           suggestions.map(text => h('button', {
             key: text,
             type: 'button',
             className: 'ws-chip',
-            onClick: () => send(text),
+            onClick: () => send(text, designPrompts.includes(text), { poster: text === t('做成海报感') }),
           }, text)),
         ),
       )
@@ -7444,7 +9279,37 @@ function AiSection(props) {
           h('span', { className: 'ws-msg-body' }, progress > 0 ? t('模型已生成 {chars} 字…', { chars: progress }) : (phase === '' ? t('正在按你的要求修改…') : phase)),
         ) : null,
       ),
-    pending !== null
+    pending?.layoutOnly === true
+      ? h('div', { className: 'ws-diff-card ws-layout-candidates' },
+        h('div', { className: 'ws-diff-head' }, h(Icon, { name: 'palette', size: 14 }), h('span', null, t('预览 AI 版式'))),
+        h('div', { className: 'ws-row', role: 'group', 'aria-label': t('对比版式') },
+          [['current', t('当前')], ['first', t('方案 A')], ...(alternate ? [['second', t('方案 B')]] : [])].map(([key, label]) => h('button', {
+            key, type: 'button', className: 'ws-chip' + (layoutChoice === key ? ' on' : ''), 'aria-pressed': layoutChoice === key,
+            onClick: () => setLayoutChoice(key),
+          }, label))),
+        layoutChoice === 'current' ? null : h('div', { className: 'ws-layout-description' },
+          h('p', null, activeSuggestion.reply),
+          activeSuggestion.localArtwork ? h('p', { className: 'ws-hint' }, t('主视觉由本地插画补全')) : null,
+          activeSuggestion.skippedComponents ? h('p', { className: 'ws-hint' }, t('{count} 个组件范围无效或触及锁定内容，已略过', { count: activeSuggestion.skippedComponents })) : null,
+          activeSuggestion.usedThumbnails === false ? h('p', { className: 'ws-hint' }, t('当前模型使用了图片尺寸和图注')) : null,
+        ),
+        candidateReview === null ? null : h(LayoutReviewCard, {
+          key: layoutChoice, review: candidateReview, busy, onLocate: props.onLocateReviewBlock,
+          onRepair: () => {
+            const notes = candidateReview.issues.filter(issue => issue.designFix).slice(0, 12).map(issue =>
+              `${issue.block === null ? '整篇' : `正文第 ${issue.block} 块`} ${issue.message}。${issue.suggestion}`)
+            send(`在当前方案上修整以下版式。保留标题、正文、图片及锁定范围。\n${notes.join('\n')}`, true, { refinePreview: true })
+          },
+        }),
+        h('div', { className: 'ws-row' },
+          h(Button, { variant: 'primary', disabled: busy || layoutChoice === 'current', onClick: applyPending }, t('应用所选版式')),
+          h(Button, { variant: 'ghost', disabled: busy, onClick: () => send(pending.instruction, true, {
+            variation: true, range: pending.layoutScope, poster: pending.poster,
+          }) }, t('再生成一版')),
+          props.onShowPreview ? h(Button, { variant: 'ghost', onClick: props.onShowPreview }, t('看手机预览')) : null,
+          h(Button, { variant: 'ghost', disabled: busy, onClick: discardPending }, t('放弃')),
+        ),
+      ) : pending !== null
       ? h('div', { className: 'ws-diff-card' },
         h('div', { className: 'ws-diff-head' },
           h(Icon, { name: 'sparkles', size: 14 }),
@@ -7489,6 +9354,9 @@ function AiSection(props) {
         h('div', { className: 'ws-scope-row' },
           h(Toggle, { label: t('全新设计（不沿用当前版式）'), checked: fresh, onChange: setFresh }),
         ),
+        selectedEntry?.type === 'image' && expandImageRefs(selectedEntry.src).startsWith('data:image/') ? h('div', { className: 'ws-scope-row' },
+          h(Toggle, { label: t('将当前选图的缩略图发给模型'), checked: includeThumbnail,
+            onChange: checked => setThumbnailConsent(checked ? { docId: doc.id, index: selectedBlock, src: selectedEntry.src } : null) })) : null,
         h('div', { className: 'ws-scope-row' },
           h('span', { className: 'ws-hint' }, t('语气')),
           [['', t('原样')], ['concise', t('更克制')], ['spoken', t('更口语')], ['shorter', t('更短')]].map(([id, label]) => h('button', {
@@ -7522,17 +9390,22 @@ function AiSection(props) {
         className: 'ws-input ws-textarea',
         rows: 2,
         value: input,
-        placeholder: t('说一句想怎么改，例如：把标题改短一点，第二段压到两行'),
+        placeholder: canRefinePreview ? t('例如：把这版的背景再淡一点') : t('例如：整页用米白纸纹，第二节引文后画一条细墨线'),
         onChange: event => setInput(event.target.value),
         onKeyDown: event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing && event.keyCode !== 229) {
             event.preventDefault()
-            send()
+            submit()
           }
         },
       }),
       h('div', { className: 'ws-row' },
-        h(Button, { variant: 'primary', disabled: busy || pending !== null || input.trim() === '', onClick: () => send() }, busy ? t('修改中…') : t('发送')),
+        h(Button, { variant: 'primary', disabled: busy || (pending !== null && !canRefinePreview) || input.trim() === '', onClick: submit },
+          busy ? t('修改中…') : canRefinePreview ? t('继续改这版') : t('发送')),
+        h(Button, { icon: 'palette', disabled: busy || pending !== null || doc.text.trim() === '', onClick: () => send(input.trim() || t('按内容重新精排'), true) }, t('只排版')),
+        h(Button, { icon: 'image', disabled: busy || pending !== null || hasLockedLayout || doc.text.trim() === '', onClick: () => send(input.trim() || t('做成插画海报，配色和构图贴合文章'), true, { poster: true }) }, t('海报插画')),
+        selectedEntry !== undefined ? h(Button, { disabled: busy || pending !== null, onClick: () => send(input.trim() || t('重排本节，让标题、正文和配图区分清楚'), true, { section: true }) }, t('重排本节')) : null,
+        selectedEntry !== undefined ? h(Button, { variant: 'ghost', disabled: busy, onClick: lockLayout }, pinnedSections.includes(activeSectionKey) ? t('解锁本节版式') : t('锁定本节版式')) : null,
         busy ? h(Button, { variant: 'ghost', onClick: () => abortRef.current?.abort() }, t('取消')) : null,
         h('span', { className: 'ws-hint' }, t('Enter 发送，Shift+Enter 换行')),
       ),
@@ -7542,7 +9415,7 @@ function AiSection(props) {
         key: text,
         type: 'button',
         className: 'ws-chip',
-        onClick: () => send(text),
+          onClick: () => send(text, designPrompts.includes(text), { poster: text === t('做成海报感') }),
       }, text)))
       : null,
     memoryEvents.length > 0
@@ -7810,7 +9683,7 @@ const TYPE_OVERRIDE_KEYS = ['titleSize', 'bodySize', 'lineHeight', 'letterSpacin
 const DECOR_OVERRIDE_KEYS = [
   'bg', 'bgStyle', 'ornament',
   'titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle',
-  'imageWidth', 'imageAlign',
+  'imageWidth', 'imageAlign', 'artworkAsImages',
 ]
 
 /** Remove only the given override keys, leaving accent/type/decor/display intact. */
@@ -8036,6 +9909,13 @@ function DecorSection(props) {
   }
   const surface = design.surface ?? { bg: design.themeBg, pattern: 'none', ornament: 'none' }
   const bgValue = surface.bg === design.themeBg ? '' : surface.bg
+  const blueprint = design.blueprint
+  const drawingSlots = [
+    ['page', t('整页背景')], ['title', t('标题区')], ['headings', t('章节标题')],
+    ['divider', t('分隔插画')], ['end', t('文末装饰')],
+  ].flatMap(([key, label]) => blueprint?.artwork?.[key] ? [{ key, label, ...blueprint.artwork[key] }] : [])
+  const hasDrawnBackground = drawingSlots.some(item => item.position === 'background')
+    || blueprint?.components?.some(item => item.artworkPlacement === 'background')
   return h('div', { className: 'ws-sections' },
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('背景与图形'))),
@@ -8061,6 +9941,19 @@ function DecorSection(props) {
       ),
       h('div', { className: 'ws-hint' }, t('底纹与角标都会写进复制/发布的 HTML；深色背景会自动换成浅色文字。')),
     ),
+    drawingSlots.length > 0 || hasDrawnBackground ? h('div', { className: 'ws-group' },
+      h('div', { className: 'ws-group-head' }, h('span', null, t('文章插画'))),
+      drawingSlots.map(({ key, label, artwork }) => h('div', { key, className: 'ws-artwork-row' },
+        h('img', { src: renderArtworkPng(artwork, { width: 128 })?.dataUrl, alt: '' }),
+        h('span', null, label),
+        h(IconButton, { icon: 'download', title: t('下载「{name}」', { name: label }), onClick: () => {
+          const image = renderArtworkPng(artwork)
+          if (image) downloadPng(`wechat-${key}.png`, image.dataUrl)
+        } }),
+      )),
+      hasDrawnBackground ? h(Toggle, { label: t('把背景图转成普通插图'), checked: design.decor.artworkAsImages,
+        onChange: value => set({ artworkAsImages: value }) }) : null,
+    ) : null,
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('形状与装饰')), h('button', { type: 'button', className: 'ws-link', onClick: resetDecor }, t('恢复默认'))),
       Object.entries(DECOR_OPTIONS).map(([key, options]) => h('label', { key, className: 'ws-field' },
@@ -8251,7 +10144,7 @@ function PublishSection(props) {
     toast(t('已恢复到这条发布记录'))
   }
 
-  const previewHtmlLength = React.useMemo(() => serializeNodes(article.nodes).length, [article])
+  const previewHtmlSize = React.useMemo(() => estimateWechatDraft(article.nodes), [article])
 
   const houseStyle = React.useMemo(() => auditHouseStyle(parsed.blocks, doc.text, doc.meta.styleGuide), [parsed.blocks, doc.text, doc.meta.styleGuide])
 
@@ -8265,6 +10158,7 @@ function PublishSection(props) {
     if (digest.length > 120) push('warn', t('摘要超过 120 字，保存时会被截断'), `${digest.length}/120`)
     if (!hostStatus.configured) push('warn', t('公众号还没配置'), t('保存/发布前先填写 AppID 和 AppSecret'))
     if (hasUnresolvedImageRefs(doc.text)) push('error', t('有图片还没从本地图库加载完'), t('等一秒再试'))
+    else if (collectArticleImages(article.nodes).includes('')) push('error', t('正文有无效图片'), t('换成公开图片链接或上传图片'))
     const dataImages = collectDataImages(article.nodes)
     if (dataImages.length > 0) {
       const bytes = dataImages.reduce((sum, url) => sum + Math.floor((url.length * 3) / 4), 0)
@@ -8276,9 +10170,8 @@ function PublishSection(props) {
       if (remoteImages.some(url => !/^https:/i.test(url))) push('warn', t('外链图片建议使用 HTTPS'), `${remoteImages.length}`)
       else push('ok', t('外链图片 {count} 张，发布时会转存', { count: remoteImages.length }), '')
     }
-    const htmlLength = previewHtmlLength
-    if (htmlLength > 950 * 1024) push('error', t('正文 HTML 超过 950KB，删掉图片或缩短正文'), formatSize(htmlLength))
-    else if (htmlLength > 800 * 1024) push('warn', t('正文 HTML 约 {size}，接近微信上限', { size: formatSize(htmlLength) }), '')
+    if (previewHtmlSize.minimum.tooLarge) push('error', t('正文 HTML 须少于 20,000 字符且小于 1MB'), `${previewHtmlSize.minimum.characters} / 20,000`)
+    else if (previewHtmlSize.estimate.characters >= 18000) push('warn', t('正文 HTML 估计 {count} 字符，草稿接口上限为 20,000 字符', { count: previewHtmlSize.estimate.characters }), formatSize(previewHtmlSize.estimate.bytes))
     if (houseStyle.bannedHits.length > 0) push('warn', t('禁用词出现 {count} 次', { count: houseStyle.bannedHits.reduce((sum, item) => sum + item.count, 0) }), houseStyle.bannedHits.map(item => item.word).join('、'))
     if (houseStyle.longParagraphs > 0) push('warn', t('超过段落上限 {count} 段', { count: houseStyle.longParagraphs }), `${houseStyle.guide.maxParagraphChars} ${t('字')}`)
     if (houseStyle.missingCaptions > 0) push('warn', t('缺图注 {count} 张', { count: houseStyle.missingCaptions }), t('规范要求正文图片带图注'))
@@ -8286,7 +10179,7 @@ function PublishSection(props) {
     else push('warn', t('封面还在生成'), t('等封面出现或手动上传'))
     if (bundleIds.length > 0) push('ok', t('合集共 {count} 篇', { count: bundleIds.length + 1 }), t('保存时会逐篇上传'))
     return checks
-  }, [previewHtmlLength, article, title, author, digest, hostStatus.configured, coverDataUrl, doc.text, doc.meta.coverCustom, bundleIds.length, doc.design.custom, houseStyle])
+  }, [previewHtmlSize, article, title, author, digest, hostStatus.configured, coverDataUrl, doc.text, doc.meta.coverCustom, bundleIds.length, houseStyle])
 
   const qa = React.useMemo(() => {
     const errors = preflight.filter(item => item.level === 'error').length
@@ -8307,17 +10200,22 @@ function PublishSection(props) {
     // Keep the generated cover in step with the current theme; a cover the user
     // uploaded themselves stays untouched.
     if (doc.meta.coverCustom === true) return
-    try {
-      const generated = renderCover({ title, design, layout: coverLayout })
-      if (generated !== coverDataUrl) store.updateMeta({ coverDataUrl: generated }, { history: false })
-    } catch {
-      // Canvas may be unavailable in unusual embedders; the publish step reports it.
-    }
-  }, [title, design.custom, design.colors.accent, coverDataUrl, doc.meta.coverCustom, coverLayout])
+    let cancelled = false
+    renderCover({ title, design, layout: coverLayout }).then(generated => {
+      const active = store.getDoc()
+      if (!cancelled && active.id === doc.id && active.design === doc.design && active.meta.coverCustom !== true && generated !== active.meta.coverDataUrl) {
+        store.updateMeta({ coverDataUrl: generated }, { history: false })
+      }
+    }).catch(() => { /* The publish step reports canvas failures. */ })
+    return () => { cancelled = true }
+  }, [title, design, doc.id, doc.meta.coverCustom, coverLayout])
 
-  const regenerateCover = () => {
+  const regenerateCover = async () => {
     try {
-      store.updateMeta({ coverDataUrl: renderCover({ title, design, layout: coverLayout }), coverCustom: false })
+      const generated = await renderCover({ title, design, layout: coverLayout })
+      const active = store.getDoc()
+      if (active.id !== doc.id || active.design !== doc.design) return
+      store.updateMeta({ coverDataUrl: generated, coverCustom: false })
       toast('已按新版式重绘封面')
     } catch (failure) {
       toast(failure.message || t('封面生成失败'), 'error')
@@ -8589,25 +10487,35 @@ function PublishSection(props) {
         .slice(0, 7)
       const entries = [doc, ...extras]
       const preparedArticles = []
-
-      for (let index = 0; index < entries.length; index += 1) {
-        const entry = entries[index]
+      if (mode === 'update' && savedMediaId === '') throw new Error(t('当前草稿还没有关联公众号草稿，请先另存为新草稿'))
+      if (mode === 'update' && savedArticleCount > 0 && savedArticleCount !== entries.length) {
+        throw new Error(t('合集篇数从 {old} 篇变成 {next} 篇，无法覆盖更新；请另存为新草稿', { old: savedArticleCount, next: entries.length }))
+      }
+      const drafts = entries.map((entry, index) => {
         const prefix = entries.length > 1 ? `第 ${index + 1} 篇：` : ''
-        const text = expandImageRefs(entry.text)
-        const parsedEntry = parseArticle(text)
+        const parsedEntry = parseArticle(entry.text)
         const designEntry = composeDesign(entry.design)
         const entryTitle = (entry.meta.title.trim() || parsedEntry.title || '').trim()
         if (entryTitle === '') throw new Error(`${prefix}标题为空，先填标题再发布`)
         const entryAuthor = entry.meta.author.trim()
         const entryDigest = entry.meta.digest.trim() || deriveDigest(parsedEntry.blocks)
-        const measureText = text.replace(/data:image\/[a-zA-Z+]+;base64,[^)\s]+/g, '')
+        const measureText = entry.text.replace(/data:image\/[a-zA-Z+]+;base64,[^)\s]+/g, '')
         const readingMinutes = measure(parsedEntry.blocks, measureText).readingMinutes
         const tree = buildArticle({
           blocks: parsedEntry.blocks,
           design: designEntry,
           meta: { title: entryTitle, author: entryAuthor, date: formatDate(entry.updatedAt), readingMinutes },
+          resolveImage: expandImageRefs,
         })
+        if (collectArticleImages(tree.nodes).includes('')) throw new Error(`${prefix}${t('正文有无效图片')}`)
+        if (estimateWechatDraft(tree.nodes).minimum.tooLarge) throw new Error(`${prefix}${t('正文 HTML 须少于 20,000 字符且小于 1MB')}`)
+        return { entry, prefix, designEntry, entryTitle, entryAuthor, entryDigest, tree }
+      })
+      push(t('检查正文与合集长度'), 'done')
 
+      const transferredImages = new Map()
+      for (const [index, { entry, prefix, designEntry, entryTitle, entryAuthor, entryDigest, tree }] of drafts.entries()) {
+        rewriteImageSources(tree.nodes, transferredImages)
         const dataImages = collectDataImages(tree.nodes)
         if (dataImages.length > 0) {
           push(`${prefix}压缩并上传正文图片（${dataImages.length} 张）`, 'running')
@@ -8620,13 +10528,14 @@ function PublishSection(props) {
             preparedImages.push({ id, dataUrl: compressed.dataUrl, name: `image-${imageIndex}.jpg` })
             originalById.set(id, original)
           }
-          const value = await callHost('uploadImages', { images: preparedImages }, { timeoutMs: 180000 })
-          const mapping = new Map()
-          for (const image of value.images ?? []) {
-            const original = originalById.get(image.id)
-            if (original && image.url) mapping.set(original, image.url)
+          for (let offset = 0; offset < preparedImages.length; offset += 3) {
+            const value = await callHost('uploadImages', { images: preparedImages.slice(offset, offset + 3) }, { timeoutMs: 180000 })
+            for (const image of value.images ?? []) {
+              const original = originalById.get(image.id)
+              if (original && image.url) transferredImages.set(original, image.url)
+            }
           }
-          rewriteImageSources(tree.nodes, mapping)
+          rewriteImageSources(tree.nodes, transferredImages)
           markLastDone()
         }
 
@@ -8634,22 +10543,23 @@ function PublishSection(props) {
         if (remoteImages.length > 0) {
           push(`${prefix}转存外链图片（${remoteImages.length} 张）`, 'running')
           const value = await callHost('importImages', { urls: remoteImages }, { timeoutMs: 180000 })
-          const mapping = new Map()
           for (const image of value.images ?? []) {
-            if (image.url && image.wechatUrl) mapping.set(image.url, image.wechatUrl)
+            if (image.url && image.wechatUrl) transferredImages.set(image.url, image.wechatUrl)
           }
-          rewriteImageSources(tree.nodes, mapping)
+          rewriteImageSources(tree.nodes, transferredImages)
           markLastDone()
         }
 
-        const html = serializeNodes(tree.nodes)
-        if (html.length > 950 * 1024) throw new Error(`${prefix}正文 HTML 超过 950KB，删掉几张图或缩短正文后再试`)
-        push(`${prefix}生成内联样式正文`, 'done', `${Math.round(html.length / 1024)}KB`)
+        if (collectArticleImages(tree.nodes).some(src => !isWechatImage(src))) throw new Error(`${prefix}${t('有正文图片未能转存到微信 CDN')}`)
+        const html = serializeNodes(tree.nodes, { compact: true })
+        const size = measureDraftHtml(html)
+        if (size.tooLarge) throw new Error(`${prefix}${t('正文 HTML 须少于 20,000 字符且小于 1MB')}`)
+        push(`${prefix}生成内联样式正文`, 'done', `${Math.round(size.bytes / 1024)}KB`)
 
         push(`${prefix}上传封面到素材库`, 'running')
         const cover = entry.meta.coverCustom === true && typeof entry.meta.coverDataUrl === 'string' && entry.meta.coverDataUrl !== ''
           ? entry.meta.coverDataUrl
-          : renderCover({ title: entryTitle, design: designEntry })
+          : await renderCover({ title: entryTitle, design: designEntry, layout: entry.meta.coverLayout })
         const coverValue = await callHost('uploadCover', { dataUrl: cover, name: 'cover.png' }, { timeoutMs: 120000 })
         markLastDone()
 
@@ -8666,10 +10576,6 @@ function PublishSection(props) {
       }
 
       if (mode === 'update') {
-        if (savedMediaId === '') throw new Error(t('当前草稿还没有关联公众号草稿，请先另存为新草稿'))
-        if (savedArticleCount > 0 && savedArticleCount !== preparedArticles.length) {
-          throw new Error(t('合集篇数从 {old} 篇变成 {next} 篇，无法覆盖更新；请另存为新草稿', { old: savedArticleCount, next: preparedArticles.length }))
-        }
         push(t('更新公众号草稿'), 'running')
         try {
           const updated = await callHost('updateDraft', { mediaId: savedMediaId, articles: preparedArticles }, { timeoutMs: 120000 })
@@ -8741,7 +10647,9 @@ function PublishSection(props) {
         : null,
       hostStatus.configured
         ? h('p', { className: 'ws-hint' }, `AppID：${hostStatus.appIdPreview ?? t('（已保存）')}。密钥只在本机凭据库，页面拿不到明文。`)
-        : h('p', { className: 'ws-hint' }, t('在公众号后台「设置与开发 → 基本配置」拿到 AppID 与 AppSecret。还需要把本机出口 IP 加进白名单。')),
+        : h('p', { className: 'ws-hint' }, hostStatus.externalCredentials
+          ? t('在 ZCode 插件详情的「配置」中填写公众号 AppID 与 AppSecret，再重新打开工作台。')
+          : t('在公众号后台「设置与开发 → 基本配置」拿到 AppID 与 AppSecret。还需要把本机出口 IP 加进白名单。')),
       accounts.items.length > 0
         ? h('div', { className: 'ws-accounts' },
           accounts.items.map(item => h('div', { key: item.id, className: 'ws-account-row' + (item.active ? ' on' : '') },
@@ -8767,9 +10675,9 @@ function PublishSection(props) {
           ),
         )
         : h('div', { className: 'ws-row' },
-          h(Button, { variant: hostStatus.configured ? 'ghost' : 'primary', onClick: () => { setConfigOpen(true); setAccountName(''); setAppId(''); setAppSecret('') }, disabled: hostStatus.phase === 'error' }, hostStatus.configured ? t('新增账号') : t('填写密钥')),
+          !hostStatus.externalCredentials ? h(Button, { variant: hostStatus.configured ? 'ghost' : 'primary', onClick: () => { setConfigOpen(true); setAccountName(''); setAppId(''); setAppSecret('') }, disabled: hostStatus.phase === 'error' }, hostStatus.configured ? t('新增账号') : t('填写密钥')) : null,
           hostStatus.configured ? h(Button, { onClick: testConnection, disabled: configBusy }, configBusy ? t('测试中…') : t('测试连接')) : null,
-          hostStatus.configured ? h(Button, { onClick: clearConfig, disabled: configBusy, variant: 'ghost' }, t('清除全部')) : null,
+          hostStatus.configured && !hostStatus.externalCredentials ? h(Button, { onClick: clearConfig, disabled: configBusy, variant: 'ghost' }, t('清除全部')) : null,
         ),
     ),
     h('div', { className: 'ws-card' },
@@ -8804,11 +10712,11 @@ function PublishSection(props) {
       wechatProbe !== null && wechatProbe.whitelisted === true
         ? h('p', { className: 'ws-hint' }, t('微信接口已能正常调用，当前出口已在白名单。'))
         : null,
-      h('button', {
+      !hostStatus.externalCredentials ? h('button', {
         type: 'button',
         className: 'ws-link',
         onClick: () => setNetworkAdvanced(value => !value),
-      }, networkAdvanced ? t('收起高级设置') : t('网络高级设置（自定义代理）')),
+      }, networkAdvanced ? t('收起高级设置') : t('网络高级设置（自定义代理）')) : null,
       networkAdvanced
         ? h('div', { className: 'ws-advanced' },
           h('div', { className: 'ws-device-switch' },
@@ -8904,6 +10812,7 @@ function PublishSection(props) {
       ),
       h('div', { className: 'ws-row' },
         h(Button, { onClick: regenerateCover, disabled: coverBusy }, t('按版式重绘')),
+        coverDataUrl.startsWith('data:image/png;base64,') ? h(Button, { onClick: () => downloadPng('wechat-cover.png', coverDataUrl) }, t('下载封面')) : null,
         h(Button, { onClick: () => coverInputRef.current?.click(), disabled: coverBusy }, coverBusy ? t('处理中…') : t('上传图片')),
         h('input', { ref: coverInputRef, type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: uploadCoverFile }),
       ),
@@ -9155,24 +11064,6 @@ function deriveDigest(blocks) {
   return plain.length > 110 ? `${plain.slice(0, 110)}…` : plain
 }
 
-function collectRemoteImages(nodes) {
-  const found = []
-  const walk = list => {
-    for (const current of list) {
-      if (typeof current === 'string' || !current) continue
-      if (current.tag === 'img') {
-        const src = current.attrs?.src
-        if (typeof src === 'string' && /^https?:\/\//i.test(src) && !/(mmbiz\.qpic\.cn|mmbiz\.qlogo\.cn|wx\.qlogo\.cn)/i.test(src)) {
-          if (!found.includes(src)) found.push(src)
-        }
-      }
-      walk(current.children ?? [])
-    }
-  }
-  walk(nodes)
-  return found
-}
-
 /* Cover generation ------------------------------------------------- */
 
 function wrapCoverTitle(context, title, maxWidth) {
@@ -9193,7 +11084,7 @@ function wrapCoverTitle(context, title, maxWidth) {
   return lines
 }
 
-function renderCover({ title, design, layout = 'left' }) {
+async function renderCover({ title, design, layout = 'left' }) {
   const canvas = document.createElement('canvas')
   canvas.width = 900
   canvas.height = 383
@@ -9202,6 +11093,36 @@ function renderCover({ title, design, layout = 'left' }) {
   const accent = design.colors.accent
   const ink = design.colors.accentInk
   const out = ['left', 'center', 'bottom', 'minimal'].includes(layout) ? layout : 'left'
+  const artwork = design.blueprint?.cover?.enabled ? renderArtworkPng(design.blueprint.cover.artwork) : null
+  if (artwork) {
+    const picture = await loadImage(artwork.dataUrl)
+    const central = out === 'center'
+    const fieldWidth = central ? 900 : 464
+    const fieldHeight = central ? 154 : 383
+    const pictureArea = central ? [0, 0, 900, 383 - fieldHeight] : [fieldWidth, 0, 900 - fieldWidth, 383]
+    const [, , width, height] = pictureArea
+    const scale = Math.max(width / picture.width, height / picture.height)
+    const sourceWidth = width / scale
+    const sourceHeight = height / scale
+    context.drawImage(picture, (picture.width - sourceWidth) / 2, (picture.height - sourceHeight) / 2, sourceWidth, sourceHeight, ...pictureArea)
+    const background = out === 'minimal' ? design.colors.card : accent
+    const foreground = ensureReadable(design.colors.text, background)
+    const top = central ? 383 - fieldHeight : 0
+    context.fillStyle = background
+    context.fillRect(0, top, fieldWidth, fieldHeight)
+    context.fillStyle = foreground
+    context.fillRect(central ? 414 : 44, top + (central ? 20 : 39), 56, 3)
+    const size = central ? 36 : title.length > 30 ? 36 : title.length > 18 ? 45 : 53
+    const family = design.type.titleFont === 'serif' ? '"Songti SC", Georgia, serif' : '"PingFang SC", "Microsoft YaHei", sans-serif'
+    context.font = `${design.type.titleWeight} ${size}px ${family}`
+    context.textAlign = central ? 'center' : 'left'
+    const lines = wrapCoverTitle(context, title || t('未命名文章'), fieldWidth - 84)
+    const leading = Math.round(size * 1.16)
+    const baseline = out === 'bottom' ? top + fieldHeight - 40 - (lines.length - 1) * leading
+      : top + (fieldHeight - leading * lines.length) / 2 + size * 0.9 + (central ? 6 : 0)
+    lines.forEach((line, index) => context.fillText(line, central ? 450 : 44, baseline + leading * index))
+    return canvas.toDataURL('image/png')
+  }
   if (out === 'minimal') {
     context.fillStyle = mixHex(accent, '#000000', 0.12)
     context.fillRect(0, 0, 900, 383)
@@ -9406,7 +11327,8 @@ function StudioSidebarIcon({ size = 24, active }) {
 
 const STUDIO_CSS = `
 .ws-root{--ws-bg:var(--dsw-alias-bg-base);--ws-surface:var(--dsw-alias-bg-layer-1);--ws-surface2:var(--dsw-alias-bg-layer-2);--ws-border:var(--dsw-alias-border-l1);--ws-border2:var(--dsw-alias-border-l2);--ws-text:var(--dsw-alias-label-primary);--ws-muted:var(--dsw-alias-label-secondary);--ws-brand:var(--dsw-alias-brand-primary);--ws-danger:var(--dsw-alias-state-error-primary);--ws-success:var(--dsw-alias-state-success-primary);height:100%;min-height:0;display:flex;flex-direction:column;background:var(--ws-bg);color:var(--ws-text);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
-.ws-root *{box-sizing:border-box}
+.ws-root,.ws-root *{box-sizing:border-box}
+.ws-root{width:100%;max-width:100%;min-width:0}
 .ws-top{flex:none;display:flex;align-items:center;gap:8px;height:52px;padding:0 14px;border-bottom:1px solid var(--ws-border);background:var(--ws-surface);-webkit-app-region:no-drag;app-region:no-drag;padding-left:max(14px, calc(var(--dsh-frame-leading-clearance, 0px) - 60px))}
 .ws-brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;white-space:nowrap;color:var(--ws-text)}
 .ws-badge{font-size:11px;font-weight:400;color:var(--ws-muted);border:1px solid var(--ws-border);border-radius:99px;padding:1px 8px;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
@@ -9524,11 +11446,44 @@ const STUDIO_CSS = `
 .ws-block-tools button{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:#e6e6e6;cursor:pointer}
 .ws-block-tools button:hover{background:#3a3b40}
 .ws-block-tag{position:absolute;left:-2px;top:-18px;font-size:10px;line-height:16px;padding:0 6px;border-radius:4px;background:var(--ws-brand);color:var(--ws-bg);z-index:3}
+.ws-component-panel{display:flex;flex-direction:column;gap:14px}
+.ws-component-range{display:flex;align-items:end;gap:8px}
+.ws-component-range label{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px;font-size:12px;color:var(--ws-muted)}
+.ws-component-range label:first-child{flex:1.6}
+.ws-component-range select,.ws-component-range input{width:100%;min-width:0}
+.ws-component-range input[type=color]{height:32px;border:1px solid var(--ws-border);border-radius:6px;background:transparent;padding:3px}
+.ws-component-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ws-component-card{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:8px;text-align:left;font:inherit;font-size:12px;border:1px solid var(--ws-border);border-radius:9px;color:var(--ws-text);background:var(--ws-surface2);cursor:pointer}
+.ws-component-card:disabled{opacity:.44;cursor:default}
+.ws-component-card:hover:not(:disabled),.ws-component-card.on{border-color:var(--ws-accent)}
+.ws-component-swatch{height:46px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:6px;background:#f2eee8;border-radius:4px;color:#537f77}
+.ws-component-swatch i{background:currentColor;border-radius:2px;opacity:.3}
+.ws-component-swatch.note,.ws-component-swatch.chapter,.ws-component-swatch.extract,.ws-component-swatch.timeline,.ws-component-swatch.band,.ws-component-swatch.plate{grid-template-columns:minmax(0,1fr)}
+.ws-component-swatch.note{border-left:3px solid #537f77}
+.ws-component-swatch.chapter{box-shadow:inset 0 0 0 1px #b8b2a8}
+.ws-component-swatch.extract i{height:2px;width:66%;margin:auto}
+.ws-component-swatch.timeline{border-left:2px dotted #537f77}
+.ws-component-swatch.timeline i{width:72%}
+.ws-component-swatch.band{background:#537f77;color:#fff}
+.ws-component-swatch.plate i:first-child,.ws-component-swatch.gallery i:first-child{grid-column:1/-1;grid-row:span 3;opacity:.8}
+.ws-component-swatch.plate i:last-child,.ws-component-swatch.gallery i:last-child,.ws-component-swatch.diptych i:nth-child(n+3),.ws-component-swatch.spread i:nth-child(n+3),.ws-component-swatch.comparison i:nth-child(n+3){display:none}
+.ws-component-swatch.spread i:first-child{opacity:.7}
+.ws-component-swatch.spread i:nth-child(2),.ws-component-swatch.comparison i{background:repeating-linear-gradient(to bottom,currentColor 0 2px,transparent 2px 5px)}
+.ws-component-style{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--ws-border)}
+.ws-component-style .ws-card-head .ws-link{margin-left:auto}
 .ws-mini-btn{height:24px;padding:0 10px;border-radius:8px;border:1px solid var(--ws-border);background:var(--ws-glass-strong);color:var(--ws-text);font:inherit;font-size:11.5px;cursor:pointer}
 .ws-mini-btn:hover{border-color:var(--ws-border2)}
 .ws-stage-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 4px 4px;color:var(--ws-muted);font-size:11.5px}
 .ws-stage-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:99px;background:var(--ws-surface);border:1px solid var(--ws-border)}
 .ws-stage-chip i{width:8px;height:8px;border-radius:50%;display:block}
+.ws-layout-preview-status{display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--ws-border);border-radius:20px;background:var(--ws-surface);color:var(--ws-text);font-size:12px}
+.ws-layout-candidates{gap:10px}
+.ws-layout-description p{margin:4px 0}
+.ws-artwork-row{display:grid;grid-template-columns:64px minmax(0,1fr) 28px;align-items:center;gap:8px;margin:8px 0;color:var(--ws-text);font-size:12px}
+.ws-artwork-row img{width:64px;height:36px;object-fit:contain;border-radius:5px;background:var(--ws-surface);border:1px solid var(--ws-border);box-sizing:border-box}
+.ws-component-visual-tools{display:flex;gap:10px;align-items:center;padding:5px 8px;margin:0 0 6px;background:var(--ws-surface);color:var(--ws-text);border:1px solid var(--ws-border);border-radius:7px;font-size:11px}
+.ws-component-visual-tools label{display:flex;align-items:center;gap:4px;flex:1;min-width:0;white-space:nowrap}
+.ws-component-visual-tools input{min-width:0;width:100%;accent-color:var(--ws-accent)}
 .ws-stage-note{opacity:.75}
 .ws-right{flex:0 0 320px;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--ws-border);background:var(--ws-surface)}
 .ws-wide.ws-right-closed .ws-right{display:none}
@@ -9638,6 +11593,9 @@ const STUDIO_CSS = `
 .ws-diff-card{display:flex;flex-direction:column;gap:6px;padding:9px;border:1px solid var(--ws-border);border-radius:10px;background:var(--ws-surface2)}
 .ws-diff-head{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600}
 .ws-diff-head .ws-badge{margin-left:auto}
+.ws-layout-review{display:flex;align-items:flex-start;flex-direction:column;gap:6px;padding:9px;border:1px solid var(--ws-border);border-radius:8px;font-size:12px;background:var(--ws-bg)}
+.ws-layout-review ul{padding-left:16px;margin:0;display:grid;gap:6px}
+.ws-layout-review li>.ws-link{display:inline;margin-left:6px}
 .ws-diff-lines{display:flex;flex-direction:column;gap:2px;max-height:190px;overflow:auto;background:var(--ws-bg);border:1px solid var(--ws-border);border-radius:7px;padding:5px}
 .ws-diff-line{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.55;padding:1px 4px;border-radius:3px;white-space:pre-wrap;word-break:break-word;color:var(--ws-muted)}
 .ws-diff-line.add{background:color-mix(in srgb,var(--ws-success) 12%,transparent);color:var(--ws-success)}
@@ -9768,17 +11726,25 @@ const STUDIO_CSS = `
 .ws-seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--ws-surface2);border:1px solid var(--ws-border)}
 .ws-seg button{height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--ws-muted);font:inherit;font-size:12px;cursor:pointer}
 .ws-seg button.on{background:var(--ws-bg);color:var(--ws-text);box-shadow:0 1px 3px rgba(0,0,0,.12);font-weight:600}
-.ws-narrow .ws-left{flex:1;max-width:none;border-right:0}
+.ws-narrow .ws-left{flex:1;min-width:0;max-width:none;border-right:0}
 .ws-narrow.ws-view-preview .ws-right{display:none}
 .ws-narrow .ws-right{position:absolute;right:0;top:0;bottom:0;width:min(360px,92%);flex:none;box-shadow:-12px 0 30px rgba(0,0,0,.18);z-index:25}
 .ws-narrow.ws-view-write .ws-mid,.ws-narrow.ws-view-write .ws-right{display:none}
 .ws-narrow.ws-view-preview .ws-left,.ws-narrow.ws-view-preview .ws-right{display:none}
 .ws-narrow.ws-view-design .ws-left,.ws-narrow.ws-view-design .ws-mid{display:none}
-.ws-narrow.ws-view-design .ws-right{position:static;flex:1;max-width:none;border-left:0}
+.ws-narrow.ws-view-design .ws-right{position:static;flex:1;min-width:0;max-width:none;border-left:0;box-shadow:var(--ws-shadow),var(--ws-inner)}
 .ws-narrow .ws-stage{padding:14px 10px}
 .ws-narrow .ws-phone{width:min(410px,100%)}
 .ws-narrow .ws-phone{max-height:calc(100% - 24px)}
-.ws-narrow .ws-top{gap:6px;padding:0 10px;overflow-x:auto}
+.ws-narrow .ws-top{flex-wrap:wrap;gap:5px;height:auto;min-height:52px;padding:7px 8px;overflow:visible}
+.ws-narrow .ws-top-spacer{display:none}
+.ws-narrow .ws-brand{flex:1;min-width:0;gap:5px}
+.ws-narrow .ws-brand svg{flex:none}
+.ws-narrow .ws-brand span{overflow:hidden;text-overflow:ellipsis}
+.ws-narrow .ws-seg{order:1;flex:1 0 100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.ws-narrow .ws-seg button{height:30px;padding:0 3px}
+.ws-narrow .ws-panel,.ws-narrow .ws-tabs{padding-left:8px;padding-right:8px}
+.ws-narrow .ws-tab{min-width:0;padding-inline:0;white-space:nowrap}
 .ws-narrow .ws-brand span.ws-badge{display:none}
 .ws-narrow .ws-title-input{font-size:14px}
 @keyframes ws-pulse{0%,100%{opacity:1}50%{opacity:.35}}

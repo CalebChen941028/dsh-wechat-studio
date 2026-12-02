@@ -7,7 +7,9 @@
  * the WeChat editor would drop.
  */
 
-import { parseInline, plainText } from './engine.mjs'
+import { contrastRatio, ensureReadable, mixHex, parseInline, plainText, readableOn } from './engine.mjs'
+import { resolveComponents } from './composition.mjs'
+import { renderArtworkPng } from './artwork.mjs'
 
 const FONT_STACK = {
   sans: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', sans-serif",
@@ -28,7 +30,17 @@ const node = (tag, style, children = [], attrs = {}) => ({
 const text = value => String(value ?? '')
 const span = (style, children, attrs) => node('span', style, children, attrs)
 const section = (style, children, attrs) => node('section', style, children, attrs)
-const image = (attrs, style) => node('img', style, [], attrs)
+const image = (attrs, style) => node('img', style, [], { ...attrs, src: safeImageSource(attrs.src) })
+
+export function safeImageSource(source) {
+  if (typeof source !== 'string') return ''
+  if (/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,[a-z0-9+/=]+$/i.test(source)) return source
+  try {
+    const url = new URL(source)
+    if (['https:', 'http:'].includes(url.protocol) && url.username === '' && url.password === '') return source
+  } catch { /* unusable URL */ }
+  return ''
+}
 
 /** rgba() string from a hex colour and alpha. */
 function rgba(hex, alpha) {
@@ -144,6 +156,8 @@ function ornamentNode(surface, colors) {
 /** Magazine-style opening block, using only inline styles WeChat keeps. */
 function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
   const { colors, type, layout, titleFont } = ctx
+  const illustration = cover.artwork ? renderArtworkPng(cover.artwork) : null
+  if (illustration !== null) return renderIllustratedCover(title, cover, ctx, meta, illustration)
   const ink = colors.accentInk
   const padding = `${layout.paddingX}px`
   const imageNode = imageBlock === null
@@ -156,7 +170,7 @@ function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
     span({}, text(cover.masthead || 'EDITION')),
     cover.issue === '' ? null : span({}, text(cover.issue)),
   ])
-  const kicker = cover.kicker === '' ? null : section({ fontSize: '11px', lineHeight: 1.6, letterSpacing: '0.14em', color: colors.accent, textTransform: 'uppercase', margin: '18px 0 8px' }, text(cover.kicker))
+  const kicker = cover.kicker === '' ? null : section({ fontSize: '11px', lineHeight: 1.6, letterSpacing: '0.14em', color: cover.style === 'poster' ? ink : colors.accent, textTransform: 'uppercase', margin: '18px 0 8px' }, text(cover.kicker))
   const lineList = cover.lines.length === 0 ? null : section({ marginTop: '18px', borderTop: `1px solid ${colors.border}`, paddingTop: '12px' }, cover.lines.map((line, index) => section({ display: 'flex', alignItems: 'baseline', gap: '10px', marginBottom: '7px' }, [
     span({ color: colors.accent, fontSize: '10px', letterSpacing: '0.08em' }, text(String(index + 1).padStart(2, '0'))),
     span({ color: colors.secondary, fontSize: '12px', lineHeight: 1.6 }, text(line)),
@@ -208,6 +222,114 @@ function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
     lineList,
     imageNode === null ? null : section({ margin: '20px 0 0' }, [imageNode, imageCaption]),
   ])
+}
+
+function artworkImage(illustration, extraStyle = {}) {
+  return image({ src: illustration.dataUrl, alt: illustration.alt }, {
+    width: '100%', maxWidth: '100%', height: 'auto', display: 'block', border: 0, ...extraStyle,
+  })
+}
+
+function artworkFigure(placement, { decorative = false, gap = 0, side = 'bottom', radius, fillWidth = false } = {}) {
+  const { width, align } = placement
+  const illustration = renderArtworkPng(placement.artwork, { width: Math.round(640 * width / 100) })
+  if (illustration === null) return null
+  const left = align === 'left' ? 0 : 'auto'
+  const right = align === 'right' ? 0 : 'auto'
+  return artworkImage({ ...illustration, alt: decorative ? '' : illustration.alt }, {
+    width: fillWidth ? '100%' : `${width}%`, marginLeft: left, marginRight: right, borderRadius: radius,
+    ...(side === 'top' ? { marginTop: gap } : { marginBottom: gap }),
+  })
+}
+
+function artworkBeside(placement, content, { decorative = false, gap = 10, radius } = {}) {
+  const share = Math.max(14, Math.min(44, placement.width))
+  const picture = artworkFigure({ ...placement, width: share }, { decorative, fillWidth: true, radius })
+  const left = placement.position === 'left'
+  return renderComponentRow(left ? [picture, content] : [content, picture], gap, left ? share : 100 - share, 'middle')
+}
+
+/** Make the darkest and lightest possible pixels safe before baking the underlay. */
+function readableArtworkStrength(requested, base, colors) {
+  const inks = [...new Set([colors.text, colors.secondary, colors.accent])]
+    .filter(ink => contrastRatio(ink, base) >= 4.5)
+  const readable = value => ['#000000', '#FFFFFF'].every(extreme => {
+    const background = mixHex(base, extreme, value)
+    return inks.every(ink => contrastRatio(ink, background) >= 4.5)
+  })
+  if (readable(requested)) return requested
+  let low = 0
+  let high = requested
+  for (let index = 0; index < 8; index += 1) {
+    const midpoint = (low + high) / 2
+    if (readable(midpoint)) low = midpoint
+    else high = midpoint
+  }
+  return low
+}
+
+function addArtworkBackground(owner, placement, colors) {
+  const color = owner.style.backgroundColor || colors.bg
+  const strength = readableArtworkStrength(placement.strength, color, colors)
+  const fade = placement.repeat ? undefined : placement.edge === 'top' ? 'bottom' : placement.edge === 'bottom' ? 'top' : 'both'
+  const art = renderArtworkPng(placement.artwork, { width: Math.round(640 * placement.width / 100), underlay: { color, strength, fade } })
+  if (art === null) return owner
+  return {
+    ...owner, style: { ...owner.style, backgroundColor: color },
+    artworkBackground: {
+      src: art.dataUrl, size: `${placement.width}% auto`, position: `${placement.align} ${placement.edge}`,
+      repeat: placement.repeat ? 'repeat-y' : 'no-repeat', alt: art.alt,
+    },
+  }
+}
+
+/** An illustration may flank a text node or sit behind it without changing the text. */
+function illustrateBlock(child, placement, ctx) {
+  if (!placement) return child
+  const { margin, marginTop, marginBottom, ...inside } = child.style
+  const outer = { margin, marginTop, marginBottom }
+  const content = { ...child, style: inside }
+  if (placement.position === 'background' && !ctx.design.decor.artworkAsImages) {
+    return addArtworkBackground(section({ ...outer, padding: '12px 14px' }, [content]), placement, ctx.colors)
+  }
+  if (placement.position === 'left' || placement.position === 'right') {
+    return section(outer, artworkBeside(placement, content, { decorative: true }))
+  }
+  const after = placement.position === 'after' || (placement.position === 'background' && placement.edge === 'bottom')
+  const art = artworkFigure(placement, { decorative: true, gap: 8, side: after ? 'top' : 'bottom' })
+  return section(outer, after ? [content, art] : [art, content])
+}
+
+/** Poster typography stays selectable. Only the illustration is rasterized. */
+function renderIllustratedCover(title, cover, ctx, meta, illustration) {
+  const { colors, type, layout, titleFont } = ctx
+  const spread = cover.style === 'split' && Array.from(title).length <= 16
+  const minimal = cover.style === 'minimal'
+  const colorField = cover.style === 'poster' ? colors.accent : minimal ? colors.bg : colors.card
+  const ink = ensureReadable(colors.text, colorField)
+  const captionInk = ensureReadable(colors.secondary, colorField)
+  const titleLength = Array.from(title).length
+  const titleSize = spread ? Math.min(32, Math.max(24, type.titleSize))
+    : Math.min(titleLength > 28 || minimal ? 38 : 52, Math.max(28, type.titleSize + 9))
+  const headline = section({ padding: spread ? '16px 12px 16px 16px' : `23px ${layout.paddingX + 5}px 21px`, textAlign: cover.align }, [
+    cover.masthead ? section({ marginBottom: '16px', fontSize: '11px', letterSpacing: '0.16em', color: captionInk }, text(cover.masthead)) : null,
+    section({ fontFamily: titleFont, fontSize: `${titleSize}px`, fontWeight: type.titleWeight, lineHeight: 1.16,
+      letterSpacing: '-0.025em', color: ink, wordBreak: 'break-word', textWrap: 'balance' }, text(title)),
+    cover.kicker ? section({ marginTop: '10px', color: captionInk, fontSize: '13px' }, text(cover.kicker)) : null,
+    ctx.design.decor.showMeta && meta.author ? section({ marginTop: '12px', fontSize: '12px', color: captionInk }, text(meta.author)) : null,
+  ])
+  const picture = artworkImage(illustration, minimal ? { width: '85%', margin: '0 auto 12px' } : {})
+  const deck = cover.lines.length === 0 ? null : section({ padding: `13px ${layout.paddingX + 5}px`, color: captionInk, fontSize: '13px', lineHeight: 1.6 },
+    cover.lines.map(line => section({ margin: '3px 0' }, text(line))))
+  const frame = { margin: `0 ${minimal ? 0 : -layout.paddingX}px ${type.paraGap + 7}px`, backgroundColor: colorField,
+    borderTop: `${minimal ? 1 : 3}px solid ${ensureReadable(colors.accent, colorField)}`, boxSizing: 'border-box' }
+  if (spread) {
+    const side = width => ({ display: 'inline-block', width, verticalAlign: 'middle', boxSizing: 'border-box' })
+    return section(frame, [section({ fontSize: 0 }, [
+      section(side('52%'), headline), section({ ...side('48%'), padding: '10px 10px 10px 0' }, picture),
+    ]), deck])
+  }
+  return section(frame, cover.style === 'magazine' ? [picture, headline, deck] : [headline, picture, deck])
 }
 
 /** Contents strip generated from the article headings. */
@@ -267,18 +389,28 @@ export function buildArticle(input) {
     children.push(child)
     blockMap.push(sourceIndex)
   }
-  const mark = ornamentNode(surface, colors)
+  const blueprint = design.blueprint ?? null
+  const drawings = blueprint?.artwork
+  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge !== 'bottom') {
+    push(artworkFigure(drawings.page, { decorative: true, gap: 12 }))
+  }
+  const mark = drawings?.title ? null : ornamentNode(surface, colors)
   if (mark !== null) push(mark)
 
-  const blueprint = design.blueprint ?? null
-  const cover = blueprint?.cover?.enabled === true && titleText !== '' ? blueprint.cover : null
+  const cover = blueprint?.cover?.enabled === true && (titleText !== '' || blueprint.cover.artwork) ? blueprint.cover : null
   const sourceBlocks = blocks.filter(block => block.type !== 'title')
-  const coverImageBlock = cover !== null && cover.image === 'first'
-    ? sourceBlocks.find(block => block.type === 'image')
-    : null
+  const components = resolveComponents(sourceBlocks, blueprint?.components)
+  const placements = new Map()
+  for (const placement of components) {
+    const state = { ...placement, nodes: [], context: componentContext(ctx, placement.component) }
+    for (const index of placement.indexes) placements.set(index, state)
+  }
+  const firstImageIndex = cover !== null && cover.image === 'first' && !cover.artwork ? sourceBlocks.findIndex(block => block.type === 'image') : -1
+  const coverImageBlock = placements.has(firstImageIndex) ? null : sourceBlocks[firstImageIndex]
+  const resolvedImage = block => block === undefined ? null : { ...block, src: input.resolveImage?.(block.src) ?? block.src }
 
-  if (cover !== null) push(renderCoverBlock(titleText, cover, ctx, meta, coverImageBlock ?? null))
-  else if (titleText !== '') push(renderTitle(titleText, ctx, meta))
+  if (cover !== null) push(illustrateBlock(renderCoverBlock(titleText, cover, ctx, meta, resolvedImage(coverImageBlock ?? undefined)), drawings?.title, ctx))
+  else if (titleText !== '') push(illustrateBlock(renderTitle(titleText, ctx, meta), drawings?.title, ctx))
   if (blueprint?.contents === true) {
     const contents = renderContentsBlock(sourceBlocks, ctx)
     if (contents !== null) push(contents)
@@ -293,44 +425,62 @@ export function buildArticle(input) {
   for (let sourceIndex = 0; sourceIndex < sourceBlocks.length; sourceIndex += 1) {
     const block = sourceBlocks[sourceIndex]
     if (block === coverImageBlock) continue
-    const before = children.length
+    const placement = placements.get(sourceIndex)
+    const local = placement?.context ?? ctx
+    let child
     switch (block.type) {
       case 'heading':
         headingIndex += 1
-        children.push(renderHeading(block, headingIndex, ctx))
+        child = illustrateBlock(renderHeading(block, headingIndex, local), drawings?.headings, local)
         break
       case 'paragraph': {
         const isLead = design.decor.lead && !didLead && block === firstParagraph && paragraphs.length >= 3 && block.text.length <= 140
         if (isLead) didLead = true
         const useDropCap = design.decor.dropCap === true && !didDropCap
         if (useDropCap) didDropCap = true
-        children.push(renderParagraph(block, ctx, isLead, useDropCap))
+        child = renderParagraph(block, local, isLead, useDropCap)
         break
       }
       case 'quote':
-        children.push(renderQuote(block, ctx))
+        child = renderQuote(block, local)
         break
       case 'list':
-        children.push(renderList(block, ctx))
+        child = renderList(block, local)
         break
       case 'image':
-        children.push(renderImage(block, ctx))
+        child = renderImage(resolvedImage(block), local)
+        break
+      case 'table':
+        child = renderDataTable(block, local)
         break
       case 'code':
-        children.push(renderCode(block, ctx))
+        child = renderCode(block, local)
         break
       case 'divider':
-        children.push(renderDivider(ctx))
+        child = !drawings?.divider || drawings.divider.position === 'background'
+          ? illustrateBlock(renderDivider(local), drawings?.divider, local)
+          : section({ margin: `0 0 ${type.paraGap}px` }, [artworkFigure(drawings.divider, { decorative: true })])
         break
       default:
         break
     }
-    if (children.length > before) blockMap.push(sourceIndex)
+    if (child === undefined) continue
+    child.sourceIndex = sourceIndex
+    if (placement === undefined) push(child, sourceIndex)
+    else {
+      child.style = { ...child.style, margin: 0, marginBottom: 0 }
+      placement.nodes.push(child)
+      if (sourceIndex === placement.indexes.at(-1)) push(renderComponent(placement, ctx))
+    }
   }
 
-  if (design.decor.showFooter && children.length > 1) push(renderFooter(ctx, meta))
+  if (design.decor.showFooter && children.length > 1) push(illustrateBlock(renderFooter(ctx, meta), drawings?.end, ctx))
+  else if (drawings?.end) push(artworkFigure(drawings.end, { decorative: true, gap: 12, side: 'top' }))
+  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge === 'bottom') {
+    push(artworkFigure(drawings.page, { decorative: true, gap: 12, side: 'top' }))
+  }
 
-  const root = section(
+  let root = section(
     {
       ...baseStyle,
       ...surfaceBackground(surface),
@@ -341,8 +491,123 @@ export function buildArticle(input) {
     },
     children,
   )
+  if (drawings?.page && !design.decor.artworkAsImages) root = addArtworkBackground(root, drawings.page, colors)
 
   return { nodes: [root], title: titleText, blockStart, blockMap }
+}
+
+function componentContext(ctx, { style, layout }) {
+  const theme = ctx.colors
+  const fills = { paper: theme.bg, card: theme.card, soft: theme.accentSoft, accent: theme.accent }
+  const background = style.background ?? fills[style.fill]
+  const bg = background ?? theme.bg
+  const accent = ensureReadable(style.accent ?? theme.accent, bg)
+  const colors = {
+    ...theme, bg, accent,
+    text: ensureReadable(style.ink ?? theme.text, bg),
+    secondary: ensureReadable(theme.secondary, bg),
+    card: mixHex(bg, accent, 0.07),
+    accentSoft: mixHex(bg, accent, 0.12),
+    border: style.border ?? mixHex(bg, accent, 0.4),
+    accentInk: ensureReadable(readableOn(accent), accent),
+  }
+  const compact = layout === 'columns' || layout === 'feature'
+  const type = { ...ctx.type, bodySize: style.bodySize ?? ctx.type.bodySize }
+  const decor = {
+    ...ctx.design.decor,
+    sectionStyle: style.heading ?? ctx.design.decor.sectionStyle,
+    quoteStyle: style.quote ?? ctx.design.decor.quoteStyle,
+    listStyle: style.list ?? ctx.design.decor.listStyle,
+    imageStyle: style.image ?? ctx.design.decor.imageStyle,
+    imageWidth: style.imageWidth ?? (compact ? 100 : ctx.design.decor.imageWidth),
+  }
+  if (decor.imageStyle === 'full') decor.imageStyle = 'plain'
+  const design = { ...ctx.design, type, colors, decor }
+  return {
+    ...ctx, design, colors, type, background,
+    baseStyle: { ...ctx.baseStyle, textAlign: style.align ?? 'left', color: colors.text, fontSize: `${type.bodySize}px` },
+    bodyInline: value => styledRuns(parseInline(value), design),
+  }
+}
+
+function renderComponent({ component, nodes, context, indexes }, ctx) {
+  const { style, layout, split } = component
+  const { colors, background } = context
+  const gap = style.gap ?? 12
+  const border = `${style.stroke ?? 1}px ${style.line ?? 'solid'} ${style.border ?? colors.accent}`
+  const box = {
+    margin: `0 0 ${ctx.type.paraGap}px`, backgroundColor: background,
+    color: colors.text, padding: style.padding, borderRadius: style.radius,
+    border: style.edge === 'all' ? border : undefined,
+    borderTop: style.edge === 'top' || style.edge === 'ends' ? border : undefined,
+    borderBottom: style.edge === 'ends' ? border : undefined,
+    borderLeft: style.edge === 'left' ? border : undefined,
+    textAlign: style.align,
+  }
+  const marker = renderComponentMarker(style.marker, colors.accent, gap)
+  const space = (child, index) => section({ marginTop: index > 0 ? gap : undefined }, [child])
+  let body
+  if ((layout === 'columns' || layout === 'feature') && !nodes.some(child => child.tag === 'table')) {
+    const width = component.columns ?? 2
+    const hasHero = layout === 'feature' && nodes.length > 1
+    body = hasHero ? [nodes[0]] : []
+    for (let offset = hasHero ? 1 : 0; offset < nodes.length; offset += width) {
+      const row = nodes.slice(offset, offset + width)
+      const cells = row.length === 1 ? row : renderComponentRow(row, gap, split)
+      body.push(space(section({}, cells), offset))
+    }
+  } else if (layout === 'steps' && nodes.length > 1) {
+    body = nodes.map((child, index) => space(section({ borderLeft: `2px solid ${colors.border}`, paddingLeft: '12px' }, [
+      section({ fontSize: '11px', color: colors.accent, fontWeight: 700, marginBottom: '6px' }, text(String(index + 1).padStart(2, '0'))),
+      child,
+    ]), index))
+  } else {
+    body = nodes.map(space)
+  }
+  if (component.artwork) {
+    const placement = { artwork: component.artwork, align: component.artworkAlign, width: component.artworkWidth,
+      edge: component.artworkEdge, strength: component.artworkStrength, position: component.artworkPlacement }
+    if (component.artworkPlacement === 'background' && !ctx.design.decor.artworkAsImages) {
+      const frame = section({ ...box, padding: box.padding ?? 14 }, marker === null ? body : [marker, ...body])
+      return { ...addArtworkBackground(frame, placement, colors), component: true, componentSpec: component, componentRange: indexes }
+    }
+    if ((placement.position === 'left' || placement.position === 'right') && !nodes.some(child => child.tag === 'table')) {
+      body = artworkBeside(placement, section({}, body), { gap, radius: style.radius })
+    } else {
+      const after = placement.position === 'after' || placement.edge === 'bottom'
+      const picture = artworkFigure(placement, { gap, side: after ? 'top' : 'bottom', radius: style.radius })
+      if (after) body.push(picture)
+      else body.unshift(picture)
+    }
+  }
+  return { ...section(box, marker === null ? body : [marker, ...body]), component: true, componentSpec: component, componentRange: indexes }
+}
+
+function renderComponentRow(row, gap, split, verticalAlign = 'top') {
+  // Percent widths with explicit gutters survive paste without a stylesheet.
+  const gutter = Math.round(gap / 3)
+  const usable = 100 - gutter * (row.length - 1)
+  return row.map((child, index) => {
+    const width = row.length === 2 && split !== undefined
+      ? usable * (index === 0 ? split : 100 - split) / 100
+      : Math.floor(usable * 100 / row.length) / 100
+    return section({
+      display: 'inline-block', verticalAlign, width: `${width}%`,
+      marginRight: index < row.length - 1 && gutter > 0 ? `${gutter}%` : undefined,
+    }, [child])
+  })
+}
+
+function renderComponentMarker(marker, accent, gap) {
+  const style = { display: 'inline-block', backgroundColor: accent }
+  const shapes = {
+    rule: [{ width: '32px', height: '2px' }],
+    dots: [0, 1, 2].map(() => ({ width: '4px', height: '4px', borderRadius: '50%', margin: '0 2px' })),
+    diamond: [{ width: '6px', height: '6px', transform: 'rotate(45deg)' }],
+    arch: [{ width: '18px', height: '9px', borderRadius: '9px 9px 0 0' }],
+  }[marker]
+  if (!Array.isArray(shapes)) return null
+  return section({ textAlign: 'center', lineHeight: 1, marginBottom: gap }, shapes.map(shape => span({ ...style, ...shape })), { 'aria-hidden': 'true' })
 }
 
 /* ------------------------------------------------------------------ *
@@ -358,6 +623,7 @@ function renderTitle(title, ctx, meta) {
     fontWeight: type.titleWeight,
     lineHeight: 1.32,
     letterSpacing: type.titleTracking,
+    textWrap: 'balance',
     margin: 0,
   }
   const metaLine = metaLineText(meta)
@@ -565,7 +831,7 @@ function renderHeading(block, index, ctx) {
       ])
     case 'band':
       return section({ margin: gap, background: colors.text, padding: '10px 14px' }, [
-        span({ display: 'inline-block', color: colors.accent, fontSize: '11px', fontWeight: 700, letterSpacing: '0.18em', marginRight: '10px', verticalAlign: 'middle' }, text(String(index).padStart(2, '0'))),
+        span({ display: 'inline-block', color: ensureReadable(colors.accent, colors.text), fontSize: '11px', fontWeight: 700, letterSpacing: '0.18em', marginRight: '10px', verticalAlign: 'middle' }, text(String(index).padStart(2, '0'))),
         span({ ...headingStyle, color: colors.bg, fontSize: '18px', verticalAlign: 'middle' }, text(plainText(block.text))),
       ])
     case 'folio':
@@ -623,7 +889,7 @@ function renderParagraph(block, ctx, isLead, dropCap = false) {
   const style = {
     ...baseStyle,
     margin: `0 0 ${type.paraGap}px`,
-    textAlign: 'left',
+    textAlign: baseStyle.textAlign,
   }
   if (isLead) {
     style.fontSize = `${type.bodySize + 1}px`
@@ -744,12 +1010,35 @@ function renderList(block, ctx) {
  * Media, divider, footer
  * ------------------------------------------------------------------ */
 
+function renderDataTable(block, ctx) {
+  const { colors, type } = ctx
+  const narrow = block.columns >= 5
+  const row = (values, head) => node('tr', {}, Array.from({ length: block.columns }, (_, index) => node(head ? 'th' : 'td', {
+    padding: narrow ? '7px 3px' : '9px 7px', textAlign: block.align[index] ?? 'left', verticalAlign: 'top',
+    borderBottom: `1px solid ${colors.border}`, wordBreak: 'break-word',
+    ...(head ? { fontWeight: 700, backgroundColor: colors.card, color: ensureReadable(colors.text, colors.card) } : {}),
+  }, ctx.bodyInline(values[index] ?? ''), head ? { scope: 'col' } : {})))
+  return node('table', {
+    width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', boxSizing: 'border-box',
+    margin: `0 0 ${type.paraGap}px`, fontSize: `${narrow ? 12 : Math.min(type.bodySize, 15)}px`, lineHeight: 1.55,
+    borderTop: `2px solid ${colors.accent}`, borderBottom: `2px solid ${colors.accent}`,
+  }, [node('thead', {}, [row(block.header, true)]), node('tbody', {}, block.rows.map(values => row(values, false)))])
+}
+
 function renderImage(block, ctx) {
   const { design, colors, type, layout } = ctx
   const alt = plainText(block.alt ?? '').trim()
-  const caption = alt === ''
-    ? []
-    : [section({ fontFamily: ctx.titleFont, fontStyle: 'italic', fontSize: '12px', lineHeight: 1.6, color: colors.secondary, textAlign: 'center', marginTop: '8px', letterSpacing: '0.04em' }, text(alt))]
+  const citation = /^(.*?)\s*[｜|]\s*(来源[:：]\s*.+)$/.exec(alt)
+  const renderCaption = (style = {}) => {
+    if (alt === '') return []
+    const captionStyle = { fontFamily: ctx.titleFont, fontStyle: 'italic', fontSize: '12px', lineHeight: 1.6,
+      color: colors.secondary, textAlign: 'center', marginTop: '8px', letterSpacing: '0.04em', ...style }
+    if (citation === null) return [section(captionStyle, text(alt))]
+    return [section(captionStyle, text(citation[1])), section({ ...captionStyle,
+      fontFamily: ctx.bodyFont, fontStyle: 'normal', fontSize: '11px', letterSpacing: '0em', marginTop: '3px', textTransform: undefined,
+    }, text(citation[2]))]
+  }
+  const caption = renderCaption()
   const width = design.decor.imageStyle === 'full' ? 100 : design.decor.imageWidth
   const align = design.decor.imageAlign
   const base = {
@@ -774,17 +1063,17 @@ function renderImage(block, ctx) {
     case 'polaroid':
       return wrap({ background: '#FFFFFF', padding: '10px 10px 12px', boxShadow: '0 8px 22px rgba(0, 0, 0, 0.12)', borderRadius: '4px' }, [
         image({ src: block.src, alt }, base),
-        ...(alt === '' ? [] : [section({ fontSize: '12px', lineHeight: 1.6, color: colors.secondary, textAlign: 'center', marginTop: '10px', fontFamily: ctx.titleFont, fontStyle: 'italic' }, text(alt))]),
+        ...renderCaption({ marginTop: '10px', letterSpacing: undefined }),
       ])
     case 'plate':
       return wrap({ background: colors.card, padding: '10px 10px 12px', borderTop: `3px solid ${colors.accent}`, borderBottom: `1px solid ${colors.border}` }, [
         image({ src: block.src, alt }, base),
-        ...(alt === '' ? [] : [section({ fontSize: '11px', lineHeight: 1.6, color: colors.secondary, textAlign: 'center', marginTop: '10px', letterSpacing: '0.12em', textTransform: 'uppercase' }, text(alt))]),
+        ...renderCaption({ fontFamily: ctx.bodyFont, fontStyle: 'normal', fontSize: '11px', marginTop: '10px', letterSpacing: '0.12em', textTransform: 'uppercase' }),
       ])
     case 'full':
       return section({ margin: `0 ${-layout.paddingX}px ${type.paraGap + 2}px` }, [
         image({ src: block.src, alt }, { ...base, display: 'block' }),
-        ...(alt === '' ? [] : [section({ fontSize: '12px', lineHeight: 1.6, color: colors.secondary, textAlign: 'center', marginTop: '8px', fontFamily: ctx.titleFont, fontStyle: 'italic' }, text(alt))]),
+        ...renderCaption({ letterSpacing: undefined }),
       ])
     case 'plain':
     default:
@@ -916,27 +1205,54 @@ function styledRuns(runs, design) {
  * @param {any[]} nodes render tree.
  * @returns {string} self-contained HTML.
  */
-export function serializeNodes(nodes) {
-  return nodes.map(serializeNode).join('')
+export function serializeNodes(nodes, options = {}) {
+  return nodes.map(node => serializeNode(node, options)).join('')
 }
 
-function serializeNode(current) {
+/** Resolve only the typed illustration source into inline CSS. */
+export function articleNodeStyle(current, imageSource = value => value) {
+  const artwork = current.artworkBackground
+  if (!artwork) return current.style
+  const { backgroundImage, backgroundRepeat, backgroundSize, backgroundPosition, ...style } = current.style
+  const source = safeImageSource(imageSource(artwork.src))
+  if (!source) return style
+  const cssSource = source.startsWith('data:') ? source : new URL(source).href
+  return {
+    ...style, backgroundImage: `url("${cssSource}")`,
+    backgroundRepeat: artwork.repeat, backgroundSize: artwork.size, backgroundPosition: artwork.position,
+  }
+}
+
+const INHERITED_DRAFT_STYLES = ['color', 'fontFamily', 'fontSize', 'lineHeight', 'textAlign', 'wordBreak']
+
+function serializeNode(current, options, inherited = {}) {
   if (typeof current === 'string') return escapeHtml(current)
   if (current === null || current === undefined) return ''
-  if (current.tag === 'img') {
-    const attrs = Object.entries(current.attrs ?? {})
-      .filter(([, value]) => value !== undefined && value !== null && value !== '')
-      .map(([key, value]) => ` ${key}="${escapeHtml(value)}"`)
-      .join('')
-    return `<img${attrs} style="${styleToCss(current.style)}">`
-  }
   if (current.tag === 'br') return '<br>'
-  const children = current.children.map(serializeNode).join('')
-  const attrs = Object.entries(current.attrs ?? {})
-    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+  let style = articleNodeStyle(current, options.imageSource)
+  let nextInherited = inherited
+  if (options.compact === true) {
+    style = { ...style }
+    nextInherited = { ...inherited }
+    const inheritsDefaults = current.tag === 'section' || current.tag === 'span'
+    for (const key of INHERITED_DRAFT_STYLES) {
+      const value = style[key]
+      if (value === undefined || value === null || value === '') continue
+      if (inheritsDefaults && value === inherited[key]) delete style[key]
+      nextInherited[key] = value
+    }
+  }
+  const css = styleToCss(style)
+  const styleAttr = options.compact && css === '' ? '' : ` style="${escapeHtml(css)}"`
+  const attributes = current.tag === 'img' && options.imageSource !== undefined
+    ? { ...current.attrs, src: options.imageSource(current.attrs?.src) } : current.attrs
+  const attrs = Object.entries(attributes ?? {})
+    .filter(([key, value]) => value !== undefined && value !== null && (value !== '' || (key === 'alt' && current.tag === 'img')))
     .map(([key, value]) => ` ${key}="${escapeHtml(value)}"`)
     .join('')
-  return `<${current.tag}${attrs} style="${styleToCss(current.style)}">${children}</${current.tag}>`
+  if (current.tag === 'img') return `<img${attrs}${styleAttr}>`
+  const children = current.children.map(child => serializeNode(child, options, nextInherited)).join('')
+  return `<${current.tag}${attrs}${styleAttr}>${children}</${current.tag}>`
 }
 
 /**
@@ -945,15 +1261,15 @@ function serializeNode(current) {
  * @param {Function} h React.createElement.
  * @returns {any[]} React children.
  */
-export function nodesToReact(nodes, h) {
+export function nodesToReact(nodes, h, decorate) {
   return nodes.map((current, index) => {
     if (typeof current === 'string') return current
     if (current === null || current === undefined) return null
-    const props = { key: index, ...(current.attrs ?? {}), style: reactStyle(current.style) }
-    if (current.tag === 'img') {
-      return h('img', { ...props, loading: 'lazy', decoding: 'async' })
-    }
-    return h(current.tag, props, ...nodesToReact(current.children, h))
+    const props = { key: index, ...(current.attrs ?? {}), style: reactStyle(articleNodeStyle(current)) }
+    const element = current.tag === 'img'
+      ? h('img', { ...props, src: props.src || undefined, loading: 'lazy', decoding: 'async' })
+      : h(current.tag, props, ...nodesToReact(current.children, h, decorate))
+    return Number.isInteger(current.sourceIndex) && decorate !== undefined ? decorate(element, current.sourceIndex) : element
   })
 }
 
@@ -998,19 +1314,49 @@ export function escapeHtml(value) {
  * @returns {string[]} data URLs in document order.
  */
 export function collectDataImages(nodes) {
-  const found = []
+  return collectArticleImages(nodes).filter(src => src.startsWith('data:image/'))
+}
+
+export function isWechatImage(source) {
+  try {
+    return ['mmbiz.qpic.cn', 'mmbiz.qlogo.cn', 'wx.qlogo.cn'].includes(new URL(source).hostname)
+  } catch { return false }
+}
+
+export function collectRemoteImages(nodes) {
+  return collectArticleImages(nodes).filter(src => /^https?:\/\//i.test(src) && !isWechatImage(src))
+}
+
+export function collectArticleImages(nodes) {
+  const found = new Set()
   const walk = list => {
     for (const current of list) {
       if (typeof current === 'string' || !current) continue
       if (current.tag === 'img') {
-        const src = current.attrs?.src
-        if (typeof src === 'string' && src.startsWith('data:image/')) found.push(src)
+        found.add(current.attrs?.src || '')
       }
+      if (current.artworkBackground) found.add(current.artworkBackground.src)
       walk(current.children ?? [])
     }
   }
   walk(nodes)
-  return found
+  return [...found]
+}
+
+/** The draft API measures the serialized HTML, including tags and styles. */
+export function measureDraftHtml(html) {
+  let characters = 0
+  for (const _character of html) characters += 1
+  const bytes = new TextEncoder().encode(html).length
+  return { characters, bytes, tooLarge: characters >= 20000 || bytes >= 1024 * 1024 }
+}
+
+/** Lower bound and a typical CDN estimate, before making any upload request. */
+export function estimateWechatDraft(nodes) {
+  const count = imageSource => measureDraftHtml(serializeNodes(nodes, { compact: true, imageSource }))
+  const minimum = count(src => isWechatImage(src) ? src : '')
+  const estimate = count(src => !src || isWechatImage(src) ? src : `https://mmbiz.qpic.cn/mmbiz_jpg/${'0'.repeat(120)}/0`)
+  return { minimum, estimate }
 }
 
 /**
@@ -1025,6 +1371,9 @@ export function rewriteImageSources(nodes, mapping) {
       if (current.tag === 'img') {
         const src = current.attrs?.src
         if (typeof src === 'string' && mapping.has(src)) current.attrs.src = mapping.get(src)
+      }
+      if (mapping.has(current.artworkBackground?.src)) {
+        current.artworkBackground.src = mapping.get(current.artworkBackground.src)
       }
       walk(current.children ?? [])
     }

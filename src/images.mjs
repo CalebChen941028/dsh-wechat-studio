@@ -9,6 +9,8 @@
  * to inline data URLs so the editor still works.
  */
 
+import { hasStudioStorage, withStudioStorage } from './studio-storage.mjs'
+
 const DB_NAME = 'dsh-wechat-studio-images'
 const STORE_NAME = 'images'
 const REF_PREFIX = 'wsimg://'
@@ -56,7 +58,7 @@ function openDb() {
 }
 
 /** Run one transaction and swallow storage errors (the cache still serves the session). */
-async function withStore(mode, run) {
+async function withLocalImageStore(mode, run) {
   const db = await openDb()
   if (db === null) return null
   return new Promise((resolve) => {
@@ -70,12 +72,16 @@ async function withStore(mode, run) {
         request.onerror = () => { result = null }
       }
       tx.oncomplete = () => resolve(result)
-      tx.onerror = () => resolve(result)
-      tx.onabort = () => resolve(result)
+      tx.onerror = tx.onabort = () => resolve(null)
     } catch {
       resolve(null)
     }
   })
+}
+
+function withStore(mode, run) {
+  if (hasStudioStorage()) return withStudioStorage(STORE_NAME, run).catch(() => null)
+  return withLocalImageStore(mode, run)
 }
 
 /** Load every stored image into the in-memory cache. */
@@ -87,6 +93,14 @@ export function loadImages() {
     for (const row of rows) {
       if (row !== null && typeof row === 'object' && typeof row.id === 'string' && typeof row.dataUrl === 'string') {
         cache.set(row.id, row)
+      }
+    }
+    if (hasStudioStorage()) {
+      const previous = await withLocalImageStore('readonly', store => store.getAll())
+      for (const row of previous ?? []) {
+        if (!row?.id || !row?.dataUrl || cache.has(row.id)) continue
+        cache.set(row.id, row)
+        await withStore('readwrite', store => store.put(row))
       }
     }
     return true
@@ -188,28 +202,35 @@ export async function materializeInlineImages(text, meta = {}) {
 }
 
 /**
- * Delete images not referenced by any draft text. Runs after drafts change so
- * deleted files do not keep IndexedDB space forever.
- * @param {string[]} texts current draft Markdown texts.
+ * Delete old unreferenced imports. The caller includes draft and restore history.
+ * @param {string[]} texts retained Markdown.
+ * @param {{ olderThan?: number }} options cutoff for newly imported files.
  * @returns {Promise<number>} number of removed images.
  */
-export async function pruneImages(texts) {
+export async function pruneImages(texts, { olderThan = Infinity } = {}) {
+  // A separate panel can hold a reference in its unsaved history.
+  if (hasStudioStorage()) return 0
   const referenced = new Set()
   for (const text of texts) for (const id of collectImageRefIds(text)) referenced.add(id)
-  const stale = [...cache.keys()].filter(id => !referenced.has(id))
+  const stale = [...cache.values()]
+    .filter(row => row.kind !== 'library' && row.createdAt < olderThan && !referenced.has(row.id))
+    .map(row => row.id)
   if (stale.length === 0) return 0
-  for (const id of stale) cache.delete(id)
   const db = await openDb()
-  if (db !== null) {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite')
-      const store = tx.objectStore(STORE_NAME)
-      for (const id of stale) store.delete(id)
-      await new Promise((resolve) => { tx.oncomplete = resolve; tx.onerror = resolve; tx.onabort = resolve })
-    } catch {
-      // Cache cleanup is enough for this session.
-    }
+  if (db === null) return 0
+  try {
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const store = tx.objectStore(STORE_NAME)
+    for (const id of stale) store.delete(id)
+    const saved = await new Promise(resolve => {
+      tx.oncomplete = () => resolve(true)
+      tx.onerror = tx.onabort = () => resolve(false)
+    })
+    if (!saved) return 0
+  } catch {
+    return 0
   }
+  for (const id of stale) cache.delete(id)
   return stale.length
 }
 
@@ -218,14 +239,19 @@ export async function pruneImages(texts) {
 export async function listImages() {
   const rows = await withStore('readonly', store => store.getAll())
   if (!Array.isArray(rows)) return []
-  return rows
-    .filter(row => row && typeof row.id === 'string' && typeof row.dataUrl === 'string')
+  const valid = rows.filter(row => row && typeof row.id === 'string' && typeof row.dataUrl === 'string')
+  for (const row of valid) cache.set(row.id, row)
+  return valid
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
 }
 
 /** Delete one stored image and drop it from the cache. */
 export async function deleteImage(id) {
+  const result = await withStore('readwrite', store => {
+    store.delete(id)
+    return store.count()
+  })
+  if (result === null) return false
   cache.delete(id)
-  const result = await withStore('readwrite', store => store.delete(id))
-  return result !== null
+  return true
 }
