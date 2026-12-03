@@ -1,7 +1,7 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from '@modelcontextprotocol/ext-apps'
-import { AiError, prepareAiEdit, readAiEditResult } from '../host/ai.js'
+import { AiError, prepareAiEdit, requestAiEdit } from '../host/ai.js'
 import { READ_ACTIONS, READ_TOOL, STORAGE_TOOL, WRITE_TOOL } from './protocol.mjs'
 
 const app = new App({ name: 'wechat-studio', version: STUDIO_VERSION }, {}, { autoResize: false })
@@ -71,12 +71,12 @@ globalThis.wechatStudioHost = {
         { type: 'text', text: `正文第 ${item.index} 块的缩略图` },
         { type: 'image', mimeType: 'image/jpeg', data: item.data },
       ])
-      const sample = async content => {
+      const sample = async (attempt, content) => {
         try {
           return await app.createSamplingMessage({
-            systemPrompt: request.system,
+            systemPrompt: attempt.system,
             messages: [{ role: 'user', content }],
-            maxTokens: request.maxTokens, includeContext: 'none',
+            maxTokens: attempt.maxTokens, includeContext: 'none',
           }, requestOptions)
         } catch (failure) {
           if (!requestOptions.signal?.aborted && /timed out|timeout|deadline exceeded/i.test(failure.message)) {
@@ -85,20 +85,22 @@ globalThis.wechatStudioHost = {
           throw failure
         }
       }
-      const prompt = { type: 'text', text: request.prompt }
       let usedThumbnails = thumbnails.length > 0
-      let result
-      try {
-        result = await sample(usedThumbnails ? [prompt, ...thumbnails] : prompt)
-      } catch (failure) {
-        if (!usedThumbnails || requestOptions.signal?.aborted || !/image|vision|modality|图片|视觉|多模态/i.test(failure.message)) throw failure
-        usedThumbnails = false
-        result = await sample(prompt)
-      }
-      if (result.stopReason === 'maxTokens') throw new AiError('response-truncated', '模型输出被截断，请缩小排版范围后重试。')
-      const content = Array.isArray(result.content) ? result.content : [result.content]
-      return { ...readAiEditResult(content.filter(item => item?.type === 'text').map(item => item.text).join(''), request, { model: result.model }),
-        ...(thumbnails.length > 0 ? { usedThumbnails } : {}) }
+      const edited = await requestAiEdit(request, async attempt => {
+        const prompt = { type: 'text', text: attempt.prompt }
+        let result
+        try {
+          result = await sample(attempt, usedThumbnails ? [prompt, ...thumbnails] : prompt)
+        } catch (failure) {
+          if (!usedThumbnails || requestOptions.signal?.aborted || !/image|vision|modality|图片|视觉|多模态/i.test(failure.message)) throw failure
+          usedThumbnails = false
+          result = await sample(attempt, prompt)
+        }
+        if (result.stopReason === 'maxTokens') throw new AiError('response-truncated', '模型输出被截断，请缩小排版范围后重试。')
+        const content = Array.isArray(result.content) ? result.content : [result.content]
+        return { output: content.filter(item => item?.type === 'text').map(item => item.text).join(''), model: { model: result.model } }
+      })
+      return { ...edited, ...(thumbnails.length > 0 ? { usedThumbnails } : {}) }
     }
     const name = READ_ACTIONS.includes(action) ? READ_TOOL : WRITE_TOOL
     const response = await app.callServerTool({ name, arguments: { action, payload } }, requestOptions)

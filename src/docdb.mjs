@@ -14,11 +14,14 @@ const DOC_SNAPSHOT_STORE = 'snapshots'
 const DOC_LEDGER_STORE = 'ledger'
 const DOC_SNIPPET_STORE = 'snippets'
 const DOC_STYLE_STORE = 'styleEvents'
+const DOC_CHAT_STORE = 'aiMessages'
+const DOC_DESIGN_STYLE_STORE = 'designStyles'
 const DOC_ROW_ID = 'docs'
 
 let docDbPromise
 let studioDocRevision
 let studioActiveId = ''
+let docStateUpdatedAt = 0
 let studioDocWrite = Promise.resolve()
 
 function hasDocIndexedDb() {
@@ -34,7 +37,7 @@ function openDocDb() {
   docDbPromise = new Promise((resolve) => {
     if (!hasDocIndexedDb()) { resolve(null); return }
     let request
-    try { request = indexedDB.open(DOC_DB_NAME, 5) } catch { resolve(null); return }
+    try { request = indexedDB.open(DOC_DB_NAME, 6) } catch { resolve(null); return }
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains(DOC_STORE_NAME)) db.createObjectStore(DOC_STORE_NAME, { keyPath: 'id' })
@@ -42,6 +45,8 @@ function openDocDb() {
       if (!db.objectStoreNames.contains(DOC_LEDGER_STORE)) db.createObjectStore(DOC_LEDGER_STORE, { keyPath: 'id' })
       if (!db.objectStoreNames.contains(DOC_SNIPPET_STORE)) db.createObjectStore(DOC_SNIPPET_STORE, { keyPath: 'id' })
       if (!db.objectStoreNames.contains(DOC_STYLE_STORE)) db.createObjectStore(DOC_STYLE_STORE, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(DOC_CHAT_STORE)) db.createObjectStore(DOC_CHAT_STORE, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(DOC_DESIGN_STYLE_STORE)) db.createObjectStore(DOC_DESIGN_STYLE_STORE, { keyPath: 'id' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => resolve(null)
@@ -77,7 +82,7 @@ function withDocStore(mode, run, storeName = DOC_STORE_NAME) {
 }
 
 export function studioDocLocation() {
-  return { activeId: studioActiveId, exists: studioDocRevision > 0 }
+  return { activeId: studioActiveId, exists: studioDocRevision > 0, updatedAt: docStateUpdatedAt }
 }
 
 /** Load stored drafts; null when IndexedDB is unavailable or empty. */
@@ -87,9 +92,10 @@ export async function loadDocsFromDb() {
   let row = await withDocStore('readonly', store => store.get(DOC_ROW_ID))
   if (hosted && row !== null) {
     studioDocRevision = row?.revision ?? 0
-    studioActiveId = row?.activeId ?? ''
     if (row === undefined) row = await withLocalDocStore('readonly', store => store.get(DOC_ROW_ID))
   }
+  studioActiveId = row?.activeId ?? ''
+  docStateUpdatedAt = Number(row?.updatedAt) || 0
   if (!Array.isArray(row?.items)) return null
   const items = row.items.filter(entry => entry && typeof entry.id === 'string' && typeof entry.text === 'string')
   return items.length === 0 ? null : items
@@ -118,6 +124,40 @@ export async function saveDocsToDb(items, activeId) {
 /** Remove the stored draft array (not used by normal flows). */
 export async function clearDocsDb() {
   await withDocStore('readwrite', store => store.delete(DOC_ROW_ID))
+}
+
+let aiMessageSequence = 0
+
+export function createAiMessage(docId, message) {
+  const time = Date.now().toString(36).padStart(9, '0')
+  const sequence = (aiMessageSequence++).toString(36).padStart(5, '0')
+  const nonce = Math.random().toString(36).slice(2, 9)
+  return { ...message, id: `${docId}/${time}-${sequence}-${nonce}` }
+}
+
+export async function listAiMessages(docId) {
+  const prefix = `${docId}/`
+  const rows = await withDocStore('readonly', store => hasStudioStorage()
+    ? store.getAllByPrefix(prefix)
+    : store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`)), DOC_CHAT_STORE)
+  return Array.isArray(rows) ? rows : null
+}
+
+export async function saveAiMessage(message) {
+  return Boolean(await withDocStore('readwrite', store => store.put(message), DOC_CHAT_STORE))
+}
+
+export async function listDesignStyles() {
+  const rows = await withDocStore('readonly', store => store.getAll(), DOC_DESIGN_STYLE_STORE)
+  return Array.isArray(rows) ? rows.sort((a, b) => b.createdAt - a.createdAt) : null
+}
+
+export async function saveDesignStyle(style) {
+  return Boolean(await withDocStore('readwrite', store => store.put(style), DOC_DESIGN_STYLE_STORE))
+}
+
+export async function deleteDesignStyle(id) {
+  return (await withDocStore('readwrite', store => store.delete(id), DOC_DESIGN_STYLE_STORE)) !== null
 }
 
 /** Markdown that can still be opened or restored, including in another tab. */

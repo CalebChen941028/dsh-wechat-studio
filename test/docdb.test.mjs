@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { indexedDB as fakeIndexedDB } from 'fake-indexeddb'
+import { indexedDB as fakeIndexedDB, IDBKeyRange } from 'fake-indexeddb'
 
 globalThis.indexedDB = fakeIndexedDB
+globalThis.IDBKeyRange = IDBKeyRange
 
-const { saveDocsToDb, loadDocsFromDb, saveSnapshot, listSnapshots, clearSnapshots, appendLedgerEvent, listLedgerEvents, saveSnippet, listSnippets, deleteSnippet, appendStyleEvent, listStyleEvents, clearStyleEvents } = await import('../src/docdb.mjs')
+const { saveDocsToDb, loadDocsFromDb, saveSnapshot, listSnapshots, clearSnapshots, appendLedgerEvent, listLedgerEvents, saveSnippet, listSnippets, deleteSnippet, appendStyleEvent, listStyleEvents, clearStyleEvents, createAiMessage, listAiMessages, saveAiMessage } = await import('../src/docdb.mjs')
 
 test('saveDocsToDb / loadDocsFromDb 保留顺序与长正文', async () => {
   const longText = '长文正文。'.repeat(12000)
@@ -28,6 +29,16 @@ test('saveDocsToDb / loadDocsFromDb 保留顺序与长正文', async () => {
 test('saveDocsToDb 拒绝非数组输入', async () => {
   assert.equal(await saveDocsToDb(null), false)
   assert.equal(await saveDocsToDb({ id: 'x' }), false)
+})
+
+test('对话按稿件读取，同毫秒内的消息按创建顺序排列', async () => {
+  const instruction = createAiMessage('draft-a', { role: 'user', content: '背景用淡蓝纸纹' })
+  const reply = createAiMessage('draft-a', { role: 'assistant', content: '已改为淡蓝纸纹' })
+  const other = createAiMessage('draft-a1', { role: 'user', content: '另一篇稿件的排版要求' })
+  assert.equal(await saveAiMessage(reply), true)
+  await Promise.all([saveAiMessage(other), saveAiMessage(instruction)])
+  assert.deepEqual(await listAiMessages('draft-a'), [instruction, reply])
+  assert.deepEqual(await listAiMessages('draft-a1'), [other])
 })
 
 

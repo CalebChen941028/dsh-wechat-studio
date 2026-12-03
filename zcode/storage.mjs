@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-export const STUDIO_STORES = ['state', 'snapshots', 'ledger', 'snippets', 'styleEvents', 'images']
+export const STUDIO_STORES = ['state', 'snapshots', 'ledger', 'snippets', 'styleEvents', 'images', 'aiMessages', 'designStyles']
 
 export function createZCodeStorage(dataDir, workspace) {
   let db
@@ -40,6 +40,8 @@ export function createZCodeStorage(dataDir, workspace) {
         switch (operation.type) {
           case 'get': return get(operation.id)
           case 'getAll': return connection.prepare('SELECT value FROM entries WHERE store = ?').all(store).map(row => JSON.parse(row.value))
+          case 'getAllByPrefix': return connection.prepare('SELECT value FROM entries WHERE store = ? AND id >= ? AND id < ? ORDER BY id')
+            .all(store, operation.prefix, `${operation.prefix}\uffff`).map(row => JSON.parse(row.value))
           case 'count': return connection.prepare('SELECT count(*) AS total FROM entries WHERE store = ?').get(store).total
           case 'delete':
             connection.prepare('DELETE FROM entries WHERE store = ? AND id = ?').run(store, operation.id)

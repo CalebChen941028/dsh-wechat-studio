@@ -45,7 +45,7 @@ test('ZCode 安装目录提供独立的 MCP Apps 页面、Agent 工具和发布�
   }
 })
 
-test('ZCode 侧栏重建后恢复草稿和图片，旧面板无法覆盖新修订', async () => {
+test('ZCode 侧栏重建后恢复草稿、图片、对话和收藏风格，旧面板无法覆盖新修订', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'wechat-studio-zcode-'))
   const server = resolve('dist/zcode-marketplace/plugins/wechat-studio/server.cjs')
   const connect = async () => {
@@ -64,10 +64,18 @@ test('ZCode 侧栏重建后恢复草稿和图片，旧面板无法覆盖新修�
     assert.deepEqual((await call(first, 'state', { type: 'put', row: doc })).structuredContent.values, [1])
     const image = { id: 'stored', dataUrl: 'data:image/png;base64,aW1hZ2U=' }
     await call(first, 'images', { type: 'put', row: image })
+    const instruction = { id: 'single/1', role: 'user', content: '改成淡蓝纸纹' }
+    const reply = { id: 'single/2', role: 'assistant', content: '标题改用青色线条' }
+    const other = { id: 'single-copy/1', role: 'user', content: '另一篇稿件' }
+    await call(first, 'aiMessages', ...[reply, other, instruction].map(row => ({ type: 'put', row })))
+    const style = { id: 'style-a', name: '淡蓝纸纹', spec: { palette: { bg: '#EDF4FA' } } }
+    await call(first, 'designStyles', { type: 'put', row: style })
     await first.close()
     first = undefined
     second = await connect()
     assert.deepEqual((await call(second, 'images', { type: 'get', id: image.id })).structuredContent.values, [image])
+    assert.deepEqual((await call(second, 'aiMessages', { type: 'getAllByPrefix', prefix: 'single/' })).structuredContent.values, [[instruction, reply]])
+    assert.deepEqual((await call(second, 'designStyles', { type: 'getAll' })).structuredContent.values, [[style]])
     assert.deepEqual((await call(second, 'state', { type: 'get', id: doc.id })).structuredContent.values, [{ ...doc, revision: 1 }])
     const stale = await call(second, 'state', { type: 'put', row: { ...doc, items: [] } })
     assert.equal(stale.structuredContent.code, 'storage-conflict')

@@ -1,6 +1,55 @@
 /** Brand kit: portable theme presets, favorites, house style and snippets. */
 
+import { composeDesign, customDesignFromLegacy, normalizeCustomDesign } from './engine.mjs'
+
 export const BRAND_KIT_VERSION = 1
+
+const REUSABLE_ARTWORK = ['page', 'headings', 'divider']
+const REUSABLE_DECOR = ['titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle']
+const REUSABLE_OPTIONS = ['dropCap', 'lead', 'imageWidth', 'imageAlign']
+const REUSABLE_GAPS = ['sectionGap', 'titleGap']
+const STYLE_OVERRIDES = new Set(['accent', 'bg', 'bgStyle', 'ornament', 'titleSize', 'titleTracking', 'bodySize', 'lineHeight',
+  'letterSpacing', 'paraGap', 'paddingX', ...REUSABLE_GAPS, ...REUSABLE_DECOR, ...REUSABLE_OPTIONS])
+
+function pickDesignFields(source, keys) {
+  return Object.fromEntries(keys.filter(key => source?.[key] !== undefined).map(key => [key, source[key]]))
+}
+
+export function createDesignStyle(name, stored) {
+  const design = composeDesign(stored)
+  const createdAt = Date.now()
+  return {
+    id: `design-${createdAt.toString(36)}-${Math.random().toString(36).slice(2, 9)}`,
+    createdAt, name: name.trim().slice(0, 24),
+    gaps: pickDesignFields(design.layout, REUSABLE_GAPS),
+    spec: {
+      palette: pickDesignFields(design.colors, ['bg', 'card', 'text', 'secondary', 'accent', 'accentSoft', 'border']),
+      type: { ...design.type, paddingX: design.layout.paddingX },
+      surface: pickDesignFields(design.surface, ['pattern', 'ornament']),
+      ...pickDesignFields(design.decor, REUSABLE_DECOR),
+      options: pickDesignFields(design.decor, REUSABLE_OPTIONS),
+      blueprint: { artwork: pickDesignFields(design.blueprint?.artwork, REUSABLE_ARTWORK) },
+    },
+  }
+}
+
+export function applyDesignStyle(stored, preset) {
+  const style = normalizeCustomDesign(preset?.spec)
+  if (style === null) return stored
+  const current = normalizeCustomDesign(customDesignFromLegacy(stored))
+  const currentArtwork = Object.entries(current.blueprint.artwork ?? {}).filter(([key]) => !REUSABLE_ARTWORK.includes(key))
+  return {
+    custom: { ...current, name: preset.name, palette: style.palette, type: style.type, surface: style.surface,
+      ...pickDesignFields(style, REUSABLE_DECOR),
+      options: { ...current.options, ...pickDesignFields(style.options, REUSABLE_OPTIONS) },
+      blueprint: { ...current.blueprint, artwork: { ...Object.fromEntries(currentArtwork), ...pickDesignFields(style.blueprint.artwork, REUSABLE_ARTWORK) } },
+    },
+    overrides: {
+      ...Object.fromEntries(Object.entries(stored?.overrides ?? {}).filter(([key]) => !STYLE_OVERRIDES.has(key))),
+      ...pickDesignFields(preset.gaps, REUSABLE_GAPS),
+    },
+  }
+}
 
 /** Build a stable, serializable brand kit from app state. */
 export function createBrandKit({ favorites = [], recent = [], dnaPresets = [], styleGuide = null, snippets = [] } = {}) {

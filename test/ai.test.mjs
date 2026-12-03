@@ -16,9 +16,10 @@ function fakeContext({ selection = { provider: 'deepseek-official', model: 'deep
     },
     async *stream(options) {
       calls.push(options)
-      for (let index = 0; index < chunks.length; index += 1) {
+      const response = typeof chunks === 'function' ? chunks(calls.length) : chunks
+      for (let index = 0; index < response.length; index += 1) {
         if (index === failAt) throw new Error('socket hang up')
-        yield chunks[index]
+        yield response[index]
       }
     },
   }
@@ -121,6 +122,44 @@ test('aiEdit falls back to plain reply when the model does not return JSON', asy
   const result = await createAiEditor({ ctx }).edit({ instruction: '给点建议', text: ARTICLE })
   assert.equal(result.parseError, true)
   assert.match(result.reply, /再短一点/)
+})
+
+test('排版输出不完整时自动重试一次，继续使用原稿与视觉要求', async () => {
+  const instruction = '只排版，整页加青色纸纹。'
+  const { ctx, calls } = fakeContext({ chunks: attempt => attempt === 1
+    ? [{ type: 'text-delta', text: '{"reply":"已绘制","design":{"custom":{' }]
+    : jsonReply({ reply: '加了浅青色纸纹', text: '模型不应覆盖原稿', design: { custom: { surface: { pattern: 'paper' } } } }) })
+  const result = await createAiEditor({ ctx }).edit({ purpose: 'layout', instruction, text: ARTICLE })
+  assert.equal(calls.length, 2)
+  assert.match(calls[1].messages[0].content[0].text, /上次返回的版式无效/)
+  assert.ok(calls[1].messages[0].content[0].text.includes(instruction))
+  assert.ok(calls[1].messages[0].content[0].text.includes(ARTICLE))
+  assert.equal(result.design.custom.surface.pattern, 'paper')
+  assert.equal(result.text, undefined)
+
+  const broken = fakeContext({ chunks: jsonReply({ reply: '没有设计' }) })
+  await assert.rejects(createAiEditor(broken).edit({ purpose: 'layout', instruction, text: ARTICLE }), { code: 'invalid-layout-response' })
+  assert.equal(broken.calls.length, 2)
+})
+
+test('识别少一层封装的版式，微调时沿用现有正文和装饰', async () => {
+  const prior = { surface: { pattern: 'paper' }, titleStyle: 'ribbon', palette: { bg: '#E5E7E1' } }
+  for (const partial of [{ custom: { palette: { bg: '#F5F4EF' } } }, { design: { palette: { bg: '#F5F4EF' } } }]) {
+    const { ctx, calls } = fakeContext({ chunks: jsonReply({ reply: '调浅了纸色', ...partial }) })
+    const result = await createAiEditor({ ctx }).edit({ purpose: 'layout', mode: 'refine', instruction: '版式背景调浅', text: ARTICLE, design: { custom: prior } })
+    assert.equal(result.design.custom.palette.bg, '#F5F4EF')
+    assert.equal(result.design.custom.surface.pattern, 'paper')
+    assert.equal(result.design.custom.titleStyle, 'ribbon')
+    assert.equal(result.text, undefined)
+    assert.equal(calls.length, 1)
+  }
+})
+
+test('解析正文里保留 Markdown 代码围栏的完整 JSON 回复', async () => {
+  const markdown = '# 代码示例\n\n```js\nconst count = 1\n```'
+  const { ctx } = fakeContext({ chunks: jsonReply({ reply: '缩短标题', text: markdown }) })
+  const result = await createAiEditor({ ctx }).edit({ instruction: '缩短标题', text: ARTICLE })
+  assert.equal(result.text, markdown)
 })
 
 test('aiEdit reports an actionable error when the model fails', async () => {

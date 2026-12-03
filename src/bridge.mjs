@@ -186,6 +186,25 @@ export async function copyRichHtml(html) {
   }
 }
 
+export async function copyPlainText(text) {
+  if (typeof navigator.clipboard?.writeText === 'function') {
+    try { await navigator.clipboard.writeText(text); return } catch { /* Fall back to the native selection. */ }
+  }
+  const previous = document.activeElement
+  const field = document.createElement('textarea')
+  field.value = text
+  field.readOnly = true
+  field.style.cssText = 'position:fixed;left:-9999px;top:0'
+  document.body.appendChild(field)
+  try {
+    field.select()
+    if (document.execCommand?.('copy') !== true) throw bridgeError('copy-failed', '浏览器拒绝了复制操作')
+  } finally {
+    field.remove()
+    previous?.focus?.({ preventScroll: true })
+  }
+}
+
 /** Trigger a browser download for generated text or bytes. */
 export function downloadFile(filename, content, mimeType) {
   if (globalThis.wechatStudioHost?.download) return globalThis.wechatStudioHost.download(filename, content, mimeType)

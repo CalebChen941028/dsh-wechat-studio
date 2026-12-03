@@ -322,8 +322,10 @@ export function readAiEditResult(output, request, model) {
     const text = parsed.text.replace(/wsimg:\/\/[a-z0-9_-]+/gi, ref => request.embedded.get(ref) ?? ref)
     if (text !== request.sourceText) result.text = text
   }
-  if (!request.copyOnly && parsed.design && typeof parsed.design === 'object' && !Array.isArray(parsed.design)) {
-    readAiDesign(parsed.design, request, result)
+  if (!request.copyOnly) {
+    const design = asAiRecord(parsed.design)
+    const unwrapped = request.layoutOnly && design.custom === undefined && design.themeId === undefined
+    readAiDesign(unwrapped ? { custom: parsed.custom ?? design } : design, request, result)
   }
   if (!request.designOnly && !request.copyOnly && parsed.meta && typeof parsed.meta === 'object' && !Array.isArray(parsed.meta)) {
     const meta = {}
@@ -336,6 +338,23 @@ export function readAiEditResult(output, request, model) {
   }
   if (result.text === undefined && result.design === undefined && result.meta === undefined) result.reply = `${result.reply}（这次没有产生实际修改）`
   return result
+}
+
+export async function requestAiEdit(request, generate) {
+  const read = async attempt => {
+    const { output, model } = await generate(attempt)
+    return readAiEditResult(output, request, model)
+  }
+  try {
+    const result = await read(request)
+    if (!request.layoutOnly || result.design !== undefined) return result
+  } catch (error) {
+    if (!request.layoutOnly || !['response-truncated', 'empty-response'].includes(error.code)) throw error
+  }
+  const retry = await read({ ...request, temperature: 0.3,
+    prompt: `${request.prompt}\n上次返回的版式无效。请重新输出完整的 JSON。只写需要改动的字段，原有字段会沿用。\n格式示例（内容按本次要求填写）：{"reply":"调浅纸色","design":{"custom":{"palette":{"bg":"#F5F4EF"}}}}` })
+  if (retry.design === undefined) throw new AiError('invalid-layout-response', '模型重试后仍未返回可用版式。请缩小改动范围后重试。')
+  return retry
 }
 
 const asAiRecord = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
@@ -449,16 +468,16 @@ async function modelImageContent(ctx, llm, model, images) {
 /** 从模型输出里取出 JSON；容忍代码围栏和前后说明文字。 */
 function parseModelJson(raw) {
   const trimmed = raw.trim()
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed)
-  const candidate = fenced === null ? trimmed : fenced[1].trim()
-  const first = candidate.indexOf('{')
-  const last = candidate.lastIndexOf('}')
-  if (first === -1 || last === -1 || last <= first) return null
-  try {
-    return JSON.parse(candidate.slice(first, last + 1))
-  } catch {
-    return null
+  const candidates = [trimmed, ...Array.from(trimmed.matchAll(/(?:^|\n)```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```(?=[ \t]*(?:\r?\n|$))/gi), match => match[1])]
+  for (const candidate of candidates) {
+    const first = candidate.indexOf('{')
+    const last = candidate.lastIndexOf('}')
+    if (first === -1 || last <= first) continue
+    try {
+      return JSON.parse(candidate.slice(first, last + 1))
+    } catch { /* Try the next complete candidate. */ }
   }
+  return null
 }
 
 function didModelTimeOut(failure) {
@@ -496,47 +515,47 @@ export function createAiEditor({ ctx }) {
         ? 'OpenCode Go 模型响应超时。可以降低推理等级或稍后重试。'
         : '模型响应超时。可以再试一次，或把文章拆短一点。')
       const signal = hooks.signal ? AbortSignal.any([timeout, hooks.signal]) : timeout
-      let output = ''
-      let truncated = false
-      try {
-        for await (const chunk of llm.stream({
-          provider: model.provider,
-          model: model.model,
-          ...(model.reasoningEffort === undefined ? {} : { reasoningEffort: model.reasoningEffort }),
-          ...(sessionId === undefined ? {} : { sessionId }),
-          system: request.system,
-          messages: [{ role: 'user', content: [{ type: 'text', text: request.prompt }, ...imageContent] }],
-          temperature: request.temperature,
-          maxTokens: request.maxTokens,
-          signal,
-        })) {
-          if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') {
-            output += chunk.text
-            if (typeof hooks.onDelta === 'function') hooks.onDelta(output.length)
+      const result = await requestAiEdit(request, async attempt => {
+        let output = ''
+        let truncated = false
+        if (attempt !== request) hooks.onDelta?.(0)
+        try {
+          signal.throwIfAborted()
+          for await (const chunk of llm.stream({
+            provider: model.provider,
+            model: model.model,
+            ...(model.reasoningEffort === undefined ? {} : { reasoningEffort: model.reasoningEffort }),
+            ...(sessionId === undefined ? {} : { sessionId }),
+            system: attempt.system,
+            messages: [{ role: 'user', content: [{ type: 'text', text: attempt.prompt }, ...imageContent] }],
+            temperature: attempt.temperature,
+            maxTokens: attempt.maxTokens,
+            signal,
+          })) {
+            if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') {
+              output += chunk.text
+              hooks.onDelta?.(output.length)
+            } else if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') {
+              const failure = chunk.reason.failure
+              if (didModelTimeOut(failure)) throw timeoutError()
+              throw new AiError('model-failed', `模型返回失败：${failure?.message ?? '未知原因'}`)
+            } else if (chunk?.type === 'finish' && chunk.reason?.kind === 'aborted') {
+              if (timeout.aborted && !hooks.signal?.aborted) throw timeoutError()
+              throw new AiError('ai-aborted', '这次修改被中止了，重新发一次即可。')
+            } else if (chunk?.type === 'finish' && ['max-tokens', 'length', 'max_tokens'].includes(chunk.reason?.kind)) {
+              truncated = true
+            }
           }
-          else if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') {
-            const failure = chunk.reason.failure
-            if (didModelTimeOut(failure)) throw timeoutError()
-            throw new AiError('model-failed', `模型返回失败：${failure?.message ?? '未知原因'}`)
-          } else if (chunk?.type === 'finish' && chunk.reason?.kind === 'aborted') {
-            if (timeout.aborted && !hooks.signal?.aborted) throw timeoutError()
-            throw new AiError('ai-aborted', '这次修改被中止了，重新发一次即可。')
-          } else if (chunk?.type === 'finish' && ['max-tokens', 'length', 'max_tokens'].includes(chunk.reason?.kind)) {
-            truncated = true
-          }
+        } catch (error) {
+          if (error instanceof AiError) throw error
+          if (hooks.signal?.aborted) throw new AiError('ai-aborted', '这次修改已取消。')
+          if (timeout.aborted || didModelTimeOut(error)) throw timeoutError()
+          throw new AiError('model-failed', `模型调用失败：${error instanceof Error ? error.message : String(error)}`)
         }
-      } catch (error) {
-        if (error instanceof AiError) throw error
-        if (hooks.signal?.aborted) throw new AiError('ai-aborted', '这次修改已取消。')
-        if (timeout.aborted || didModelTimeOut(error)) throw timeoutError()
-        throw new AiError('model-failed', `模型调用失败：${error instanceof Error ? error.message : String(error)}`)
-      }
-
-      if (output.trim() === '') throw new AiError('empty-response', '模型没有返回内容，换一句指令再试。')
-      if (truncated) {
-        throw new AiError('response-truncated', '模型输出被截断。可以缩小排版范围，或把文章拆成两段再试。')
-      }
-      return { ...readAiEditResult(output, request, model), ...(request.images.some(item => item.data) ? { usedThumbnails: imageContent.length > 0 } : {}) }
+        if (truncated) throw new AiError('response-truncated', '模型输出被截断。可以缩小排版范围，或把文章拆成两段再试。')
+        return { output, model }
+      })
+      return { ...result, ...(request.images.some(item => item.data) ? { usedThumbnails: imageContent.length > 0 } : {}) }
     },
   }
 }

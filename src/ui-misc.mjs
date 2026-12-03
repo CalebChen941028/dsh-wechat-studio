@@ -156,9 +156,12 @@ const STUDIO_CSS = `
 .ws-tool:hover{background:var(--ws-surface2);color:var(--ws-text);border-color:var(--ws-border)}
 .ws-editor{flex:1;min-height:0;width:100%;padding:14px 16px 24px;border:0;outline:none;resize:none;background:transparent;color:var(--ws-text);font:inherit;font-size:13.5px;line-height:1.9;tab-size:2}
 .ws-editor::placeholder{color:var(--ws-muted)}
-.ws-left-foot{flex:none;display:flex;align-items:center;gap:10px;height:34px;padding:0 14px;border-top:1px solid var(--ws-border);color:var(--ws-muted);font-size:11.5px}
+.ws-left-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:34px;padding:4px 14px;border-top:1px solid var(--ws-border);color:var(--ws-muted);font-size:11.5px}
 .ws-foot-hint{color:var(--ws-brand)}
 .ws-saved{display:inline-flex;align-items:center;gap:4px;color:var(--ws-muted)}
+.ws-saved.error{color:var(--ws-danger)}
+.ws-save-now{white-space:nowrap}
+.ws-save-now:disabled{opacity:.45;cursor:default}
 .ws-mid{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--ws-surface2);position:relative}
 .ws-stage{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:14px;padding:20px 18px 26px}
 .ws-phone{position:relative;width:410px;max-width:100%;flex:none;display:flex;flex-direction:column;max-height:calc(100% - 40px);padding:4px;border-radius:62px;background:linear-gradient(150deg,#55565b 0%,#26272b 26%,#1a1b1e 52%,#2f3035 74%,#5c5d63 100%);box-shadow:0 34px 78px rgba(0,0,0,.30),0 3px 10px rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.18)}
@@ -444,6 +447,8 @@ const STUDIO_CSS = `
 .ws-badge.danger{color:var(--ws-danger);border-color:var(--ws-danger)}
 .ws-publish-actions{display:flex;flex-direction:column;gap:8px}
 .ws-publish-actions .ws-btn{width:100%}
+.ws-publish-settings>summary{padding:10px 12px;border:1px solid var(--ws-border);border-radius:10px;background:var(--ws-surface);color:var(--ws-text);font-size:12px;cursor:pointer}
+.ws-publish-settings[open]>summary{margin-bottom:10px}
 .ws-confirm{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--ws-danger);border-radius:8px;font-size:11.5px;color:var(--ws-text)}
 .ws-confirm .ws-btn{width:100%}
 .ws-draft-preview{border-color:var(--ws-border2);background:var(--ws-surface2)}
@@ -479,12 +484,19 @@ const STUDIO_CSS = `
 .ws-chat{display:flex;flex-direction:column;gap:10px}
 .ws-chat-empty{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px dashed var(--ws-border2);border-radius:10px}
 .ws-chat-empty p{margin:0;font-size:12px;line-height:1.7;color:var(--ws-muted)}
-.ws-chat-list{display:flex;flex-direction:column;gap:8px;max-height:42vh;overflow-y:auto;padding-right:2px}
-.ws-msg{display:flex;flex-direction:column;gap:4px;padding:9px 11px;border-radius:10px;font-size:12.5px;line-height:1.7}
+.ws-chat-history{display:grid;gap:5px;min-width:0}
+.ws-chat-history-actions{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.ws-style-name .ws-input{flex:1;min-width:0}
+.ws-style-swatch{width:10px;height:10px;border-radius:3px;flex:none}
+.ws-chat-list{display:flex;flex-direction:column;gap:8px;max-height:44vh;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:1px 3px}
+.ws-chat-list:focus-visible{outline:2px solid var(--ws-accent);outline-offset:-2px}
+.ws-msg{display:flex;flex:none;flex-direction:column;gap:4px;padding:9px 11px;border-radius:10px;font-size:12.5px;line-height:1.7}
 .ws-msg.user{align-self:flex-end;max-width:92%;background:var(--ws-surface2);border:1px solid var(--ws-border);color:var(--ws-text)}
 .ws-msg.assistant{align-self:flex-start;max-width:96%;background:var(--ws-bg);border:1px solid var(--ws-border);color:var(--ws-text)}
 .ws-msg.error{align-self:stretch;background:color-mix(in srgb,var(--ws-danger) 10%,transparent);border:1px solid var(--ws-danger);color:var(--ws-text)}
 .ws-msg-body{white-space:pre-wrap;word-break:break-word}
+.ws-copy-message{align-self:flex-start;font-size:10.5px}
+.ws-zcode-handoff textarea{width:100%;min-width:0}
 .ws-msg-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:2px}
 .ws-msg-tag{font-size:10.5px;padding:1px 7px;border-radius:99px;background:var(--ws-surface2);color:var(--ws-muted);border:1px solid var(--ws-border)}
 .ws-msg-model{font-size:10.5px;color:var(--ws-muted)}

@@ -13,6 +13,7 @@ const DIAGNOSTICS_KEY = 'dsh.wechat-studio.errors.v1'
 const APPEARANCE_KEY = 'dsh.wechat-studio.appearance.v1'
 const LONG_TEXT_CHUNK_THRESHOLD = 7000
 const DEVICE_KEY = 'dsh.wechat-studio.device.v1'
+let documentWrite = Promise.resolve()
 const SKINS = [
   { id: 'auto', name: t('跟随应用'), hint: t('自动适配深浅') },
   { id: 'light', name: t('浅色玻璃'), hint: t('明亮通透') },
@@ -149,7 +150,7 @@ function createDocument(seedText, design, meta) {
   }
 }
 
-function loadStore() {
+function loadStore(fallback = null) {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw !== null) {
@@ -160,13 +161,14 @@ function loadStore() {
           const remembered = localStorage.getItem(ACTIVE_KEY)
           const preferred = remembered ?? parsed.activeId
           const activeId = docs.some(entry => entry.id === preferred) ? preferred : docs[0].id
-          return { docs, activeId }
+          return { docs, activeId, updatedAt: Number(parsed.updatedAt) || 0 }
         }
       }
     }
   } catch {
     // A corrupt store must not block the panel; fall through to a fresh sample.
   }
+  if (fallback !== null) return fallback
   const sample = createDocument(undefined, undefined, { sample: true })
   return { docs: [sample], activeId: sample.id }
 }
@@ -204,6 +206,16 @@ function serializeDocs(docs) {
   })
 }
 
+function layoutLocks(doc) {
+  return JSON.stringify([doc.meta.lockedHashes ?? [], doc.meta.pinnedLayoutSections ?? []])
+}
+
+function sameLayoutSource(before, after) {
+  return before.text === after.text && before.design === after.design
+    && before.meta.title === after.meta.title && before.meta.author === after.meta.author
+    && before.meta.digest === after.meta.digest && layoutLocks(before) === layoutLocks(after)
+}
+
 function useDocumentStore() {
   const studioStorage = hasStudioStorage()
   const initialRef = React.useRef(null)
@@ -213,11 +225,12 @@ function useDocumentStore() {
   const [past, setPast] = React.useState([])
   const [future, setFuture] = React.useState([])
   const [persistError, setPersistError] = React.useState(false)
+  const [saveStatus, setSaveStatus] = React.useState('loading')
   const [hydrated, setHydrated] = React.useState(false)
   const [storageMode, setStorageMode] = React.useState('local')
   const [remoteNotice, setRemoteNotice] = React.useState(null)
   const [layoutReview, setLayoutReview] = React.useState(null)
-  const savedStudioDocs = React.useRef(null)
+  const saveQueue = React.useRef({ tail: Promise.resolve(), saved: null, latest: null, pending: null, failed: null, mounted: false })
   const channelRef = React.useRef(null)
   const tabIdRef = React.useRef(`tab-${Math.random().toString(36).slice(2, 9)}`)
   const docsRef = React.useRef(docs)
@@ -235,25 +248,36 @@ function useDocumentStore() {
 
   React.useEffect(() => {
     let cancelled = false
-    const initial = initialRef.current
-    loadDocsFromDb().then((stored) => {
+    documentWrite.then(loadDocsFromDb).then((stored) => {
       if (cancelled) return
-      if (Array.isArray(stored) && stored.length > 0) {
+      const first = initialRef.current
+      const refreshed = loadStore(first)
+      const initial = refreshed.updatedAt > (first.updatedAt ?? 0) ? refreshed : first
+      const location = studioDocLocation()
+      const latestLocal = !studioStorage && initial.updatedAt > location.updatedAt
+      if (Array.isArray(stored) && stored.length > 0 && !latestLocal) {
         setDocs(stored)
-        const location = studioDocLocation()
         let remembered = location.activeId
         try { remembered ||= localStorage.getItem(ACTIVE_KEY) ?? '' } catch { /* private mode */ }
         const id = stored.some(entry => entry.id === remembered) ? remembered
           : stored.some(entry => entry.id === initial.activeId) ? initial.activeId : stored[0].id
         setActiveId(current => !studioStorage && stored.some(entry => entry.id === current) ? current : id)
-        if (studioStorage && location.exists) savedStudioDocs.current = { docs: stored, activeId: id }
+        if (!studioStorage || location.exists) saveQueue.current.saved = { docs: stored, activeId: id }
+        setSaveStatus('saved')
         setStorageMode('idb')
         setHydrated(true)
         return
       }
+      if (initial !== first) {
+        setDocs(initial.docs)
+        setActiveId(initial.activeId)
+      }
       saveDocsToDb(serializeDocs(initial.docs), initial.activeId).then((saved) => {
         if (cancelled) return
-        if (studioStorage && saved) savedStudioDocs.current = initial
+        if (saved) {
+          saveQueue.current.saved = initial
+          setSaveStatus('saved')
+        }
         if (studioStorage && !saved) setPersistError(true)
         setStorageMode(saved ? 'idb' : 'local')
         setHydrated(true)
@@ -269,48 +293,68 @@ function useDocumentStore() {
     return () => { cancelled = true }
   }, [studioStorage])
 
+  const saveNow = React.useCallback(() => {
+    const queue = saveQueue.current
+    const job = queue.pending ?? queue.failed
+    if (!job || job !== queue.latest) return queue.tail
+    clearTimeout(job.timer)
+    queue.pending = null
+    queue.failed = null
+    if (queue.mounted) setSaveStatus('writing')
+    const perform = async () => {
+      const cleaned = serializeDocs(job.docs)
+      if (job.hosted) return { saved: await saveDocsToDb(cleaned, job.activeId), mode: 'idb' }
+      if (job.mode === 'idb' && await saveDocsToDb(cleaned, job.activeId)) {
+        try {
+          localStorage.setItem(ACTIVE_KEY, job.activeId)
+          localStorage.removeItem(STORAGE_KEY)
+        } catch { /* The document state was already committed. */ }
+        return { saved: true, mode: 'idb' }
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ docs: cleaned, activeId: job.activeId, updatedAt: Date.now() }))
+      localStorage.setItem(ACTIVE_KEY, job.activeId)
+      return { saved: true, mode: 'local' }
+    }
+    queue.tail = documentWrite = documentWrite.then(perform).catch(() => ({ saved: false, mode: job.mode })).then(({ saved, mode }) => {
+      if (saved) queue.saved = job
+      if (job !== queue.latest) return saved
+      if (!saved) queue.failed = job
+      if (queue.mounted) {
+        setStorageMode(mode)
+        setPersistError(!saved)
+        setSaveStatus(saved ? 'saved' : 'error')
+      }
+      return saved
+    })
+    return queue.tail
+  }, [])
+
   React.useEffect(() => {
+    const queue = saveQueue.current
+    queue.mounted = true
+    const flush = () => { if (queue.pending) void saveNow() }
+    window.addEventListener('pagehide', flush)
+    return () => {
+      queue.mounted = false
+      window.removeEventListener('pagehide', flush)
+      flush()
+    }
+  }, [saveNow])
+
+  React.useLayoutEffect(() => {
     if (!hydrated) return undefined
-    if (studioStorage && savedStudioDocs.current?.docs === docs && savedStudioDocs.current.activeId === activeId) return undefined
-    const timer = setTimeout(() => {
-      const cleaned = serializeDocs(docs)
-      if (studioStorage) {
-        saveDocsToDb(cleaned, activeId).then(saved => {
-          if (saved) savedStudioDocs.current = { docs, activeId }
-          setPersistError(!saved)
-        })
-        return
-      }
-      if (storageMode === 'idb') {
-        saveDocsToDb(cleaned).then((saved) => {
-          if (!saved) {
-            setPersistError(true)
-            setStorageMode('local')
-            return
-          }
-          setPersistError(false)
-          try {
-            localStorage.setItem(ACTIVE_KEY, activeId)
-            localStorage.removeItem(STORAGE_KEY)
-          } catch { /* private mode */ }
-        }).catch(() => {
-          setPersistError(true)
-          setStorageMode('local')
-        })
-        return
-      }
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ docs: cleaned, activeId }))
-        localStorage.setItem(ACTIVE_KEY, activeId)
-        setPersistError(false)
-      } catch {
-        // Quota or privacy mode: the panel keeps working in memory, and the
-        // header shows a warning so the draft is not lost silently.
-        setPersistError(true)
-      }
-    }, 350)
-    return () => clearTimeout(timer)
-  }, [docs, activeId, hydrated, storageMode, studioStorage])
+    const queue = saveQueue.current
+    if (queue.saved?.docs === docs && queue.saved.activeId === activeId && (queue.latest === null || queue.saved === queue.latest)) {
+      setSaveStatus('saved')
+      return undefined
+    }
+    const job = { docs, activeId, mode: storageMode, hosted: studioStorage, timer: setTimeout(saveNow, 350) }
+    queue.latest = job
+    queue.pending = job
+    queue.failed = null
+    setSaveStatus('pending')
+    return () => clearTimeout(job.timer)
+  }, [docs, activeId, hydrated, storageMode, studioStorage, saveNow])
 
   React.useEffect(() => {
     if (studioStorage || typeof BroadcastChannel !== 'function') return undefined
@@ -373,7 +417,8 @@ function useDocumentStore() {
       const meta = keepsDraftLink && entry !== current
         ? { ...next.meta, draftMediaId: entry.meta.draftMediaId, draftArticleCount: entry.meta.draftArticleCount }
         : next.meta
-      return { ...next, meta, updatedAt: now }
+      const changed = { ...next, meta, updatedAt: now }
+      return { ...changed, aiLayouts: sameLayoutSource(entry, changed) ? entry.aiLayouts : undefined }
     }))
   }, [])
 
@@ -392,6 +437,10 @@ function useDocumentStore() {
       : entry))
   }, [])
 
+  const setAiLayouts = React.useCallback((base, aiLayouts) => {
+    setDocs(list => list.map(entry => entry.id === base.id && sameLayoutSource(entry, base) ? { ...entry, aiLayouts } : entry))
+  }, [])
+
   const undo = React.useCallback(() => {
     const stack = pastRef.current
     if (stack.length === 0) return
@@ -400,7 +449,7 @@ function useDocumentStore() {
     setLayoutReview(null)
     setPast(list => list.slice(0, -1))
     setFuture(list => [current, ...list].slice(0, 60))
-    setDocs(list => list.map(entry => (entry.id === current.id ? previous : entry)))
+    setDocs(list => list.map(entry => (entry.id === current.id ? { ...previous, aiLayouts: undefined } : entry)))
   }, [])
 
   const futureRef = React.useRef(future)
@@ -412,7 +461,7 @@ function useDocumentStore() {
     const current = docRef.current
     setFuture(list => list.slice(1))
     setPast(list => [...list, current].slice(-60))
-    setDocs(list => list.map(entry => (entry.id === current.id ? next : entry)))
+    setDocs(list => list.map(entry => (entry.id === current.id ? { ...next, aiLayouts: undefined } : entry)))
   }, [])
 
   const selectDoc = React.useCallback((id) => {
@@ -446,8 +495,8 @@ function useDocumentStore() {
   }, [activeId])
 
   return {
-    docs, doc, activeId, updateDoc, updateDesign, updateMeta, linkWechatDraft,
-    undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError, loading: studioStorage && !hydrated,
+    docs, doc, activeId, updateDoc, updateDesign, updateMeta, linkWechatDraft, setAiLayouts, saveStatus, saveNow,
+    undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError, loading: !hydrated,
     remoteNotice, acceptRemote, dismissRemote: () => setRemoteNotice(null),
     layoutReview: layoutReview?.id === doc?.id ? layoutReview : null, dismissLayoutReview: () => setLayoutReview(null),
     historyTexts: () => [...pastRef.current, ...futureRef.current].map(entry => entry.text),
@@ -888,7 +937,7 @@ function StudioPanel(props) {
       compact && !narrow && rightOpen ? h('div', { className: 'ws-scrim', onClick: () => setRightOpen(false) }) : null,
       h(DesignPanel, {
         store, design, doc, analysis, features, hostStatus, setHostStatus, tab, setTab, toast, parsed, article, selectedBlock,
-        narrow, compact, showClose: narrow || compact, onClose: closeDesign,
+        narrow, compact, visible: narrow ? narrowView === 'design' : rightOpen, showClose: narrow || compact, onClose: closeDesign,
         takeSnapshot, snapshotVersion,
         onLayoutPreview: setLayoutPreview,
         candidateReview,
