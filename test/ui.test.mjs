@@ -5,7 +5,7 @@ import vm from 'node:vm'
 
 import { JSDOM } from 'jsdom'
 import { createCanvas, Image as CanvasImage } from '@napi-rs/canvas'
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { saveDocsToDb, saveSnapshot, appendLedgerEvent } from '../src/docdb.mjs'
 import { editorialArtwork } from '../src/artwork.mjs'
 import { Simulate } from 'react-dom/test-utils'
@@ -58,6 +58,7 @@ async function mountPanel({ width = 1280, hostLanguage, fetchImpl = null, seedDo
     Blob,
     Response,
     indexedDB: idbFactory ?? undefined,
+    IDBKeyRange,
     AbortController,
     AbortSignal,
     BroadcastChannel,
@@ -996,6 +997,7 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
     await click('设计', '.ws-seg button')
     await click('发布', '.ws-tab')
     await waitFor(() => button('保存到草稿箱')?.disabled, '保存仍可提交旧版式')
+    assert.equal(container.querySelector('.ws-publish-quick').nextElementSibling.querySelector('summary').textContent, '公众号与网络')
     assert.match(container.querySelector('.ws-draft-preview').textContent, /正在预览方案 A/)
     assert.equal(button('直接发布').disabled, true)
     assert.equal(submitted, undefined)
@@ -1078,6 +1080,123 @@ test('分发镜的搜一搜场景渲染结果卡', async () => {
   } finally {
     root.unmount()
     dom.window.close()
+  }
+})
+
+test('AI 能翻看、复制和恢复稿件对话及候选，ZCode 超时后可复制请求', async () => {
+  const secondReply = Promise.withResolvers()
+  const requests = []
+  const studioHost = { call: async (action, payload) => {
+    if (action !== 'aiEdit') return { configured: false }
+    requests.push(payload)
+    if (requests.length === 2) await secondReply.promise
+    if (requests.length === 3) throw Object.assign(new Error('ZCode 等待模型超时'), { code: 'zcode-sampling-timeout' })
+    return { reply: requests.length === 1 ? '淡蓝纸纹与细线标题' : '调淡了背景颜色',
+      design: { custom: { name: '雾蓝刊物', palette: { bg: '#F2F7FA' } } } }
+  } }
+  const seedDocs = ['夜读来信', '另一篇稿'].map((title, index) => ({
+    id: `chat-${index}`, text: `# ${title}\n\n窗外的灯亮了。`, createdAt: 1, updatedAt: 1,
+    design: { themeId: 'column', variantId: 'essay', overrides: {} },
+    meta: { title, author: '', digest: '', sourceUrl: '', brand: '' },
+  }))
+  const idbFactory = new IDBFactory()
+  let panel = await mountPanel({ studioHost, seedDocs, idbFactory })
+  const waitFor = async (find, message) => {
+    for (let index = 0; index < 50; index += 1) {
+      const value = find()
+      if (value) return value
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    assert.fail(message)
+  }
+  const button = (name, selector = 'button') => [...panel.container.querySelectorAll(selector)]
+    .find(entry => entry.textContent.trim() === name)
+  const click = async (name, selector) => (await waitFor(() => {
+    const key = button(name, selector)
+    return key && !key.disabled && key
+  }, `按钮不可用：${name}`)).click()
+  const input = text => {
+    const field = panel.container.querySelector('.ws-chat-compose textarea')
+    field.value = text
+    Simulate.change(field)
+  }
+  const draft = async title => {
+    panel.container.querySelector('.ws-doc-current').click()
+    const item = await waitFor(() => [...panel.container.querySelectorAll('.ws-doc-menu button')]
+      .find(entry => entry.querySelector('.ws-doc-name').textContent === title), title)
+    item.click()
+    await waitFor(() => panel.container.querySelector('.ws-doc-current').textContent.trim() === title, title)
+  }
+  try {
+    await click('开始使用', '.ws-modal button')
+    await click('AI', '.ws-tab')
+    input('只排版，背景用淡蓝纸纹')
+    await click('发送')
+    await waitFor(() => button('方案 A'), '方案 A 没有生成')
+    input('背景再淡一点')
+    await click('继续改这版')
+    await waitFor(() => requests.length === 2, '没有发出追问')
+    assert.equal(requests[1].history.map(({ content }) => content).join('|'), '只排版，背景用淡蓝纸纹|淡蓝纸纹与细线标题')
+    const list = panel.container.querySelector('.ws-chat-list')
+    Object.defineProperties(list, { scrollHeight: { value: 1000 }, clientHeight: { value: 320 } })
+    list.scrollTop = 36
+    list.dispatchEvent(new panel.window.Event('scroll'))
+    secondReply.resolve()
+    await waitFor(() => button('方案 B'), '方案 B 没有生成')
+    assert.equal(list.scrollTop, 36)
+    const switchChatTab = async (name) => {
+      await click(name, '.ws-tab')
+      await waitFor(() => button(name, '.ws-tab').classList.contains('on'), `未切到 ${name}`)
+    }
+    await switchChatTab('发布')
+    list.scrollTop = 0
+    await switchChatTab('AI')
+    assert.equal(list.scrollTop, 36, '重开对话时应恢复阅读位置')
+    await click('跳到最新')
+    assert.equal(list.scrollTop, 1000)
+    await switchChatTab('发布')
+    list.scrollTop = 0
+    await switchChatTab('AI')
+    assert.equal(list.scrollTop, 1000, '跟随最新时应滚到底部')
+
+    let clipboard
+    const stubCopy = () => { panel.window.document.execCommand = () => {
+      clipboard = panel.window.document.querySelector('body > textarea[readonly]').value
+      return true
+    } }
+    stubCopy()
+    await click('复制消息', '.ws-msg.assistant .ws-copy-message')
+    assert.equal(clipboard, '淡蓝纸纹与细线标题')
+    await click('复制本稿对话')
+    assert.match(clipboard, /我\n只排版，背景用淡蓝纸纹[\s\S]*AI\n调淡了背景颜色/)
+    await draft('另一篇稿')
+    await waitFor(() => panel.container.querySelector('.ws-chat-empty'), '另一篇稿件读取了错误的对话')
+    assert.equal(button('方案 A'), undefined)
+    await draft('夜读来信')
+    await waitFor(() => panel.container.querySelector('.ws-chat-list')?.textContent.includes('调淡了背景颜色'), '切换草稿丢失消息')
+    assert.ok(button('方案 B'))
+
+    panel.root.unmount()
+    panel.dom.window.close()
+    panel = null
+    panel = await mountPanel({ studioHost, idbFactory })
+    await click('开始使用', '.ws-modal button')
+    await click('AI', '.ws-tab')
+    await waitFor(() => panel.container.querySelector('.ws-chat-list')?.textContent.includes('调淡了背景颜色'), '重新打开侧栏丢失消息')
+    assert.ok(button('方案 B'))
+    assert.equal(button('当前', '.ws-layout-candidates button').getAttribute('aria-pressed'), 'true')
+    const editor = panel.container.querySelector('textarea.ws-editor')
+    editor.value = '# 夜读来信\n\n这是修改后的原稿。'
+    Simulate.change(editor)
+    await waitFor(() => !button('方案 A'), '编辑原稿后旧候选仍在')
+    input('只排版，标题加一笔细线')
+    await click('发送')
+    stubCopy()
+    await click('复制 ZCode 排版请求')
+    assert.match(clipboard, /^\/wechat-layout[\s\S]*标题加一笔细线[\s\S]*这是修改后的原稿。/)
+  } finally {
+    panel?.root.unmount()
+    panel?.dom.window.close()
   }
 })
 

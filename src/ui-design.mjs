@@ -12,10 +12,11 @@ function DesignPanel(props) {
     ),
     h('div', { className: 'ws-panel' },
       h('div', { className: 'ws-pane' + (tab === 'ai' ? '' : ' ws-pane-hidden') },
-        h(AiSection, { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, onLayoutPreview: props.onLayoutPreview,
+        h(AiSection, { key: doc.id, store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, onLayoutPreview: props.onLayoutPreview,
+          visible: props.visible && tab === 'ai',
           onShowPreview: props.onShowPreview, candidateReview: props.candidateReview, onLocateReviewBlock: props.onLocateReviewBlock })),
       h('div', { className: 'ws-pane' + (tab === 'theme' ? '' : ' ws-pane-hidden') },
-        h(ThemeSection, { store, design, analysis, doc, toast })),
+        h(ThemeSection, { store, design, analysis, doc, toast, activePreview: props.activePreview })),
       h('div', { className: 'ws-pane' + (tab === 'type' ? '' : ' ws-pane-hidden') },
         h(TypeSection, { store, design, doc, parsed, article, toast, visible: tab === 'type', onLocateReviewBlock: index => {
           props.activePreview?.showApplied()
@@ -211,22 +212,30 @@ function LayoutReviewCard({ review, busy, onLocate, onRepair }) {
 }
 
 function AiSection(props) {
-  const { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot } = props
+  const { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, visible } = props
   const [messages, setMessages] = React.useState([])
   const [input, setInput] = React.useState('')
-  const [busy, setBusy] = React.useState(false)
+  const [working, setBusy] = React.useState(false)
+  const [historyLoading, setHistoryLoading] = React.useState(true)
+  const [historyError, setHistoryError] = React.useState(false)
+  const [followLatest, setFollowLatest] = React.useState(true)
   const [progress, setProgress] = React.useState(0)
   const [phase, setPhase] = React.useState('')
   const [chunked, setChunked] = React.useState(false)
-  const [pending, setPending] = React.useState(null)
-  const [alternate, setAlternate] = React.useState(null)
-  const [layoutChoice, setLayoutChoice] = React.useState('first')
+  const [rewrite, setRewrite] = React.useState(null)
+  const [layoutChoice, setLayoutChoice] = React.useState(() => doc.aiLayouts?.first ? 'current' : 'first')
+  const [handoff, setHandoff] = React.useState(null)
+  const [handoffText, setHandoffText] = React.useState('')
   const [thumbnailConsent, setThumbnailConsent] = React.useState(null)
   const [scopeMode, setScopeMode] = React.useState('selection')
   const [stylePreset, setStylePreset] = React.useState('')
   const [fresh, setFresh] = React.useState(() => doc.design?.custom?.source !== 'ai')
   const [memoryEvents, setMemoryEvents] = React.useState([])
+  const live = React.useRef(false)
+  const follow = React.useRef(true)
+  const lastScrollTop = React.useRef(0)
   const abortRef = React.useRef(null)
+  const busy = working || historyLoading
   const refreshMemory = React.useCallback(() => {
     listStyleEvents(30).then(items => setMemoryEvents(items)).catch(() => setMemoryEvents([]))
   }, [])
@@ -235,9 +244,44 @@ function AiSection(props) {
   const inputRef = React.useRef(null)
 
   React.useEffect(() => {
-    const element = listRef.current
-    if (element) element.scrollTop = element.scrollHeight
-  }, [messages, busy])
+    live.current = true
+    listAiMessages(doc.id).then(items => {
+      if (!live.current) return
+      if (items === null) setHistoryError(true)
+      else setMessages(items)
+      setHistoryLoading(false)
+    })
+    return () => { live.current = false; abortRef.current?.abort() }
+  }, [doc.id])
+
+  const appendMessage = ({ canUndo, ...message }) => {
+    const recorded = createAiMessage(doc.id, message)
+    if (live.current) setMessages(items => [...items, { ...recorded, canUndo }])
+    saveAiMessage(recorded).then(saved => { if (!saved && live.current) setHistoryError(true) })
+  }
+  const scrollToLatest = () => {
+    follow.current = true
+    setFollowLatest(true)
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
+  }
+  const trackScroll = event => {
+    const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
+    if (!visible || clientHeight === 0) return
+    lastScrollTop.current = scrollTop
+    follow.current = scrollHeight - scrollTop - clientHeight <= 24
+    setFollowLatest(follow.current)
+  }
+  React.useLayoutEffect(() => {
+    if (visible && listRef.current && !follow.current) listRef.current.scrollTop = lastScrollTop.current
+  }, [visible])
+  React.useLayoutEffect(() => {
+    if (visible && follow.current && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
+  }, [visible, messages, working, progress, phase])
+
+  const copyMessage = async text => {
+    try { await copyPlainText(text); toast(t('已复制消息'), 'success') }
+    catch { toast(t('复制失败，请选中文本后手动复制。'), 'error') }
+  }
 
   const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
   const selectedEntry = selectedBlock !== null ? sourceBlocks[selectedBlock] : undefined
@@ -282,12 +326,16 @@ function AiSection(props) {
   const activeSectionKey = selectedEntry === undefined ? '' : sectionKey(sourceBlocks[sectionRange[0]])
   const lockLayout = () => store.updateMeta({ pinnedLayoutSections: pinnedSections.includes(activeSectionKey)
     ? pinnedSections.filter(value => value !== activeSectionKey) : [...pinnedSections, activeSectionKey] })
-  const locksKey = value => JSON.stringify([value.meta.lockedHashes ?? [], value.meta.pinnedLayoutSections ?? []])
+  const locks = layoutLocks(doc)
+  const { pending, alternate } = React.useMemo(() => {
+    const restore = saved => saved?.design ? { ...saved, layoutOnly: true, baseId: doc.id, baseText: doc.text, baseDesign: doc.design, locks } : null
+    return { pending: restore(doc.aiLayouts?.first) ?? rewrite, alternate: restore(doc.aiLayouts?.second) }
+  }, [doc.aiLayouts, doc.id, doc.text, doc.design, locks, rewrite])
   const hasLockedLayout = documentLocked || pinnedSections.length > 0
   const activeSuggestion = layoutChoice === 'second' && alternate !== null ? alternate : pending
   const canRefinePreview = activeSuggestion?.layoutOnly === true && layoutChoice !== 'current'
     && activeSuggestion.baseId === doc.id && activeSuggestion.baseText === doc.text
-    && activeSuggestion.baseDesign === doc.design && activeSuggestion.locks === locksKey(doc)
+    && activeSuggestion.baseDesign === doc.design && activeSuggestion.locks === locks
   const candidateReview = canRefinePreview && props.candidateReview?.design === activeSuggestion.design
     ? props.candidateReview.report : null
   React.useEffect(() => {
@@ -300,12 +348,10 @@ function AiSection(props) {
       showApplied: () => setLayoutChoice('current'),
       label: layoutChoice === 'second' ? t('方案 B') : t('方案 A') })
   }, [activeSuggestion, canRefinePreview, layoutChoice, doc.id, doc.text, doc.design, props.onLayoutPreview])
-  React.useEffect(() => {
-    setPending(null)
-    setAlternate(null)
-    setLayoutChoice('first')
-    setFresh(doc.design?.custom?.source !== 'ai')
-  }, [doc.id])
+  const clearPending = () => {
+    setRewrite(null)
+    if (doc.aiLayouts) store.setAiLayouts(doc, undefined)
+  }
   React.useEffect(() => { setThumbnailConsent(null) }, [doc.id, selectedBlock, selectedEntry?.src])
   const styleInstruction = stylePreset === 'concise' ? '语气更克制，删掉套话与重复。'
     : stylePreset === 'spoken' ? '语气更口语，像在跟朋友说话。'
@@ -318,9 +364,8 @@ function AiSection(props) {
     const refiningPreview = settings.refinePreview === true && canRefinePreview
     const revising = settings.variation || refiningPreview
     if (pending !== null && !revising) { toast(t('先应用或放弃当前建议')); return }
-    if (revising && (pending?.baseId !== doc.id || pending?.baseText !== doc.text || pending?.baseDesign !== doc.design || pending?.locks !== locksKey(doc))) {
-      setPending(null)
-      setAlternate(null)
+    if (revising && (pending?.baseId !== doc.id || pending?.baseText !== doc.text || pending?.baseDesign !== doc.design || pending?.locks !== locks)) {
+      clearPending()
       toast(t('草稿在生成期间有改动，请重新生成'), 'error')
       return
     }
@@ -349,10 +394,15 @@ function AiSection(props) {
       ? { start: sectionRange[0] + 1, end: sectionRange[1] + 1 } : undefined)
     setInput('')
     const sentText = doc.text
-    setMessages(list => [...list, { role: 'user', content: instruction }])
+    scrollToLatest()
+    appendMessage({ role: 'user', content: instruction })
+    setHandoff(null)
+    setHandoffText('')
     setBusy(true)
     setProgress(0)
     setPhase('')
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    abortRef.current = controller
     try {
       let value
       const useChunks = !layoutOnly && selectionLines === null && chunked && doc.text.length > LONG_TEXT_CHUNK_THRESHOLD
@@ -362,6 +412,7 @@ function AiSection(props) {
         if (chunks.length > 8) throw Object.assign(new Error(`文章会拆成 ${chunks.length} 段，超过 8 段上限；先手动拆成几篇再改`), { code: 'too-many-chunks' })
         const rewritten = []
         for (let index = 0; index < chunks.length; index += 1) {
+          if (controller?.signal.aborted) return
           setPhase(t('第 {index}/{total} 段改写中', { index: index + 1, total: chunks.length }))
           const part = await callHost('aiEdit', {
             draftId: doc.id,
@@ -374,7 +425,7 @@ function AiSection(props) {
             history: [],
             styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
             styleMemory: memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction),
-          }, { timeoutMs: 150000 })
+          }, { timeoutMs: 150000, signal: controller?.signal })
           if (typeof part.text !== 'string' || part.text.trim() === '') {
             throw Object.assign(new Error(`第 ${index + 1} 段没有返回改写结果，已取消，正文未改。`), { code: 'chunk-missing' })
           }
@@ -383,8 +434,6 @@ function AiSection(props) {
         value = { reply: `分段改写完成（${chunks.length} 段），版式未改。`, text: rewritten.join('\n\n') }
       } else {
         setPhase(t('模型生成中'))
-        const controller = typeof AbortController === 'function' ? new AbortController() : null
-        abortRef.current = controller
         const effectiveInstruction = [
           instruction,
           layoutOnly ? '' : styleInstruction,
@@ -400,7 +449,8 @@ function AiSection(props) {
           title: doc.meta.title,
           design: refiningPreview ? activeSuggestion.design : doc.design,
           meta: { author: doc.meta.author, digest: doc.meta.digest },
-          history: messages.slice(-6).map(message => ({ role: message.role === 'assistant' ? 'assistant' : 'user', content: message.content })),
+          history: messages.filter(message => !message.notice && ['user', 'assistant'].includes(message.role))
+            .slice(-6).map(({ role, content }) => ({ role, content })),
           styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
           styleMemory: memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction),
           mode: layoutScope || refiningPreview ? 'refine' : fresh ? 'fresh' : 'refine',
@@ -410,8 +460,9 @@ function AiSection(props) {
         }, { timeoutMs: 150000, onProgress: chars => setProgress(chars), signal: controller?.signal })
       }
 
+      if (controller?.signal.aborted || !live.current) return
       const current = store.getDoc()
-      if (current.id !== doc.id || current.text !== sentText || (value.design && current.design !== doc.design) || (layoutOnly && locksKey(current) !== locksKey(doc))) {
+      if (current.id !== doc.id || current.text !== sentText || ((layoutOnly || value.design) && !sameLayoutSource(current, doc))) {
         throw new Error(t('草稿在生成期间有改动，请重新生成'))
       }
       let nextText
@@ -454,14 +505,14 @@ function AiSection(props) {
         setFresh(false)
         appendStyleEvent({ docId: current.id, type: 'accepted', instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
         const appliedName = composeDesign(nextDesign).themeName
-        setMessages(list => [...list, {
+        appendMessage({
           role: 'assistant',
           content: value.reply || t('已重新设计版式'),
           applied: [t('版式')],
           canUndo: true,
           model: value.model?.model ?? '',
           parseError: value.parseError === true,
-        }])
+        })
         toast(t('已应用 AI 版式：{name}', { name: t(appliedName) }), 'success')
         return
       }
@@ -473,14 +524,8 @@ function AiSection(props) {
 
       if (nextText !== undefined || nextDesign !== undefined || nextMeta !== undefined) {
         const proposal = {
-          baseText: sentText,
-          baseId: current.id,
-          baseDesign: current.design,
-          locks: locksKey(current),
           instruction,
-          text: nextText,
           design: nextDesign,
-          meta: nextMeta,
           reply: selectionLines === null ? (value.reply || t('已修改')) : (value.reply ? `${scopeMode === 'section' ? t('已改写本节') : t('已改写选中段落')}。${value.reply}` : (scopeMode === 'section' ? t('已改写本节') : t('已改写选中段落'))),
           model: value.model?.model ?? '',
           parseError: value.parseError === true,
@@ -492,19 +537,20 @@ function AiSection(props) {
           openingArtwork: value.openingArtwork === true,
           usedThumbnails: value.usedThumbnails,
           changes,
-          diff: nextText === undefined ? [] : diffTextLines(sentText, nextText),
         }
-        if (revising) {
-          setAlternate(proposal)
-          setLayoutChoice('second')
+        if (layoutOnly && nextDesign !== undefined) {
+          store.setAiLayouts(current, revising && doc.aiLayouts?.first
+            ? { first: doc.aiLayouts.first, second: proposal }
+            : { first: proposal })
+          setLayoutChoice(revising ? 'second' : 'first')
         } else {
-          setPending(proposal)
-          setAlternate(null)
-          setLayoutChoice('first')
+          setRewrite({ ...proposal, baseText: sentText, baseId: current.id, baseDesign: current.design, locks: layoutLocks(current),
+            text: nextText, meta: nextMeta, diff: nextText === undefined ? [] : diffTextLines(sentText, nextText) })
         }
+        appendMessage({ role: 'assistant', content: proposal.reply, model: proposal.model, parseError: proposal.parseError })
       } else {
         const designRequest = layoutOnly || /设计|版式|排版|风格|海报|画册|杂志|创意|审美|模板|好看|丑/.test(instruction)
-        setMessages(list => [...list, {
+        appendMessage({
           role: 'assistant',
           content: designRequest && selectionLines === null
             ? `${value.reply || t('已修改')}（${t('模型只回了说明，没有返回可应用的版式；请再试一次，或直接说「改版式」。')}）`
@@ -513,17 +559,27 @@ function AiSection(props) {
           canUndo: false,
           model: value.model?.model ?? '',
           parseError: value.parseError === true,
-        }])
+        })
         if (value.skippedComponents > 0) toast(t('模型没有返回范围内可用的组件'), 'error')
         else if (designRequest && selectionLines === null) toast(t('模型没有返回版式，请再试一次'), 'error')
       }
     } catch (error) {
-      setMessages(list => [...list, { role: 'error', content: t(error.message || '修改失败'), code: error.code }])
+      if (!controller?.signal.aborted && live.current) {
+        appendMessage({ role: 'error', content: t(error.message || '修改失败'), code: error.code })
+        if (layoutOnly && globalThis.wechatStudioHost?.call && ['zcode-sampling-timeout', 'no-llm', 'invalid-layout-response', 'response-truncated'].includes(error.code)) {
+          setHandoff({ source: doc, instruction, layoutScope, lockedBlocks,
+            design: refiningPreview ? activeSuggestion.design : doc.design,
+            refine: Boolean(layoutScope || refiningPreview || lockedBlocks.length || !fresh), poster: settings.poster === true })
+        }
+      }
     } finally {
       abortRef.current = null
-      setBusy(false)
-      setPhase('')
-      requestAnimationFrame(() => inputRef.current?.focus())
+      if (live.current) {
+        if (controller?.signal.aborted) appendMessage({ role: 'assistant', content: t('已取消'), notice: true })
+        setBusy(false)
+        setPhase('')
+        requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }))
+      }
     }
   }
 
@@ -538,9 +594,10 @@ function AiSection(props) {
     const applied = []
     const patch = {}
     const current = store.getDoc()
-    if (current.id !== pending.baseId || (pending.design !== undefined && (current.design !== pending.baseDesign || current.text !== pending.baseText || locksKey(current) !== pending.locks))) {
-      setPending(null)
-      setAlternate(null)
+    const staleLayout = pending.layoutOnly ? !sameLayoutSource(doc, current)
+      : pending.design !== undefined && (current.design !== pending.baseDesign || current.text !== pending.baseText || layoutLocks(current) !== pending.locks)
+    if (current.id !== pending.baseId || staleLayout) {
+      clearPending()
       toast(t('草稿在生成期间有改动，请重新生成'), 'error')
       return
     }
@@ -566,38 +623,57 @@ function AiSection(props) {
     }
     if (Object.keys(patch).length > 0) store.updateDoc(state => ({ ...state, ...patch }))
     appendStyleEvent({ docId: current.id, type: 'accepted', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
-    setMessages(list => [...list, {
+    appendMessage({
       role: 'assistant',
-      content: pending.reply,
+      content: t('已应用所选修改'),
+      notice: true,
       applied,
       canUndo: Object.keys(patch).length > 0,
       model: pending.model,
       parseError: pending.parseError,
-    }])
+    })
     if (Object.keys(patch).length > 0) toast(t('已应用 AI 修改：{parts}', { parts: applied.join('、') }), 'success')
-    setPending(null)
-    setAlternate(null)
+    clearPending()
   }
 
   const discardPending = () => {
     if (pending === null) return
-    setMessages(list => [...list, { role: 'assistant', content: t('已放弃这次 AI 修改'), applied: [] }])
+    appendMessage({ role: 'assistant', content: t('已放弃这次 AI 修改'), notice: true })
     appendStyleEvent({ docId: store.doc.id, type: 'discarded', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
-    setPending(null)
-    setAlternate(null)
+    clearPending()
   }
 
   const copyPrompts = [t('压缩措辞，保留原意'), t('标题更有冲击力'), t('加一个小节标题')]
   const designPrompts = [t('按内容重新精排'), t('雾蓝水彩背景，章节配细线手绘'), t('仿活字刊物，加纸张纹理和几何分隔'), t('做成画册感'), t('做成海报感')]
   const suggestions = canScope && scopeMode !== 'document' ? copyPrompts : [...copyPrompts.slice(0, 1), ...designPrompts, ...copyPrompts.slice(1)]
+  const handoffReady = handoff !== null && !busy && sameLayoutSource(handoff.source, doc)
+  const copyHandoff = async () => {
+    const request = [
+      '/wechat-layout',
+      '只做版式设计。保留原稿的标题、正文、段落顺序和图片引用。先用排版审校工具检查，最后把原稿和版式送回工作台，供我作为新草稿预览。',
+      handoff.poster ? '开场用插画海报。' : '',
+      doc.meta.title ? `使用文章标题「${doc.meta.title}」。` : '',
+      handoff.layoutScope ? `只调整正文第 ${handoff.layoutScope.start} 至 ${handoff.layoutScope.end} 块。` : '',
+      handoff.lockedBlocks.length ? `保留这些锁定正文块的编排：${handoff.lockedBlocks.join('、')}。` : '',
+      handoff.refine ? `沿用当前版式和范围外的组件。当前版式 JSON 为 ${JSON.stringify(handoff.design)}。` : '',
+      `排版要求\n${handoff.instruction}`,
+      `原稿 Markdown\n${doc.text}`,
+    ].filter(Boolean).join('\n\n')
+    try {
+      await copyPlainText(request)
+      toast(t('已复制排版请求，可粘贴到 ZCode 对话。'), 'success')
+    } catch { setHandoffText(request) }
+  }
 
   return h('div', { className: 'ws-chat' },
     h('div', { className: 'ws-card-head' },
       h(Icon, { name: 'chat', size: 14 }),
       h('span', null, t('AI 对话修改')),
-      h('span', { className: 'ws-badge' }, busy ? t('修改中') : t('走当前默认模型')),
+      h('span', { className: 'ws-badge' }, working ? t('修改中') : t('走当前默认模型')),
     ),
-    messages.length === 0
+    historyError ? h('p', { className: 'ws-hint danger', role: 'status' }, t('对话记录未能写入或读取，可先复制当前消息。')) : null,
+    historyLoading ? h('p', { className: 'ws-hint', role: 'status' }, t('正在读取对话记录…'))
+      : messages.length === 0
       ? h('div', { className: 'ws-chat-empty' },
         h('p', null, t('告诉 AI 想用的画风，以及图案放在整页、标题旁还是某一节。')),
         h('div', { className: 'ws-chips' },
@@ -609,30 +685,70 @@ function AiSection(props) {
           }, text)),
         ),
       )
-      : h('div', { className: 'ws-chat-list', ref: listRef },
-        messages.map((message, index) => h('div', { key: index, className: 'ws-msg ' + message.role },
+      : h('div', { className: 'ws-chat-history' },
+        h('div', { className: 'ws-chat-history-actions' },
+          h('button', { type: 'button', className: 'ws-link', onClick: () => copyMessage(messages.map(message =>
+            `${t(message.role === 'user' ? '我' : message.role === 'error' ? '错误' : 'AI')}\n${message.content}`).join('\n\n')) }, t('复制本稿对话')),
+          !followLatest ? h('button', { type: 'button', className: 'ws-link', onClick: scrollToLatest }, t('跳到最新')) : null,
+        ),
+        h('div', { className: 'ws-chat-list', ref: listRef, onScroll: trackScroll, role: 'region', tabIndex: 0, 'aria-label': t('AI 对话记录') },
+        messages.map((message, index) => h('div', { key: message.id, className: 'ws-msg ' + message.role },
           h('div', { className: 'ws-msg-body' }, message.content),
+          h('button', { type: 'button', className: 'ws-link ws-copy-message', onClick: () => copyMessage(message.content) }, t('复制消息')),
           message.role === 'error' && (message.code === 'model-failed' || message.code === 'ai-timeout' || message.code === 'response-truncated')
             ? h('div', { className: 'ws-msg-model' }, t('可以缩小改动范围再试一次；连续失败就去「设置 → 模型」检查当前默认模型。'))
             : null,
           message.applied && message.applied.length > 0
             ? h('div', { className: 'ws-msg-tags' },
               message.applied.map(tag => h('span', { key: tag, className: 'ws-msg-tag' }, tag)),
-              h('button', {
+              message.canUndo && index === messages.length - 1 && store.canUndo ? h('button', {
                 type: 'button',
                 className: 'ws-link',
                 onClick: () => { store.undo(); toast('已撤销这次修改') },
-              }, t('撤销')),
+              }, t('撤销')) : null,
             )
             : null,
           message.model ? h('div', { className: 'ws-msg-model' }, message.model) : null,
           message.parseError ? h('div', { className: 'ws-msg-model' }, t('模型没有按结构返回，只显示了说明')) : null,
         )),
-        busy ? h('div', { className: 'ws-msg assistant typing' },
+        working ? h('div', { className: 'ws-msg assistant typing', role: 'status' },
           h('span', { className: 'ws-typing-dot' }), h('span', { className: 'ws-typing-dot' }), h('span', { className: 'ws-typing-dot' }),
           h('span', { className: 'ws-msg-body' }, progress > 0 ? t('模型已生成 {chars} 字…', { chars: progress }) : (phase === '' ? t('正在按你的要求修改…') : phase)),
         ) : null,
+        ),
       ),
+    h('div', { className: 'ws-chat-compose' },
+      h('textarea', {
+        ref: inputRef,
+        className: 'ws-input ws-textarea',
+        rows: 2,
+        value: input,
+        placeholder: canRefinePreview ? t('例如：把这版的背景再淡一点') : t('例如：整页用米白纸纹，第二节引文后画一条细墨线'),
+        onChange: event => setInput(event.target.value),
+        onKeyDown: event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing && event.keyCode !== 229) {
+            event.preventDefault()
+            submit()
+          }
+        },
+      }),
+      h('div', { className: 'ws-row' },
+        h(Button, { variant: 'primary', disabled: busy || (pending !== null && !canRefinePreview) || input.trim() === '', onClick: submit },
+          busy ? t('修改中…') : canRefinePreview ? t('继续改这版') : t('发送')),
+        h(Button, { icon: 'palette', disabled: busy || pending !== null || doc.text.trim() === '', onClick: () => send(input.trim() || t('按内容重新精排'), true) }, t('只排版')),
+        h(Button, { icon: 'image', disabled: busy || pending !== null || hasLockedLayout || doc.text.trim() === '', onClick: () => send(input.trim() || t('做成插画海报，配色和构图贴合文章'), true, { poster: true }) }, t('海报插画')),
+        selectedEntry !== undefined ? h(Button, { disabled: busy || pending !== null, onClick: () => send(input.trim() || t('重排本节，让标题、正文和配图区分清楚'), true, { section: true }) }, t('重排本节')) : null,
+        selectedEntry !== undefined ? h(Button, { variant: 'ghost', disabled: busy, onClick: lockLayout }, pinnedSections.includes(activeSectionKey) ? t('解锁本节版式') : t('锁定本节版式')) : null,
+        working ? h(Button, { variant: 'ghost', onClick: () => abortRef.current?.abort() }, t('取消')) : null,
+        h('span', { className: 'ws-hint' }, t('Enter 发送，Shift+Enter 换行')),
+      ),
+    ),
+    handoffReady ? h('div', { className: 'ws-card ws-zcode-handoff' },
+      h(Button, { icon: 'copy', onClick: copyHandoff }, t('复制 ZCode 排版请求')),
+      h('p', { className: 'ws-hint' }, t('将请求粘贴到 ZCode 对话，新方案会送回工作台。')),
+      handoffText ? h('textarea', { className: 'ws-input ws-textarea', 'aria-label': t('ZCode 排版请求'),
+        readOnly: true, rows: 5, value: handoffText, onFocus: event => event.currentTarget.select() }) : null,
+    ) : null,
     pending?.layoutOnly === true
       ? h('div', { className: 'ws-diff-card ws-layout-candidates' },
         h('div', { className: 'ws-diff-head' }, h(Icon, { name: 'palette', size: 14 }), h('span', null, t('预览 AI 版式'))),
@@ -738,32 +854,6 @@ function AiSection(props) {
         chunked ? h('p', { className: 'ws-hint' }, t('会按小节拆成多段分别调用模型，耗时和费用更高；版式不会变。')) : null,
       )
       : null,
-    h('div', { className: 'ws-chat-compose' },
-      h('textarea', {
-        ref: inputRef,
-        className: 'ws-input ws-textarea',
-        rows: 2,
-        value: input,
-        placeholder: canRefinePreview ? t('例如：把这版的背景再淡一点') : t('例如：整页用米白纸纹，第二节引文后画一条细墨线'),
-        onChange: event => setInput(event.target.value),
-        onKeyDown: event => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing && event.keyCode !== 229) {
-            event.preventDefault()
-            submit()
-          }
-        },
-      }),
-      h('div', { className: 'ws-row' },
-        h(Button, { variant: 'primary', disabled: busy || (pending !== null && !canRefinePreview) || input.trim() === '', onClick: submit },
-          busy ? t('修改中…') : canRefinePreview ? t('继续改这版') : t('发送')),
-        h(Button, { icon: 'palette', disabled: busy || pending !== null || doc.text.trim() === '', onClick: () => send(input.trim() || t('按内容重新精排'), true) }, t('只排版')),
-        h(Button, { icon: 'image', disabled: busy || pending !== null || hasLockedLayout || doc.text.trim() === '', onClick: () => send(input.trim() || t('做成插画海报，配色和构图贴合文章'), true, { poster: true }) }, t('海报插画')),
-        selectedEntry !== undefined ? h(Button, { disabled: busy || pending !== null, onClick: () => send(input.trim() || t('重排本节，让标题、正文和配图区分清楚'), true, { section: true }) }, t('重排本节')) : null,
-        selectedEntry !== undefined ? h(Button, { variant: 'ghost', disabled: busy, onClick: lockLayout }, pinnedSections.includes(activeSectionKey) ? t('解锁本节版式') : t('锁定本节版式')) : null,
-        busy ? h(Button, { variant: 'ghost', onClick: () => abortRef.current?.abort() }, t('取消')) : null,
-        h('span', { className: 'ws-hint' }, t('Enter 发送，Shift+Enter 换行')),
-      ),
-    ),
     messages.length > 0
       ? h('div', { className: 'ws-chips' }, suggestions.slice(0, 4).map(text => h('button', {
         key: text,
@@ -813,7 +903,10 @@ function extractDnaPalette(dataUrl) {
 }
 
 function ThemeSection(props) {
-  const { store, design, analysis, doc, toast } = props
+  const { store, design, analysis, doc, toast, activePreview } = props
+  const [styleName, setStyleName] = React.useState('')
+  const [savedStyles, setSavedStyles] = React.useState([])
+  const [styleBusy, setStyleBusy] = React.useState(false)
   const [dna, setDna] = React.useState(null)
   const [dnaCandidates, setDnaCandidates] = React.useState([])
   const [dnaName, setDnaName] = React.useState('')
@@ -821,6 +914,23 @@ function ThemeSection(props) {
   const [dnaBusy, setDnaBusy] = React.useState(false)
   const dnaInputRef = React.useRef(null)
   const brandInputRef = React.useRef(null)
+  React.useEffect(() => {
+    let active = true
+    listDesignStyles().then(styles => { if (active && styles !== null) setSavedStyles(styles) })
+    return () => { active = false }
+  }, [])
+  const saveStyle = async () => {
+    if (!styleName.trim() || activePreview || styleBusy) return
+    const preset = createDesignStyle(styleName, doc.design)
+    setStyleBusy(true)
+    try {
+      if (!await saveDesignStyle(preset)) throw new Error(t('风格未能写入本机。'))
+      setSavedStyles(items => [preset, ...items])
+      setStyleName('')
+      toast(t('已收藏风格'), 'success')
+    } catch (failure) { toast(failure.message, 'error') }
+    finally { setStyleBusy(false) }
+  }
   const saveDnaPreset = (candidate) => {
     const preset = {
       id: `dna-${Date.now().toString(36)}`,
@@ -923,6 +1033,27 @@ function ThemeSection(props) {
   }))
 
   return h('div', { className: 'ws-sections' },
+    h('div', { className: 'ws-group' },
+      h('div', { className: 'ws-group-head' }, h('span', null, t('收藏风格'))),
+      h('div', { className: 'ws-row ws-style-name' },
+        h('input', { className: 'ws-input', value: styleName, maxLength: 24, 'aria-label': t('风格名称'), placeholder: t('风格名称'),
+          onChange: event => setStyleName(event.target.value), onKeyDown: event => { if (event.key === 'Enter') saveStyle() } }),
+        h(Button, { disabled: styleBusy || !!activePreview || styleName.trim() === '', onClick: saveStyle }, t('收藏已应用风格')),
+      ),
+      activePreview ? h('p', { className: 'ws-hint' }, t('先应用方案或切回已应用版式。')) : null,
+      savedStyles.map(style => h('div', { key: style.id, className: 'ws-dna-preset' },
+        h('span', { className: 'ws-style-swatch', style: { background: style.spec?.palette?.accent } }),
+        h('span', { className: 'ws-dna-preset-name' }, style.name),
+        h('button', { type: 'button', className: 'ws-link', onClick: () => {
+          store.updateDesign(current => applyDesignStyle(current, style))
+          toast(t('已套用「{name}」风格', { name: style.name }), 'success')
+        } }, t('套用风格')),
+        h('button', { type: 'button', className: 'ws-link', onClick: async () => {
+          if (await deleteDesignStyle(style.id)) setSavedStyles(items => items.filter(item => item.id !== style.id))
+          else toast(t('风格未能从本机移除。'), 'error')
+        } }, t('移除')),
+      )),
+    ),
     h('div', { className: 'ws-card ws-analyze' },
       h('div', { className: 'ws-card-head' },
         h(Icon, { name: 'sparkles', size: 14 }),
@@ -2090,395 +2221,417 @@ function PublishSection(props) {
     }
   }
 
+  const blocked = preflight.find(item => item.level === 'error')
+  const quickSaveDisabled = saveDisabled || !hostStatus.configured || blocked !== undefined
   return h('div', { className: 'ws-sections' },
-    h('div', { className: 'ws-card' },
-      h('div', { className: 'ws-card-head' },
-        h(Icon, { name: 'key', size: 14 }),
-        h('span', null, t('公众号配置')),
-        h('span', { className: 'ws-badge ' + (hostStatus.configured ? 'ok' : '') }, hostStatus.configured ? t('已连接') : hostStatus.phase === 'error' ? t('服务未响应') : t('未配置')),
+    h('section', { className: 'ws-card ws-publish-quick', 'aria-label': t('保存与校样') },
+      h('div', { className: 'ws-card-head' }, h(Icon, { name: 'save', size: 14 }), h('strong', null, t('保存与校样'))),
+      hostStatus.phase === 'loading' ? h('p', { className: 'ws-hint' }, t('正在连接公众号…')) : null,
+      hostStatus.phase === 'ready' && !hostStatus.configured ? h('p', { className: 'ws-hint' }, t('打开「公众号与网络」完成配置。')) : null,
+      hostStatus.phase === 'error' ? h('p', { className: 'ws-hint danger' }, hostStatus.message) : null,
+      hostStatus.configured && hostStatus.appIdPreview ? h('p', { className: 'ws-hint' }, t('当前公众号 {account}', { account: hostStatus.appIdPreview })) : null,
+      blocked ? h('p', { className: 'ws-hint danger' }, blocked.label + (blocked.detail ? '。' + blocked.detail : '')) : null,
+      activePreview ? h('div', { className: 'ws-confirm ws-draft-preview' },
+        h('p', null, t('正在预览{label}。请先应用方案，或切回已应用版式再保存。', { label: activePreview.label })),
+        h(Button, { onClick: onReviewPreview }, t('回到 AI 方案')),
+        h(Button, { variant: 'ghost', onClick: activePreview.showApplied }, t('切回已应用版式')),
+      ) : null,
+      h('div', { className: 'ws-publish-actions' },
+        savedMediaId !== ''
+          ? h(Button, { icon: 'save', variant: 'primary', disabled: quickSaveDisabled, onClick: () => runPublish('update') }, busy ? t('处理中…') : t('更新当前草稿'))
+          : h(Button, { icon: 'save', variant: 'primary', disabled: quickSaveDisabled, onClick: () => runPublish('draft') }, busy ? t('处理中…') : t('保存到草稿箱')),
+        savedMediaId !== ''
+          ? h(Button, { disabled: quickSaveDisabled, onClick: () => runPublish('draft') }, t('另存新草稿'))
+          : null,
       ),
-      hostStatus.phase === 'error'
-        ? h('p', { className: 'ws-hint danger' }, hostStatus.message)
+      savedMediaId !== ''
+        ? h('p', { className: 'ws-hint' }, savedArticleCount > 0 ? t('已关联公众号草稿（{count} 篇）；更新会覆盖后台对应文章。', { count: savedArticleCount }) : t('这篇已关联公众号草稿；更新会覆盖后台那一篇。'))
         : null,
-      hostStatus.configured
-        ? h('p', { className: 'ws-hint' }, `AppID：${hostStatus.appIdPreview ?? t('（已保存）')}。密钥只在本机凭据库，页面拿不到明文。`)
-        : h('p', { className: 'ws-hint' }, hostStatus.externalCredentials
-          ? t('在 ZCode 插件详情的「配置」中填写公众号 AppID 与 AppSecret，再重新打开工作台。')
-          : t('在公众号后台「设置与开发 → 基本配置」拿到 AppID 与 AppSecret。还需要把本机出口 IP 加进白名单。')),
-      accounts.items.length > 0
-        ? h('div', { className: 'ws-accounts' },
-          accounts.items.map(item => h('div', { key: item.id, className: 'ws-account-row' + (item.active ? ' on' : '') },
-            h('span', { className: 'ws-account-name' }, item.name),
-            h('span', { className: 'ws-account-id' }, item.appIdPreview),
-            item.active
-              ? h('span', { className: 'ws-badge ok' }, t('当前'))
-              : h('button', { type: 'button', className: 'ws-link', disabled: accountBusy, onClick: () => switchAccount(item.id) }, t('切换')),
-            accounts.items.length > 1 && !item.active
-              ? h('button', { type: 'button', className: 'ws-link danger', disabled: accountBusy, onClick: () => removeAccount(item.id) }, t('删除'))
-              : null,
-          )),
+      operationDocId === doc.id && steps.length > 0
+        ? h('div', { className: 'ws-steps' }, steps.map((step, index) => h('div', { key: index, className: 'ws-step ' + step.state },
+          h('span', { className: 'ws-step-dot' }),
+          h('span', { className: 'ws-step-label' }, step.label),
+          step.detail ? h('span', { className: 'ws-step-detail' }, step.detail) : null,
+        )))
+        : null,
+      operationDocId === doc.id && error
+        ? h('div', { className: 'ws-error' },
+          h('strong', null, error.message),
+          error.code === 'ip-not-allowed' ? h('p', null, t('打开公众号后台 → 设置与开发 → 基本配置 → IP白名单，加入提示里的 IP 后重试。')) : null,
+          error.code === 'api-unauthorized' ? h('p', null, t('未认证的订阅号通常没有发布接口，改用「保存到草稿箱」或「复制 HTML」。')) : null,
+          error.code === 'not-configured' ? h('p', null, t('打开「公众号与网络」完成配置。')) : null,
         )
         : null,
-      configOpen
-        ? h('div', { className: 'ws-config' },
-          h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('账号名称')), h('input', { className: 'ws-input', value: accountName, placeholder: t('例如：品牌主号'), onChange: event => setAccountName(event.target.value) })),
-          h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppID'), h('input', { className: 'ws-input', value: appId, placeholder: t('wx 开头的一串字符'), onChange: event => setAppId(event.target.value) })),
-          h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppSecret'), h('input', { className: 'ws-input', type: 'password', value: appSecret, placeholder: t('32 位密钥，保存后不再显示'), onChange: event => setAppSecret(event.target.value) })),
-          h('div', { className: 'ws-row' },
-            h(Button, { variant: 'primary', disabled: accountBusy || appId.trim() === '' || appSecret.trim() === '', onClick: saveConfig }, configBusy ? t('保存中…') : t('保存')),
-            h(Button, { onClick: () => setConfigOpen(false) }, t('取消')),
-          ),
+      result
+        ? h('div', { className: 'ws-result' },
+          h('strong', null, result.kind === 'archived' ? t('存档校样') : result.kind === 'published' ? t('已提交发布') : t('已进入草稿箱')),
+          result.kind === 'draft' ? h('p', null, result.count > 1 ? t('已写入 {count} 篇多图文草稿，到公众号后台「内容管理 → 草稿箱」查看。', { count: result.count }) : t('到公众号后台「内容管理 → 草稿箱」就能看到这篇，手机预览后手动发布。')) : null,
+          result.kind === 'archived' ? h('p', null, t('对照 {time} 的保存版本。', { time: new Date(result.at).toLocaleString() })) : null,
+          result.saved === false ? h('p', { className: 'ws-hint' }, t('校样基准未能写入本机，本次打开期间仍可回读。')) : null,
+          result.kind === 'published'
+            ? h('p', null, t('发布状态：{status}', { status: result.status?.statusText ?? t('发布中，稍后可在后台查看') }))
+            : null,
+          result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
+          result.proof ? h(DraftProofPanel, { key: `${result.mediaId}:${result.at}`, result,
+            canRead: hostStatus.configured && targetAccount === result.targetAccount, busy: accountBusy }) : null,
+          h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
         )
-        : h('div', { className: 'ws-row' },
-          !hostStatus.externalCredentials ? h(Button, { variant: hostStatus.configured ? 'ghost' : 'primary', onClick: () => { setConfigOpen(true); setAccountName(''); setAppId(''); setAppSecret('') }, disabled: hostStatus.phase === 'error' }, hostStatus.configured ? t('新增账号') : t('填写密钥')) : null,
-          hostStatus.configured ? h(Button, { onClick: testConnection, disabled: configBusy }, configBusy ? t('测试中…') : t('测试连接')) : null,
-          hostStatus.configured && !hostStatus.externalCredentials ? h(Button, { onClick: clearConfig, disabled: accountBusy, variant: 'ghost' }, t('清除全部')) : null,
-        ),
+        : null,
     ),
-    h('div', { className: 'ws-card' },
-      h('div', { className: 'ws-card-head' },
-        h(Icon, { name: 'send', size: 14 }),
-        h('span', null, t('网络与出口')),
-        h('span', { className: 'ws-badge ' + (networkState.mode === 'proxy' ? 'ok' : '') }, networkState.mode === 'proxy' ? t('固定代理') : t('跟随系统')),
-      ),
-      h('p', { className: 'ws-hint' }, t('先获取出口 IP，加到公众号白名单，再测试连接。')),
-      networkState.phase === 'error' ? h('p', { className: 'ws-hint danger' }, networkState.error) : null,
-      h('div', { className: 'ws-egress-row' },
-        h('span', { className: 'ws-egress-label' }, t('出口 IP')),
-        h('strong', { className: 'ws-egress-ip' }, egress?.ip ?? t('未检测')),
-        h(Button, { disabled: networkBusy, onClick: probeNetworkEgress }, networkBusy ? t('检测中…') : (egress === null ? t('获取出口 IP') : t('重新检测'))),
-        egress !== null ? h(Button, { onClick: copyEgressIp }, t('复制 IP')) : null,
-        egress !== null ? h(Button, { disabled: configBusy, onClick: testConnection }, configBusy ? t('测试中…') : t('测试微信连接')) : null,
-      ),
-      h('p', { className: 'ws-hint' }, t('把出口 IP 加到公众号后台 → 设置与开发 → 基本配置 → IP白名单，然后点「测试微信连接」。')),
-      h('div', { className: 'ws-row' },
-        h(Button, { disabled: wechatBusy || !hostStatus.configured, onClick: probeWechatEgress }, wechatBusy ? t('检测中…') : t('检测微信出口')),
-        wechatProbe !== null && Array.isArray(wechatProbe.ips) && wechatProbe.ips.length === 1 ? h(Button, { onClick: copyWechatIp }, t('复制微信 IP')) : null,
-      ),
-      wechatProbe !== null && Array.isArray(wechatProbe.ips) && wechatProbe.ips.length > 0
-        ? h('p', { className: 'ws-hint' }, `${t('微信看到的出口 IP')}：${wechatProbe.ips.join(' / ')}`)
-        : null,
-      wechatProbe !== null && wechatProbe.changing === true
-        ? h('p', { className: 'ws-hint danger' }, t('微信出口 IP 在变化，白名单会一直失效。先把代理固定到一个出口，或在 Shadowrocket 里给微信域名指定固定节点。'))
-        : null,
-      wechatProbe !== null && egress !== null && Array.isArray(wechatProbe.ips) && wechatProbe.ips.length > 0 && wechatProbe.ips[0] !== egress.ip
-        ? h('p', { className: 'ws-hint danger' }, t('微信走的出口和普通流量不同：微信是 {wechat}，普通流量是 {general}。IP 白名单必须填微信那个。', { wechat: wechatProbe.ips[0], general: egress.ip }))
-        : null,
-      wechatProbe !== null && wechatProbe.whitelisted === true
-        ? h('p', { className: 'ws-hint' }, t('微信接口已能正常调用，当前出口已在白名单。'))
-        : null,
-      !hostStatus.externalCredentials ? h('button', {
-        type: 'button',
-        className: 'ws-link',
-        onClick: () => setNetworkAdvanced(value => !value),
-      }, networkAdvanced ? t('收起高级设置') : t('网络高级设置（自定义代理）')) : null,
-      networkAdvanced
-        ? h('div', { className: 'ws-advanced' },
-          h('div', { className: 'ws-device-switch' },
-            [['system', t('跟随系统')], ['proxy', t('自定义代理')]].map(([value, label]) => h('button', {
-              key: value,
-              type: 'button',
-              className: 'ws-device-btn' + (networkMode === value ? ' on' : ''),
-              onClick: () => setNetworkMode(value),
-            }, label)),
+    h('details', { className: 'ws-publish-settings', open: hostStatus.phase !== 'loading' && !hostStatus.configured },
+      h('summary', null, t('公众号与网络')),
+      h('div', { className: 'ws-sections' },
+        h('div', { className: 'ws-card' },
+          h('div', { className: 'ws-card-head' },
+            h(Icon, { name: 'key', size: 14 }),
+            h('span', null, t('公众号配置')),
+            h('span', { className: 'ws-badge ' + (hostStatus.configured ? 'ok' : '') }, hostStatus.configured ? t('已连接') : hostStatus.phase === 'error' ? t('服务未响应') : t('未配置')),
           ),
-          networkMode === 'proxy'
-            ? h('label', { className: 'ws-field' },
-              h('span', { className: 'ws-field-label' }, t('代理地址')),
-              h('input', {
-                className: 'ws-input',
-                value: networkProxy,
-                placeholder: networkState.proxyUrl || 'http://127.0.0.1:7890',
-                onChange: event => setNetworkProxy(event.target.value),
-                spellCheck: false,
+          hostStatus.phase === 'error'
+            ? h('p', { className: 'ws-hint danger' }, hostStatus.message)
+            : null,
+          hostStatus.configured
+            ? h('p', { className: 'ws-hint' }, `AppID：${hostStatus.appIdPreview ?? t('（已保存）')}。密钥只在本机凭据库，页面拿不到明文。`)
+            : h('p', { className: 'ws-hint' }, hostStatus.externalCredentials
+              ? t('在 ZCode 插件详情的「配置」中填写公众号 AppID 与 AppSecret，再重新打开工作台。')
+              : t('在公众号后台「设置与开发 → 基本配置」拿到 AppID 与 AppSecret。还需要把本机出口 IP 加进白名单。')),
+          accounts.items.length > 0
+            ? h('div', { className: 'ws-accounts' },
+              accounts.items.map(item => h('div', { key: item.id, className: 'ws-account-row' + (item.active ? ' on' : '') },
+                h('span', { className: 'ws-account-name' }, item.name),
+                h('span', { className: 'ws-account-id' }, item.appIdPreview),
+                item.active
+                  ? h('span', { className: 'ws-badge ok' }, t('当前'))
+                  : h('button', { type: 'button', className: 'ws-link', disabled: accountBusy, onClick: () => switchAccount(item.id) }, t('切换')),
+                accounts.items.length > 1 && !item.active
+                  ? h('button', { type: 'button', className: 'ws-link danger', disabled: accountBusy, onClick: () => removeAccount(item.id) }, t('删除'))
+                  : null,
+              )),
+            )
+            : null,
+          configOpen
+            ? h('div', { className: 'ws-config' },
+              h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('账号名称')), h('input', { className: 'ws-input', value: accountName, placeholder: t('例如：品牌主号'), onChange: event => setAccountName(event.target.value) })),
+              h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppID'), h('input', { className: 'ws-input', value: appId, placeholder: t('wx 开头的一串字符'), onChange: event => setAppId(event.target.value) })),
+              h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppSecret'), h('input', { className: 'ws-input', type: 'password', value: appSecret, placeholder: t('32 位密钥，保存后不再显示'), onChange: event => setAppSecret(event.target.value) })),
+              h('div', { className: 'ws-row' },
+                h(Button, { variant: 'primary', disabled: accountBusy || appId.trim() === '' || appSecret.trim() === '', onClick: saveConfig }, configBusy ? t('保存中…') : t('保存')),
+                h(Button, { onClick: () => setConfigOpen(false) }, t('取消')),
+              ),
+            )
+            : h('div', { className: 'ws-row' },
+              !hostStatus.externalCredentials ? h(Button, { variant: hostStatus.configured ? 'ghost' : 'primary', onClick: () => { setConfigOpen(true); setAccountName(''); setAppId(''); setAppSecret('') }, disabled: hostStatus.phase === 'error' }, hostStatus.configured ? t('新增账号') : t('填写密钥')) : null,
+              hostStatus.configured ? h(Button, { onClick: testConnection, disabled: configBusy }, configBusy ? t('测试中…') : t('测试连接')) : null,
+              hostStatus.configured && !hostStatus.externalCredentials ? h(Button, { onClick: clearConfig, disabled: accountBusy, variant: 'ghost' }, t('清除全部')) : null,
+            ),
+        ),
+        h('div', { className: 'ws-card' },
+          h('div', { className: 'ws-card-head' },
+            h(Icon, { name: 'send', size: 14 }),
+            h('span', null, t('网络与出口')),
+            h('span', { className: 'ws-badge ' + (networkState.mode === 'proxy' ? 'ok' : '') }, networkState.mode === 'proxy' ? t('固定代理') : t('跟随系统')),
+          ),
+          h('p', { className: 'ws-hint' }, t('先获取出口 IP，加到公众号白名单，再测试连接。')),
+          networkState.phase === 'error' ? h('p', { className: 'ws-hint danger' }, networkState.error) : null,
+          h('div', { className: 'ws-egress-row' },
+            h('span', { className: 'ws-egress-label' }, t('出口 IP')),
+            h('strong', { className: 'ws-egress-ip' }, egress?.ip ?? t('未检测')),
+            h(Button, { disabled: networkBusy, onClick: probeNetworkEgress }, networkBusy ? t('检测中…') : (egress === null ? t('获取出口 IP') : t('重新检测'))),
+            egress !== null ? h(Button, { onClick: copyEgressIp }, t('复制 IP')) : null,
+            egress !== null ? h(Button, { disabled: configBusy, onClick: testConnection }, configBusy ? t('测试中…') : t('测试微信连接')) : null,
+          ),
+          h('p', { className: 'ws-hint' }, t('把出口 IP 加到公众号后台 → 设置与开发 → 基本配置 → IP白名单，然后点「测试微信连接」。')),
+          h('div', { className: 'ws-row' },
+            h(Button, { disabled: wechatBusy || !hostStatus.configured, onClick: probeWechatEgress }, wechatBusy ? t('检测中…') : t('检测微信出口')),
+            wechatProbe !== null && Array.isArray(wechatProbe.ips) && wechatProbe.ips.length === 1 ? h(Button, { onClick: copyWechatIp }, t('复制微信 IP')) : null,
+          ),
+          wechatProbe !== null && Array.isArray(wechatProbe.ips) && wechatProbe.ips.length > 0
+            ? h('p', { className: 'ws-hint' }, `${t('微信看到的出口 IP')}：${wechatProbe.ips.join(' / ')}`)
+            : null,
+          wechatProbe !== null && wechatProbe.changing === true
+            ? h('p', { className: 'ws-hint danger' }, t('微信出口 IP 在变化，白名单会一直失效。先把代理固定到一个出口，或在 Shadowrocket 里给微信域名指定固定节点。'))
+            : null,
+          wechatProbe !== null && egress !== null && Array.isArray(wechatProbe.ips) && wechatProbe.ips.length > 0 && wechatProbe.ips[0] !== egress.ip
+            ? h('p', { className: 'ws-hint danger' }, t('微信走的出口和普通流量不同：微信是 {wechat}，普通流量是 {general}。IP 白名单必须填微信那个。', { wechat: wechatProbe.ips[0], general: egress.ip }))
+            : null,
+          wechatProbe !== null && wechatProbe.whitelisted === true
+            ? h('p', { className: 'ws-hint' }, t('微信接口已能正常调用，当前出口已在白名单。'))
+            : null,
+          !hostStatus.externalCredentials ? h('button', {
+            type: 'button',
+            className: 'ws-link',
+            onClick: () => setNetworkAdvanced(value => !value),
+          }, networkAdvanced ? t('收起高级设置') : t('网络高级设置（自定义代理）')) : null,
+          networkAdvanced
+            ? h('div', { className: 'ws-advanced' },
+              h('div', { className: 'ws-device-switch' },
+                [['system', t('跟随系统')], ['proxy', t('自定义代理')]].map(([value, label]) => h('button', {
+                  key: value,
+                  type: 'button',
+                  className: 'ws-device-btn' + (networkMode === value ? ' on' : ''),
+                  onClick: () => setNetworkMode(value),
+                }, label)),
+              ),
+              networkMode === 'proxy'
+                ? h('label', { className: 'ws-field' },
+                  h('span', { className: 'ws-field-label' }, t('代理地址')),
+                  h('input', {
+                    className: 'ws-input',
+                    value: networkProxy,
+                    placeholder: networkState.proxyUrl || 'http://127.0.0.1:7890',
+                    onChange: event => setNetworkProxy(event.target.value),
+                    spellCheck: false,
+                  }),
+                )
+                : null,
+              h('div', { className: 'ws-row' },
+                h(Button, { variant: 'primary', disabled: networkBusy, onClick: saveNetworkSettings }, networkBusy ? t('保存中…') : t('保存代理设置')),
+              ),
+              networkState.mode === 'proxy' && networkState.proxyUrl !== ''
+                ? h('p', { className: 'ws-hint' }, `${t('当前代理')}：${networkState.proxyUrl}`)
+                : null,
+              h('p', { className: 'ws-hint' }, t('代理只作用于微信接口请求，地址存在本机凭据库，密码不会回传页面。')),
+            )
+            : null,
+        ),
+      ),
+    ),
+    h('details', { className: 'ws-publish-settings' },
+      h('summary', null, t('文章与发布设置')),
+      h('div', { className: 'ws-sections' },
+        h('div', { className: 'ws-group' },
+          h('div', { className: 'ws-group-head' }, h('span', null, t('文章信息')), h('span', { className: 'ws-group-note' }, `标题 ${title.length}/64 · 摘要 ${digest.length}/120`)),
+          h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('标题')), h('input', { className: 'ws-input', value: doc.meta.title, placeholder: title || t('文章标题'), maxLength: 64, onChange: event => store.updateMeta({ title: event.target.value }) })),
+          h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('公众号名称')), h('input', { className: 'ws-input', value: doc.meta.brand ?? '', placeholder: t('预览顶栏显示；留空显示“公众号”'), maxLength: 30, onChange: event => store.updateMeta({ brand: event.target.value }) })),
+          h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('作者')), h('input', { className: 'ws-input', value: doc.meta.author, placeholder: t('留空则用公众号主体名'), maxLength: 8, onChange: event => store.updateMeta({ author: event.target.value }) })),
+          h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('摘要')), h('textarea', { className: 'ws-input ws-textarea', rows: 2, value: doc.meta.digest, placeholder: digest || t('留空自动取首段'), maxLength: 120, onChange: event => store.updateMeta({ digest: event.target.value }) })),
+          h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('原文链接')), h('input', { className: 'ws-input', value: doc.meta.sourceUrl, placeholder: t('可选，https://'), onChange: event => store.updateMeta({ sourceUrl: event.target.value }) })),
+        ),
+        h('div', { className: 'ws-group' },
+          h('div', { className: 'ws-group-head' }, h('span', null, t('发布选项'))),
+          h(Toggle, {
+            label: t('允许读者评论'),
+            checked: doc.meta.needOpenComment === true,
+            onChange: value => store.updateMeta(value ? { needOpenComment: true } : { needOpenComment: false, onlyFansCanComment: false }),
+          }),
+          doc.meta.needOpenComment === true
+            ? h(Toggle, {
+              label: t('仅关注者可评论'),
+              checked: doc.meta.onlyFansCanComment === true,
+              onChange: value => store.updateMeta({ onlyFansCanComment: value }),
+            })
+            : null,
+          h('p', { className: 'ws-hint' }, t('评论设置会写进草稿；公众号后台仍可再改。')),
+        ),
+        h('div', { className: 'ws-group' },
+          h('div', { className: 'ws-group-head' },
+            h('span', null, t('合集（可选）')),
+            h('span', { className: 'ws-group-note' }, `${Math.min(8, bundleIds.length + 1)}/8 篇`),
+          ),
+          (() => {
+            const candidates = store.docs.filter(entry => entry.id !== doc.id)
+            if (candidates.length === 0) return h('p', { className: 'ws-hint' }, t('只有当前草稿。新建几篇本地草稿后，可以把它们一起保存成多图文草稿。'))
+            return h(React.Fragment, null,
+              h('p', { className: 'ws-hint' }, t('把其他本地草稿加入，一起保存成公众号多图文草稿（最多 8 篇，含当前这篇）。')),
+              candidates.map((entry) => {
+                const checked = bundleIds.includes(entry.id)
+                const heading = (entry.text.match(/^#\s+(.+)$/m) ?? [])[1] ?? ''
+                const label = entry.meta.title.trim() || heading || t('未命名草稿')
+                return h('button', {
+                  key: entry.id,
+                  type: 'button',
+                  className: 'ws-bundle-row' + (checked ? ' on' : ''),
+                  onClick: () => setBundleIds(list => (list.includes(entry.id) ? list.filter(id => id !== entry.id) : (list.length >= 7 ? list : [...list, entry.id]))),
+                }, h('span', { className: 'ws-bundle-check' }, checked ? '✓' : ''), h('span', { className: 'ws-bundle-title' }, label))
               }),
             )
-            : null,
-          h('div', { className: 'ws-row' },
-            h(Button, { variant: 'primary', disabled: networkBusy, onClick: saveNetworkSettings }, networkBusy ? t('保存中…') : t('保存代理设置')),
-          ),
-          networkState.mode === 'proxy' && networkState.proxyUrl !== ''
-            ? h('p', { className: 'ws-hint' }, `${t('当前代理')}：${networkState.proxyUrl}`)
-            : null,
-          h('p', { className: 'ws-hint' }, t('代理只作用于微信接口请求，地址存在本机凭据库，密码不会回传页面。')),
-        )
-        : null,
-    ),
-    h('div', { className: 'ws-group' },
-      h('div', { className: 'ws-group-head' }, h('span', null, t('文章信息')), h('span', { className: 'ws-group-note' }, `标题 ${title.length}/64 · 摘要 ${digest.length}/120`)),
-      h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('标题')), h('input', { className: 'ws-input', value: doc.meta.title, placeholder: title || t('文章标题'), maxLength: 64, onChange: event => store.updateMeta({ title: event.target.value }) })),
-      h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('公众号名称')), h('input', { className: 'ws-input', value: doc.meta.brand ?? '', placeholder: t('预览顶栏显示；留空显示“公众号”'), maxLength: 30, onChange: event => store.updateMeta({ brand: event.target.value }) })),
-      h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('作者')), h('input', { className: 'ws-input', value: doc.meta.author, placeholder: t('留空则用公众号主体名'), maxLength: 8, onChange: event => store.updateMeta({ author: event.target.value }) })),
-      h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('摘要')), h('textarea', { className: 'ws-input ws-textarea', rows: 2, value: doc.meta.digest, placeholder: digest || t('留空自动取首段'), maxLength: 120, onChange: event => store.updateMeta({ digest: event.target.value }) })),
-      h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, t('原文链接')), h('input', { className: 'ws-input', value: doc.meta.sourceUrl, placeholder: t('可选，https://'), onChange: event => store.updateMeta({ sourceUrl: event.target.value }) })),
-    ),
-    h('div', { className: 'ws-group' },
-      h('div', { className: 'ws-group-head' }, h('span', null, t('发布选项'))),
-      h(Toggle, {
-        label: t('允许读者评论'),
-        checked: doc.meta.needOpenComment === true,
-        onChange: value => store.updateMeta(value ? { needOpenComment: true } : { needOpenComment: false, onlyFansCanComment: false }),
-      }),
-      doc.meta.needOpenComment === true
-        ? h(Toggle, {
-          label: t('仅关注者可评论'),
-          checked: doc.meta.onlyFansCanComment === true,
-          onChange: value => store.updateMeta({ onlyFansCanComment: value }),
-        })
-        : null,
-      h('p', { className: 'ws-hint' }, t('评论设置会写进草稿；公众号后台仍可再改。')),
-    ),
-    h('div', { className: 'ws-group' },
-      h('div', { className: 'ws-group-head' },
-        h('span', null, t('合集（可选）')),
-        h('span', { className: 'ws-group-note' }, `${Math.min(8, bundleIds.length + 1)}/8 篇`),
-      ),
-      (() => {
-        const candidates = store.docs.filter(entry => entry.id !== doc.id)
-        if (candidates.length === 0) return h('p', { className: 'ws-hint' }, t('只有当前草稿。新建几篇本地草稿后，可以把它们一起保存成多图文草稿。'))
-        return h(React.Fragment, null,
-          h('p', { className: 'ws-hint' }, t('把其他本地草稿加入，一起保存成公众号多图文草稿（最多 8 篇，含当前这篇）。')),
-          candidates.map((entry) => {
-            const checked = bundleIds.includes(entry.id)
-            const heading = (entry.text.match(/^#\s+(.+)$/m) ?? [])[1] ?? ''
-            const label = entry.meta.title.trim() || heading || t('未命名草稿')
-            return h('button', {
-              key: entry.id,
+          })(),
+        ),
+        h('div', { className: 'ws-group' },
+          h('div', { className: 'ws-group-head' }, h('span', null, t('封面（2.35:1）')), h('span', { className: 'ws-group-note' }, doc.meta.coverCustom === true ? t('当前是自定义封面') : t('自动按版式生成'))),
+          coverDataUrl !== ''
+            ? h('img', { className: 'ws-cover', src: coverDataUrl, alt: t('封面预览') })
+            : h('div', { className: 'ws-cover ws-cover-empty' }, t('封面生成中…')),
+          h('div', { className: 'ws-chips ws-cover-layouts' },
+            [['left', t('左对齐')], ['center', t('居中')], ['bottom', t('底部')], ['minimal', t('极简')]].map(([value, label]) => h('button', {
+              key: value,
               type: 'button',
-              className: 'ws-bundle-row' + (checked ? ' on' : ''),
-              onClick: () => setBundleIds(list => (list.includes(entry.id) ? list.filter(id => id !== entry.id) : (list.length >= 7 ? list : [...list, entry.id]))),
-            }, h('span', { className: 'ws-bundle-check' }, checked ? '✓' : ''), h('span', { className: 'ws-bundle-title' }, label))
-          }),
-        )
-      })(),
-    ),
-    h('div', { className: 'ws-group' },
-      h('div', { className: 'ws-group-head' }, h('span', null, t('封面（2.35:1）')), h('span', { className: 'ws-group-note' }, doc.meta.coverCustom === true ? t('当前是自定义封面') : t('自动按版式生成'))),
-      coverDataUrl !== ''
-        ? h('img', { className: 'ws-cover', src: coverDataUrl, alt: t('封面预览') })
-        : h('div', { className: 'ws-cover ws-cover-empty' }, t('封面生成中…')),
-      h('div', { className: 'ws-chips ws-cover-layouts' },
-        [['left', t('左对齐')], ['center', t('居中')], ['bottom', t('底部')], ['minimal', t('极简')]].map(([value, label]) => h('button', {
-          key: value,
-          type: 'button',
-          className: 'ws-chip' + (doc.meta.coverCustom !== true && coverLayout === value ? ' on' : ''),
-          onClick: () => store.updateMeta({ coverLayout: value, coverCustom: false }),
-        }, label)),
-      ),
-      h('div', { className: 'ws-row' },
-        h(Button, { onClick: regenerateCover, disabled: coverBusy }, t('按版式重绘')),
-        coverDataUrl.startsWith('data:image/png;base64,') ? h(Button, { onClick: () => downloadPng('wechat-cover.png', coverDataUrl) }, t('下载封面')) : null,
-        h(Button, { onClick: () => coverInputRef.current?.click(), disabled: coverBusy }, coverBusy ? t('处理中…') : t('上传图片')),
-        h('input', { ref: coverInputRef, type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: uploadCoverFile }),
-      ),
-    ),
-    h('div', { className: 'ws-group' },
-      h('div', { className: 'ws-group-head' }, h('span', null, t('发布计划'))),
-      h('div', { className: 'ws-field-row' },
-        h('span', { className: 'ws-field-label' }, t('计划日期')),
-        h('input', {
-          className: 'ws-input',
-          type: 'date',
-          value: typeof doc.meta.plannedAt === 'string' ? doc.meta.plannedAt.slice(0, 10) : '',
-          onChange: event => store.updateMeta({ plannedAt: event.target.value === '' ? '' : `${event.target.value}T09:00:00` }),
-        }),
-      ),
-      store.docs.filter(entry => typeof entry.meta.plannedAt === 'string' && entry.meta.plannedAt !== '').slice(0, 6).map(entry => h('div', { key: entry.id, className: 'ws-plan-row' + (entry.id === doc.id ? ' on' : '') },
-        h('span', { className: 'ws-plan-date' }, entry.meta.plannedAt.slice(0, 10)),
-        h('span', { className: 'ws-plan-title' }, entry.meta.title.trim() || parseArticle(entry.text).title || t('未命名草稿')),
-        entry.id === doc.id ? h('span', { className: 'ws-badge' }, t('当前')) : h('button', { type: 'button', className: 'ws-link', onClick: () => store.selectDoc(entry.id) }, t('打开')),
-      )),
-      h('p', { className: 'ws-hint' }, t('计划日期只是本地排期，不会自动发布；到时间在发布面板手动发送。')),
-    ),
-    h('div', { className: 'ws-group' },
-      h('div', { className: 'ws-group-head' },
-        h('span', null, t('发布复盘')),
-        h('button', { type: 'button', className: 'ws-link', disabled: statsBusy || hostStatus.configured !== true, onClick: loadArticleStats }, statsBusy ? t('读取中…') : t('读取近 7 天')),
-      ),
-      stats.phase === 'error' ? h('p', { className: 'ws-hint ws-error-text' }, stats.error) : null,
-      stats.phase === 'ready' && stats.items.length === 0 ? h('p', { className: 'ws-hint' }, t('近 {days} 天没有读到发布数据；公众号可能还没有数据统计权限。', { days: stats.days })) : null,
-      stats.items.slice(0, 6).map((item, index) => h('div', { key: `${item.ref_date ?? index}-${item.title ?? index}`, className: 'ws-stat-row' },
-        h('span', { className: 'ws-stat-title' }, item.title ?? t('未命名文章')),
-        h('span', { className: 'ws-stat-num' }, `${t('阅读')} ${item.read_num ?? item.readNum ?? 0}`),
-        h('span', { className: 'ws-stat-num' }, `${t('分享')} ${item.share_num ?? item.shareNum ?? 0}`),
-      )),
-      h('p', { className: 'ws-hint' }, t('需要公众号的数据统计权限；没有权限时只显示发布对账单。')),
-    ),
-    h('div', { className: 'ws-group' },
-      h('div', { className: 'ws-group-head' },
-        h('span', null, t('发布对账单')),
-        h('span', { className: 'ws-group-note' }, ledger.length === 0 ? t('还没有发布记录') : t('最近 {count} 条', { count: ledger.length })),
-      ),
-      ledger.length === 0
-        ? h('p', { className: 'ws-hint' }, t('保存草稿或发布后，这里会记录每一版与当前正文的差异。'))
-        : (() => {
-          const latest = ledger[0]
-          const drift = latest.text === '' ? null : diffTextLines(doc.text, latest.text)
-          const added = drift === null ? 0 : drift.filter(item => item.type === 'add').length
-          const removed = drift === null ? 0 : drift.filter(item => item.type === 'remove').length
-          const currentTheme = `${design.themeName} · ${design.variantName}`
-          return h('div', { className: 'ws-ledger' },
-            h('div', { className: 'ws-ledger-summary' },
-              h('strong', null, t('当前与「{type}」的差异', { type: ledgerLabel(latest.type) })),
-              h('span', null, t('新增 {added} 行 · 删除 {removed} 行', { added, removed })),
-              latest.theme !== '' && latest.theme !== currentTheme ? h('span', null, t('版式已从 {old} 改为 {now}', { old: localizeThemeLabel(latest.theme), now: localizeThemeLabel(currentTheme) })) : null,
+              className: 'ws-chip' + (doc.meta.coverCustom !== true && coverLayout === value ? ' on' : ''),
+              onClick: () => store.updateMeta({ coverLayout: value, coverCustom: false }),
+            }, label)),
+          ),
+          h('div', { className: 'ws-row' },
+            h(Button, { onClick: regenerateCover, disabled: coverBusy }, t('按版式重绘')),
+            coverDataUrl.startsWith('data:image/png;base64,') ? h(Button, { onClick: () => downloadPng('wechat-cover.png', coverDataUrl) }, t('下载封面')) : null,
+            h(Button, { onClick: () => coverInputRef.current?.click(), disabled: coverBusy }, coverBusy ? t('处理中…') : t('上传图片')),
+            h('input', { ref: coverInputRef, type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: uploadCoverFile }),
+          ),
+        ),
+        h('div', { className: 'ws-group' },
+          h('div', { className: 'ws-group-head' }, h('span', null, t('发布计划'))),
+          h('div', { className: 'ws-field-row' },
+            h('span', { className: 'ws-field-label' }, t('计划日期')),
+            h('input', {
+              className: 'ws-input',
+              type: 'date',
+              value: typeof doc.meta.plannedAt === 'string' ? doc.meta.plannedAt.slice(0, 10) : '',
+              onChange: event => store.updateMeta({ plannedAt: event.target.value === '' ? '' : `${event.target.value}T09:00:00` }),
+            }),
+          ),
+          store.docs.filter(entry => typeof entry.meta.plannedAt === 'string' && entry.meta.plannedAt !== '').slice(0, 6).map(entry => h('div', { key: entry.id, className: 'ws-plan-row' + (entry.id === doc.id ? ' on' : '') },
+            h('span', { className: 'ws-plan-date' }, entry.meta.plannedAt.slice(0, 10)),
+            h('span', { className: 'ws-plan-title' }, entry.meta.title.trim() || parseArticle(entry.text).title || t('未命名草稿')),
+            entry.id === doc.id ? h('span', { className: 'ws-badge' }, t('当前')) : h('button', { type: 'button', className: 'ws-link', onClick: () => store.selectDoc(entry.id) }, t('打开')),
+          )),
+          h('p', { className: 'ws-hint' }, t('计划日期只是本地排期，不会自动发布；到时间在发布面板手动发送。')),
+        ),
+        h('div', { className: 'ws-group' },
+          h('div', { className: 'ws-group-head' },
+            h('span', null, t('发布复盘')),
+            h('button', { type: 'button', className: 'ws-link', disabled: statsBusy || hostStatus.configured !== true, onClick: loadArticleStats }, statsBusy ? t('读取中…') : t('读取近 7 天')),
+          ),
+          stats.phase === 'error' ? h('p', { className: 'ws-hint ws-error-text' }, stats.error) : null,
+          stats.phase === 'ready' && stats.items.length === 0 ? h('p', { className: 'ws-hint' }, t('近 {days} 天没有读到发布数据；公众号可能还没有数据统计权限。', { days: stats.days })) : null,
+          stats.items.slice(0, 6).map((item, index) => h('div', { key: `${item.ref_date ?? index}-${item.title ?? index}`, className: 'ws-stat-row' },
+            h('span', { className: 'ws-stat-title' }, item.title ?? t('未命名文章')),
+            h('span', { className: 'ws-stat-num' }, `${t('阅读')} ${item.read_num ?? item.readNum ?? 0}`),
+            h('span', { className: 'ws-stat-num' }, `${t('分享')} ${item.share_num ?? item.shareNum ?? 0}`),
+          )),
+          h('p', { className: 'ws-hint' }, t('需要公众号的数据统计权限；没有权限时只显示发布对账单。')),
+        ),
+        h('div', { className: 'ws-group' },
+          h('div', { className: 'ws-group-head' },
+            h('span', null, t('发布对账单')),
+            h('span', { className: 'ws-group-note' }, ledger.length === 0 ? t('还没有发布记录') : t('最近 {count} 条', { count: ledger.length })),
+          ),
+          ledger.length === 0
+            ? h('p', { className: 'ws-hint' }, t('保存草稿或发布后，这里会记录每一版与当前正文的差异。'))
+            : (() => {
+              const latest = ledger[0]
+              const drift = latest.text === '' ? null : diffTextLines(doc.text, latest.text)
+              const added = drift === null ? 0 : drift.filter(item => item.type === 'add').length
+              const removed = drift === null ? 0 : drift.filter(item => item.type === 'remove').length
+              const currentTheme = `${design.themeName} · ${design.variantName}`
+              return h('div', { className: 'ws-ledger' },
+                h('div', { className: 'ws-ledger-summary' },
+                  h('strong', null, t('当前与「{type}」的差异', { type: ledgerLabel(latest.type) })),
+                  h('span', null, t('新增 {added} 行 · 删除 {removed} 行', { added, removed })),
+                  latest.theme !== '' && latest.theme !== currentTheme ? h('span', null, t('版式已从 {old} 改为 {now}', { old: localizeThemeLabel(latest.theme), now: localizeThemeLabel(currentTheme) })) : null,
+                ),
+                ledger.map(event => h(React.Fragment, { key: event.id },
+                  h('div', { className: 'ws-ledger-row' },
+                    h('span', { className: 'ws-ledger-time' }, new Date(event.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })),
+                    h('span', { className: 'ws-ledger-type' }, ledgerLabel(event.type)),
+                    h('span', { className: 'ws-ledger-media' }, event.mediaId === '' ? event.publishId.slice(-8) : event.mediaId.slice(-8)),
+                    h('button', { type: 'button', className: 'ws-link', onClick: () => setCompareLedger(value => value?.id === event.id ? null : event) }, t('对比')),
+                    h('button', { type: 'button', className: 'ws-link', onClick: () => restoreLedger(event) }, t('恢复')),
+                  ),
+                  compareLedger?.id === event.id
+                    ? h('div', { className: 'ws-snapshot-diff' },
+                      h('div', { className: 'ws-diff-lines' },
+                        diffTextLines(doc.text, event.text).filter(item => item.type !== 'same').slice(0, 24).map((item, index) => h('div', {
+                          key: index,
+                          className: 'ws-diff-line ' + item.type,
+                        }, `${item.type === 'add' ? '+' : '-'} ${item.text.length > 90 ? `${item.text.slice(0, 90)}…` : item.text || ' '}`)),
+                      ),
+                    )
+                    : null,
+                )),
+              )
+            })(),
+        ),
+        h('div', { className: 'ws-group' },
+          h('div', { className: 'ws-group-head' },
+            h('span', null, t('历史版本')),
+            h('button', { type: 'button', className: 'ws-link', disabled: snapshotBusy, onClick: saveManualSnapshot }, snapshotBusy ? t('保存中…') : t('保存快照')),
+          ),
+          snapshots.length === 0
+            ? h('p', { className: 'ws-hint' }, t('暂无历史版本；AI 修改前和发布前会自动保存快照。'))
+            : h('div', { className: 'ws-snapshot-list' },
+              snapshots.map(snapshot => {
+                const reason = snapshot.reason === 'before-ai' ? t('AI 修改前') : snapshot.reason === 'before-publish' ? t('发布前') : snapshot.reason === 'before-restore' ? t('恢复前') : t('手动')
+                return h(React.Fragment, { key: snapshot.id },
+                  h('div', { className: 'ws-snapshot-row' },
+                    h('span', { className: 'ws-snapshot-time' }, new Date(snapshot.createdAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })),
+                    h('span', { className: 'ws-snapshot-reason' }, reason),
+                    h('span', { className: 'ws-snapshot-chars' }, `${snapshot.text.length} ${t('字')}`),
+                    h('button', { type: 'button', className: 'ws-link', onClick: () => setCompareSnapshot(value => value?.id === snapshot.id ? null : snapshot) }, t('对比')),
+                    h('button', { type: 'button', className: 'ws-link', onClick: () => restoreSnapshot(snapshot) }, t('恢复')),
+                  ),
+                  compareSnapshot?.id === snapshot.id
+                    ? h('div', { className: 'ws-snapshot-diff' },
+                      h('p', { className: 'ws-hint' }, t('当前正文 → 快照；绿色为快照新增，红色为当前有而快照没有。')),
+                      h('div', { className: 'ws-diff-lines' },
+                        diffTextLines(doc.text, snapshot.text).filter(item => item.type !== 'same').slice(0, 24).map((item, index) => h('div', {
+                          key: index,
+                          className: 'ws-diff-line ' + item.type,
+                        }, `${item.type === 'add' ? '+' : '-'} ${item.text.length > 90 ? `${item.text.slice(0, 90)}…` : item.text || ' '}`)),
+                      ),
+                    )
+                    : null,
+                )
+              }),
             ),
-            ledger.map(event => h(React.Fragment, { key: event.id },
-              h('div', { className: 'ws-ledger-row' },
-                h('span', { className: 'ws-ledger-time' }, new Date(event.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })),
-                h('span', { className: 'ws-ledger-type' }, ledgerLabel(event.type)),
-                h('span', { className: 'ws-ledger-media' }, event.mediaId === '' ? event.publishId.slice(-8) : event.mediaId.slice(-8)),
-                h('button', { type: 'button', className: 'ws-link', onClick: () => setCompareLedger(value => value?.id === event.id ? null : event) }, t('对比')),
-                h('button', { type: 'button', className: 'ws-link', onClick: () => restoreLedger(event) }, t('恢复')),
-              ),
-              compareLedger?.id === event.id
-                ? h('div', { className: 'ws-snapshot-diff' },
-                  h('div', { className: 'ws-diff-lines' },
-                    diffTextLines(doc.text, event.text).filter(item => item.type !== 'same').slice(0, 24).map((item, index) => h('div', {
-                      key: index,
-                      className: 'ws-diff-line ' + item.type,
-                    }, `${item.type === 'add' ? '+' : '-'} ${item.text.length > 90 ? `${item.text.slice(0, 90)}…` : item.text || ' '}`)),
-                  ),
-                )
-                : null,
+          h('p', { className: 'ws-hint' }, t('快照存在浏览器 IndexedDB，最多保留最近 20 个版本。')),
+        ),
+        h('div', { className: 'ws-card ws-qa' },
+          h('div', { className: 'ws-card-head' },
+            h('span', null, t('发布前质检')),
+            h('span', { className: 'ws-badge ' + qa.status }, qa.status === 'blocked' ? t('先别发') : qa.status === 'review' ? t('建议改 {count} 处', { count: qa.issues }) : t('可以发')),
+          ),
+          h('div', { className: 'ws-qa-grid' },
+            h('div', { className: 'ws-qa-item' },
+              h('span', { className: 'ws-qa-label' }, t('AI 改写 / 锁定')),
+              h('strong', null, `${qa.aiCount} / ${qa.lockedCount}`),
+            ),
+            h('div', { className: 'ws-qa-item' },
+              h('span', { className: 'ws-qa-label' }, t('规范违规')),
+              h('strong', null, houseStyle.violations),
+            ),
+            h('div', { className: 'ws-qa-item' },
+              h('span', { className: 'ws-qa-label' }, t('分发提示')),
+              h('strong', null, qa.distributionCount),
+            ),
+            h('div', { className: 'ws-qa-item' },
+              h('span', { className: 'ws-qa-label' }, t('发布检查')),
+              h('strong', null, `${qa.errors} ${t('错误')} · ${qa.warnings} ${t('提醒')}`),
+            ),
+          ),
+          qa.issues > 0
+            ? h('div', { className: 'ws-qa-issues' }, preflight.filter(item => item.level !== 'ok').slice(0, 4).map((item, index) => h('span', { key: index, className: 'ws-qa-issue ' + item.level }, item.label)))
+            : h('p', { className: 'ws-hint' }, t('没有发现会阻断发布的问题。')),
+          h('p', { className: 'ws-hint' }, t('质检汇总发布检查、AI 来源、段落锁与分发场景；下面的细节仍可逐条查看。')),
+        ),
+        h('div', { className: 'ws-card ws-preflight' },
+          h('div', { className: 'ws-card-head' },
+            h(Icon, { name: 'check', size: 14 }),
+            h('span', null, t('发布检查')),
+            h('span', { className: 'ws-badge ' + (preflight.some(item => item.level === 'error') ? 'danger' : preflight.some(item => item.level === 'warn') ? '' : 'ok') },
+              preflight.some(item => item.level === 'error')
+                ? t('{count} 个问题', { count: preflight.filter(item => item.level === 'error').length })
+                : preflight.some(item => item.level === 'warn')
+                  ? t('{count} 项提醒', { count: preflight.filter(item => item.level === 'warn').length })
+                  : t('可以发布')),
+          ),
+          h('div', { className: 'ws-preflight-list' },
+            preflight.map((item, index) => h('div', { key: `${item.label}-${index}`, className: 'ws-preflight-row ' + item.level },
+              h('span', { className: 'ws-preflight-dot' }),
+              h('span', { className: 'ws-preflight-label' }, item.label),
+              item.detail !== '' ? h('span', { className: 'ws-preflight-detail' }, item.detail) : null,
             )),
+          ),
+        ),
+        h('div', { className: 'ws-publish-actions' },
+        confirmPublish === doc.id && !activePreview
+          ? h('div', { className: 'ws-confirm' },
+            h('span', null, t('直接发布会占用当天发布次数，确认？')),
+            h(Button, { variant: 'danger', onClick: () => runPublish('publish'), disabled: saveDisabled }, t('确认发布')),
+            h(Button, { variant: 'ghost', onClick: () => setConfirmPublish('') }, t('再想想')),
           )
-        })(),
-    ),
-    h('div', { className: 'ws-group' },
-      h('div', { className: 'ws-group-head' },
-        h('span', null, t('历史版本')),
-        h('button', { type: 'button', className: 'ws-link', disabled: snapshotBusy, onClick: saveManualSnapshot }, snapshotBusy ? t('保存中…') : t('保存快照')),
-      ),
-      snapshots.length === 0
-        ? h('p', { className: 'ws-hint' }, t('暂无历史版本；AI 修改前和发布前会自动保存快照。'))
-        : h('div', { className: 'ws-snapshot-list' },
-          snapshots.map(snapshot => {
-            const reason = snapshot.reason === 'before-ai' ? t('AI 修改前') : snapshot.reason === 'before-publish' ? t('发布前') : snapshot.reason === 'before-restore' ? t('恢复前') : t('手动')
-            return h(React.Fragment, { key: snapshot.id },
-              h('div', { className: 'ws-snapshot-row' },
-                h('span', { className: 'ws-snapshot-time' }, new Date(snapshot.createdAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })),
-                h('span', { className: 'ws-snapshot-reason' }, reason),
-                h('span', { className: 'ws-snapshot-chars' }, `${snapshot.text.length} ${t('字')}`),
-                h('button', { type: 'button', className: 'ws-link', onClick: () => setCompareSnapshot(value => value?.id === snapshot.id ? null : snapshot) }, t('对比')),
-                h('button', { type: 'button', className: 'ws-link', onClick: () => restoreSnapshot(snapshot) }, t('恢复')),
-              ),
-              compareSnapshot?.id === snapshot.id
-                ? h('div', { className: 'ws-snapshot-diff' },
-                  h('p', { className: 'ws-hint' }, t('当前正文 → 快照；绿色为快照新增，红色为当前有而快照没有。')),
-                  h('div', { className: 'ws-diff-lines' },
-                    diffTextLines(doc.text, snapshot.text).filter(item => item.type !== 'same').slice(0, 24).map((item, index) => h('div', {
-                      key: index,
-                      className: 'ws-diff-line ' + item.type,
-                    }, `${item.type === 'add' ? '+' : '-'} ${item.text.length > 90 ? `${item.text.slice(0, 90)}…` : item.text || ' '}`)),
-                  ),
-                )
-                : null,
-            )
-          }),
-        ),
-      h('p', { className: 'ws-hint' }, t('快照存在浏览器 IndexedDB，最多保留最近 20 个版本。')),
-    ),
-    h('div', { className: 'ws-card ws-qa' },
-      h('div', { className: 'ws-card-head' },
-        h('span', null, t('发布前质检')),
-        h('span', { className: 'ws-badge ' + qa.status }, qa.status === 'blocked' ? t('先别发') : qa.status === 'review' ? t('建议改 {count} 处', { count: qa.issues }) : t('可以发')),
-      ),
-      h('div', { className: 'ws-qa-grid' },
-        h('div', { className: 'ws-qa-item' },
-          h('span', { className: 'ws-qa-label' }, t('AI 改写 / 锁定')),
-          h('strong', null, `${qa.aiCount} / ${qa.lockedCount}`),
-        ),
-        h('div', { className: 'ws-qa-item' },
-          h('span', { className: 'ws-qa-label' }, t('规范违规')),
-          h('strong', null, houseStyle.violations),
-        ),
-        h('div', { className: 'ws-qa-item' },
-          h('span', { className: 'ws-qa-label' }, t('分发提示')),
-          h('strong', null, qa.distributionCount),
-        ),
-        h('div', { className: 'ws-qa-item' },
-          h('span', { className: 'ws-qa-label' }, t('发布检查')),
-          h('strong', null, `${qa.errors} ${t('错误')} · ${qa.warnings} ${t('提醒')}`),
+          : h(Button, { icon: 'send', variant: 'solid', disabled: quickSaveDisabled, onClick: () => setConfirmPublish(doc.id) }, t('直接发布')),
         ),
       ),
-      qa.issues > 0
-        ? h('div', { className: 'ws-qa-issues' }, preflight.filter(item => item.level !== 'ok').slice(0, 4).map((item, index) => h('span', { key: index, className: 'ws-qa-issue ' + item.level }, item.label)))
-        : h('p', { className: 'ws-hint' }, t('没有发现会阻断发布的问题。')),
-      h('p', { className: 'ws-hint' }, t('质检汇总发布检查、AI 来源、段落锁与分发场景；下面的细节仍可逐条查看。')),
     ),
-    h('div', { className: 'ws-card ws-preflight' },
-      h('div', { className: 'ws-card-head' },
-        h(Icon, { name: 'check', size: 14 }),
-        h('span', null, t('发布检查')),
-        h('span', { className: 'ws-badge ' + (preflight.some(item => item.level === 'error') ? 'danger' : preflight.some(item => item.level === 'warn') ? '' : 'ok') },
-          preflight.some(item => item.level === 'error')
-            ? t('{count} 个问题', { count: preflight.filter(item => item.level === 'error').length })
-            : preflight.some(item => item.level === 'warn')
-              ? t('{count} 项提醒', { count: preflight.filter(item => item.level === 'warn').length })
-              : t('可以发布')),
-      ),
-      h('div', { className: 'ws-preflight-list' },
-        preflight.map((item, index) => h('div', { key: `${item.label}-${index}`, className: 'ws-preflight-row ' + item.level },
-          h('span', { className: 'ws-preflight-dot' }),
-          h('span', { className: 'ws-preflight-label' }, item.label),
-          item.detail !== '' ? h('span', { className: 'ws-preflight-detail' }, item.detail) : null,
-        )),
-      ),
-    ),
-    activePreview ? h('div', { className: 'ws-confirm ws-draft-preview' },
-      h('p', null, t('正在预览{label}。请先应用方案，或切回已应用版式再保存。', { label: activePreview.label })),
-      h(Button, { onClick: onReviewPreview }, t('回到 AI 方案')),
-      h(Button, { variant: 'ghost', onClick: activePreview.showApplied }, t('切回已应用版式')),
-    ) : null,
-    h('div', { className: 'ws-publish-actions' },
-      savedMediaId !== ''
-        ? h(Button, { icon: 'save', variant: 'primary', disabled: saveDisabled, onClick: () => runPublish('update') }, busy ? t('处理中…') : t('更新当前草稿'))
-        : h(Button, { icon: 'save', variant: 'primary', disabled: saveDisabled, onClick: () => runPublish('draft') }, busy ? t('处理中…') : t('保存到草稿箱')),
-      savedMediaId !== ''
-        ? h(Button, { disabled: saveDisabled, onClick: () => runPublish('draft') }, t('另存新草稿'))
-        : null,
-      confirmPublish === doc.id && !activePreview
-        ? h('div', { className: 'ws-confirm' },
-          h('span', null, t('直接发布会占用当天发布次数，确认？')),
-          h(Button, { variant: 'danger', onClick: () => runPublish('publish'), disabled: saveDisabled }, t('确认发布')),
-          h(Button, { variant: 'ghost', onClick: () => setConfirmPublish('') }, t('再想想')),
-        )
-        : h(Button, { icon: 'send', variant: 'solid', disabled: saveDisabled, onClick: () => setConfirmPublish(doc.id) }, t('直接发布')),
-    ),
-    savedMediaId !== ''
-      ? h('p', { className: 'ws-hint' }, savedArticleCount > 0 ? t('已关联公众号草稿（{count} 篇）；更新会覆盖后台对应文章。', { count: savedArticleCount }) : t('这篇已关联公众号草稿；更新会覆盖后台那一篇。'))
-      : null,
-    operationDocId === doc.id && steps.length > 0
-      ? h('div', { className: 'ws-steps' }, steps.map((step, index) => h('div', { key: index, className: 'ws-step ' + step.state },
-        h('span', { className: 'ws-step-dot' }),
-        h('span', { className: 'ws-step-label' }, step.label),
-        step.detail ? h('span', { className: 'ws-step-detail' }, step.detail) : null,
-      )))
-      : null,
-    operationDocId === doc.id && error
-      ? h('div', { className: 'ws-error' },
-        h('strong', null, error.message),
-        error.code === 'ip-not-allowed' ? h('p', null, t('打开公众号后台 → 设置与开发 → 基本配置 → IP白名单，加入提示里的 IP 后重试。')) : null,
-        error.code === 'api-unauthorized' ? h('p', null, t('未认证的订阅号通常没有发布接口，改用「保存到草稿箱」或「复制 HTML」。')) : null,
-        error.code === 'not-configured' ? h('p', null, t('先在上方填写 AppID 和 AppSecret。')) : null,
-      )
-      : null,
-    result
-      ? h('div', { className: 'ws-result' },
-        h('strong', null, result.kind === 'archived' ? t('存档校样') : result.kind === 'published' ? t('已提交发布') : t('已进入草稿箱')),
-        result.kind === 'draft' ? h('p', null, result.count > 1 ? t('已写入 {count} 篇多图文草稿，到公众号后台「内容管理 → 草稿箱」查看。', { count: result.count }) : t('到公众号后台「内容管理 → 草稿箱」就能看到这篇，手机预览后手动发布。')) : null,
-        result.kind === 'archived' ? h('p', null, t('对照 {time} 的保存版本。', { time: new Date(result.at).toLocaleString() })) : null,
-        result.saved === false ? h('p', { className: 'ws-hint' }, t('校样基准未能写入本机，本次打开期间仍可回读。')) : null,
-        result.kind === 'published'
-          ? h('p', null, t('发布状态：{status}', { status: result.status?.statusText ?? t('发布中，稍后可在后台查看') }))
-          : null,
-        result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
-        result.proof ? h(DraftProofPanel, { key: `${result.mediaId}:${result.at}`, result,
-          canRead: hostStatus.configured && targetAccount === result.targetAccount, busy: accountBusy }) : null,
-        h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
-      )
-      : null,
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' },
         h('span', null, t('公众号草稿箱')),

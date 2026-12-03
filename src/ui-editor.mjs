@@ -33,7 +33,8 @@ function TopBar(props) {
     const current = store.doc
     const text = expandImageRefs(current.text)
     const exportedDesign = rebindComponentImages(current.design, componentBlocks(current.text), componentBlocks(text))
-    downloadFile('wechat-studio-draft.json', JSON.stringify({ ...current, text, design: exportedDesign }, null, 2), 'application/json;charset=utf-8')
+    const { aiLayouts, ...portable } = current
+    downloadFile('wechat-studio-draft.json', JSON.stringify({ ...portable, text, design: exportedDesign }, null, 2), 'application/json;charset=utf-8')
     setMenuOpen(false)
   }
   const importFile = async (event) => {
@@ -577,7 +578,11 @@ function DocRail(props) {
       h('span', null, t('{chars} 字 · 约 {minutes} 分钟', { chars: features.chars, minutes: features.readingMinutes })),
       selectedBlock !== null ? h('span', { className: 'ws-foot-hint' }, t('已选中第 {index} 段', { index: selectedBlock + 1 })) : null,
       h('span', { className: 'ws-top-spacer' }),
-      h('span', { className: 'ws-saved' }, h(Icon, { name: 'check', size: 12 }), t('本地自动保存')),
+      h('span', { className: `ws-saved ${store.saveStatus}`, role: 'status' },
+        store.saveStatus === 'saved' ? h(Icon, { name: 'check', size: 12 }) : null,
+        t(({ saved: '本地已保存', pending: '待保存', writing: '保存中…', error: '本地保存失败' })[store.saveStatus] ?? '读取中…')),
+      h('button', { className: 'ws-link ws-save-now', type: 'button',
+        disabled: !['pending', 'error'].includes(store.saveStatus), onClick: store.saveNow }, t('立即保存')),
     ),
   )
 }

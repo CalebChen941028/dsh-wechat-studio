@@ -33,6 +33,7 @@ const storageId = z.string().min(1).max(160)
 const storageOperation = z.discriminatedUnion('type', [
   z.object({ type: z.literal('get'), id: storageId }),
   z.object({ type: z.literal('getAll') }),
+  z.object({ type: z.literal('getAllByPrefix'), prefix: storageId }),
   z.object({ type: z.literal('count') }),
   z.object({ type: z.literal('put'), row: z.object({ id: storageId }).passthrough() }),
   z.object({ type: z.literal('delete'), id: storageId }),

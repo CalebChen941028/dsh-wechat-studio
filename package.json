@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-wechat-studio",
-  "version": "2.6.6",
+  "version": "2.6.7",
   "private": true,
   "type": "module",
   "description": "WeChat article studio: live typesetting, auto layout composition, and draft publishing from the sidebar.",
