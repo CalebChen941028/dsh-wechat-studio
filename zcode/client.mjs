@@ -64,18 +64,27 @@ globalThis.wechatStudioHost = {
     const requestOptions = { timeout: options.timeoutMs ?? 45000, signal: options.signal }
     if (action === 'aiEdit') {
       if (!app.getHostCapabilities()?.sampling) {
-        throw new AiError('no-llm', '请在支持应用内模型调用的 ZCode 会话中打开工作台，也可以让对话里的 Agent 生成版式后送入面板。')
+        throw new AiError('no-llm', '当前 ZCode 任务无法从侧栏调用模型。可在 ZCode 对话中用 /wechat-layout 排版。')
       }
       const request = prepareAiEdit(payload)
       const thumbnails = request.images.filter(item => item.data).flatMap(item => [
         { type: 'text', text: `正文第 ${item.index} 块的缩略图` },
         { type: 'image', mimeType: 'image/jpeg', data: item.data },
       ])
-      const sample = content => app.createSamplingMessage({
-        systemPrompt: request.system,
-        messages: [{ role: 'user', content }],
-        maxTokens: request.maxTokens, includeContext: 'none',
-      }, requestOptions)
+      const sample = async content => {
+        try {
+          return await app.createSamplingMessage({
+            systemPrompt: request.system,
+            messages: [{ role: 'user', content }],
+            maxTokens: request.maxTokens, includeContext: 'none',
+          }, requestOptions)
+        } catch (failure) {
+          if (!requestOptions.signal?.aborted && /timed out|timeout|deadline exceeded/i.test(failure.message)) {
+            throw new AiError('zcode-sampling-timeout', 'ZCode 侧栏等待模型超时。可重试，或在 ZCode 对话中用 /wechat-layout 排版。')
+          }
+          throw failure
+        }
+      }
       const prompt = { type: 'text', text: request.prompt }
       let usedThumbnails = thumbnails.length > 0
       let result

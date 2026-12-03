@@ -69,14 +69,25 @@ export function compareDraftParts(source, destination) {
   }
 }
 
-/** Compare the payload sent to the draft API with its returned articles. */
-export function compareSavedDraft(submitted, returned, owner = document) {
-  const articles = submitted.map((before, index) => {
-    // The same 64 code-point truncation as the draft service.
-    const title = Array.from(before.title.trim()).slice(0, 64).join('').trimEnd()
+/** Keep only the fields checked by readback, without the submitted HTML. */
+export function createDraftProof(submitted, owner = document) {
+  return {
+    version: 1,
+    articles: submitted.map(({ title, thumbMediaId, content }) => ({
+      // The same 64 code-point truncation as the draft service.
+      title: Array.from(title.trim()).slice(0, 64).join('').trimEnd(),
+      thumbMediaId: thumbMediaId.trim(),
+      parts: inspectDraftHtml(content, owner),
+    })),
+  }
+}
+
+export function compareDraftProof(proof, returned, owner = document) {
+  const articles = proof.articles.map((before, index) => {
+    const { title } = before
     const after = returned[index]
     if (after == null) return { title, issues: ['missing'] }
-    const checks = compareDraftParts(inspectDraftHtml(before.content, owner), inspectDraftHtml(after.content, owner))
+    const checks = compareDraftParts(before.parts, inspectDraftHtml(after.content, owner))
     const issues = []
     if (title.normalize('NFC') !== String(after.title ?? '').trim().normalize('NFC')) issues.push('title')
     if (!checks.articleTextKept) issues.push('text')
@@ -84,9 +95,14 @@ export function compareSavedDraft(submitted, returned, owner = document) {
     if (!checks.backgroundAssetsKept) issues.push('backgrounds')
     else if (!checks.backgroundPlacementKept) issues.push('placement')
     if (!checks.columnsKept || !checks.tableRowsKept) issues.push('structure')
-    if (before.thumbMediaId.trim() !== after.thumbMediaId) issues.push('cover')
+    if (before.thumbMediaId !== after.thumbMediaId) issues.push('cover')
     return { title, issues }
   })
-  return { expectedCount: submitted.length, returnedCount: returned.length, articles,
-    ok: submitted.length === returned.length && articles.every(item => item.issues.length === 0) }
+  return { expectedCount: articles.length, returnedCount: returned.length, articles,
+    ok: articles.length === returned.length && articles.every(item => item.issues.length === 0) }
+}
+
+/** Compare the payload sent to the draft API with its returned articles. */
+export function compareSavedDraft(submitted, returned, owner = document) {
+  return compareDraftProof(createDraftProof(submitted, owner), returned, owner)
 }

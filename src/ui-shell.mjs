@@ -703,18 +703,33 @@ function StudioPanel(props) {
     setSelectedBlock(index === selectedBlock ? null : index)
   }
 
-  const copyArticle = async () => {
+  const prepareHtmlOutput = () => {
+    if (activePreview) {
+      toast(t('正在预览{label}。请先应用方案，或切回已应用版式。', { label: activePreview.label }), 'error')
+      openDesign('ai')
+      return null
+    }
     if (doc.text.trim() === '') {
-      toast('编辑区还是空的，先写点内容再复制', 'error')
-      return
+      toast(t('先在编辑区写好正文'), 'error')
+      return null
     }
     if (hasUnresolvedImageRefs(doc.text)) {
-      toast('正文图片还在从本地图库读取，等一秒再复制。', 'error')
-      return
+      toast(t('正文图片仍在载入，请稍后重试。'), 'error')
+      return null
     }
     const latest = parseArticle(doc.text)
     const tree = buildArticle({ blocks: latest.blocks, design, meta, resolveImage: expandImageRefs })
-    const html = serializeNodes(tree.nodes, { compact: true })
+    return serializeNodes(tree.nodes, { compact: true })
+  }
+
+  const exportArticle = () => {
+    const html = prepareHtmlOutput()
+    if (html !== null) downloadFile(`${(doc.meta.title || 'wechat-article').slice(0, 40)}.html`, html, 'text/html;charset=utf-8')
+  }
+
+  const copyArticle = async () => {
+    const html = prepareHtmlOutput()
+    if (html === null) return
     try {
       const mode = await copyRichHtml(html)
       toast(mode === 'rich' ? t('已复制带样式的正文，粘到公众号编辑器即可') : t('已复制，样式可能不完整'), 'success')
@@ -821,7 +836,7 @@ function StudioPanel(props) {
     studioCss,
     h(TopBar, {
       store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen,
-      onCopy: copyArticle, onOpenDesign: openDesign,
+      onCopy: copyArticle, onExportHtml: exportArticle, onOpenDesign: openDesign,
       onImportDocument: importDocument, onImagesChanged: bumpImages, toast, appearance, setAppearance, onHelp: () => { setHelpFirstRun(false); setHelpOpen(true) },
     }),
     hasStudioStorage() && store.persistError ? h('div', { className: 'ws-remote-banner', role: 'alert' },

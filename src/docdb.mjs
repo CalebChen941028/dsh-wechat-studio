@@ -17,7 +17,6 @@ const DOC_STYLE_STORE = 'styleEvents'
 const DOC_ROW_ID = 'docs'
 
 let docDbPromise
-let docLoadingPromise
 let studioDocRevision
 let studioActiveId = ''
 let studioDocWrite = Promise.resolve()
@@ -82,19 +81,18 @@ export function studioDocLocation() {
 }
 
 /** Load stored drafts; null when IndexedDB is unavailable or empty. */
-export function loadDocsFromDb() {
-  if (docLoadingPromise !== undefined) return docLoadingPromise
-  docLoadingPromise = withDocStore('readonly', store => store.get(DOC_ROW_ID)).then(async row => {
-    if (hasStudioStorage() && row !== null) {
-      studioDocRevision = row?.revision ?? 0
-      studioActiveId = row?.activeId ?? ''
-      if (row === undefined) row = await withLocalDocStore('readonly', store => store.get(DOC_ROW_ID))
-    }
-    if (row === null || row === undefined || !Array.isArray(row.items)) return null
-    const items = row.items.filter(entry => entry && typeof entry.id === 'string' && typeof entry.text === 'string')
-    return items.length === 0 ? null : items
-  })
-  return docLoadingPromise
+export async function loadDocsFromDb() {
+  const hosted = hasStudioStorage()
+  if (hosted) await studioDocWrite
+  let row = await withDocStore('readonly', store => store.get(DOC_ROW_ID))
+  if (hosted && row !== null) {
+    studioDocRevision = row?.revision ?? 0
+    studioActiveId = row?.activeId ?? ''
+    if (row === undefined) row = await withLocalDocStore('readonly', store => store.get(DOC_ROW_ID))
+  }
+  if (!Array.isArray(row?.items)) return null
+  const items = row.items.filter(entry => entry && typeof entry.id === 'string' && typeof entry.text === 'string')
+  return items.length === 0 ? null : items
 }
 
 /** Persist the full draft array as one record. */
@@ -201,6 +199,7 @@ export async function appendLedgerEvent(event) {
     text: typeof event.text === 'string' ? event.text : '',
     design: event.design ?? {},
     meta: event.meta ?? {},
+    ...(event.proof?.version === 1 && typeof event.targetAccount === 'string' ? { proof: event.proof, targetAccount: event.targetAccount } : {}),
   }
   const saved = await withDocStore('readwrite', store => store.put(entry), DOC_LEDGER_STORE)
   if (saved === null || saved === undefined) return false

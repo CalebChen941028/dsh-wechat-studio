@@ -78,7 +78,8 @@ const ARTWORK_ALIGNS = ['left', 'center', 'right']
 export function normalizeArtworkPlacement(raw, page = false) {
   const artwork = normalizeArtwork(raw?.artwork)
   if (artwork === null) return null
-  const position = page ? 'background' : ['before', 'after', 'left', 'right', 'background'].includes(raw.position) ? raw.position : 'before'
+  const positions = page ? ['background', 'before', 'after'] : ['before', 'after', 'left', 'right', 'background']
+  const position = positions.includes(raw.position) ? raw.position : page ? 'background' : 'before'
   return {
     artwork, position,
     align: ARTWORK_ALIGNS.includes(raw.align) ? raw.align : 'center',

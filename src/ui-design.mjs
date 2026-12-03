@@ -7,7 +7,7 @@ function DesignPanel(props) {
         type: 'button',
         className: 'ws-tab' + (tab === entry.id ? ' on' : ''),
         onClick: () => setTab(entry.id),
-      }, entry.label)),
+      }, t(entry.label))),
       showClose ? h('button', { type: 'button', className: 'ws-tab-close', title: t('收起设计面板'), onClick: onClose }, h(Icon, { name: 'close', size: 14 })) : null,
     ),
     h('div', { className: 'ws-panel' },
@@ -17,7 +17,10 @@ function DesignPanel(props) {
       h('div', { className: 'ws-pane' + (tab === 'theme' ? '' : ' ws-pane-hidden') },
         h(ThemeSection, { store, design, analysis, doc, toast })),
       h('div', { className: 'ws-pane' + (tab === 'type' ? '' : ' ws-pane-hidden') },
-        h(TypeSection, { store, design, doc, parsed, toast })),
+        h(TypeSection, { store, design, doc, parsed, article, toast, visible: tab === 'type', onLocateReviewBlock: index => {
+          props.activePreview?.showApplied()
+          props.onLocateReviewBlock(index)
+        } })),
       tab === 'components' ? h('div', { className: 'ws-pane' },
         h(ComponentSection, { store, design, doc, selectedBlock, markedBlocks: props.markedBlocks, toast })) : null,
       h('div', { className: 'ws-pane' + (tab === 'decor' ? '' : ' ws-pane-hidden') },
@@ -128,6 +131,19 @@ function ComponentSection({ store, design, doc, selectedBlock, markedBlocks, toa
             [['none', '无'], ['all', '四边'], ['left', '左侧'], ['top', '顶部'], ['ends', '上下']].map(([value, label]) => h('option', { key: value, value }, t(label))))),
           h('label', null, t('内边距'), h('input', { className: 'ws-input', type: 'number', min: 0, max: 28, value: activeStyle.padding ?? 0, onChange: event => styleChange({ padding: Number(event.target.value) }) })),
         ),
+        active.component.artwork ? h('details', { className: 'ws-artwork-editor' },
+          h('summary', null, t('组件插画')),
+          h(ArtworkPlacementControls, {
+            item: { position: active.component.artworkPlacement, width: active.component.artworkWidth,
+              align: active.component.artworkAlign, edge: active.component.artworkEdge, strength: active.component.artworkStrength },
+            positions: ARTWORK_POSITIONS.filter(([position]) => !['left', 'right'].includes(position) || !active.indexes.some(index => blocks[index]?.type === 'table')),
+            backgroundsAsImages: design.decor.artworkAsImages,
+            onChange: (key, value) => {
+              const field = key === 'position' ? 'artworkPlacement' : `artwork${key[0].toUpperCase()}${key.slice(1)}`
+              update({ ...active.component, [field]: value }, active.indexes)
+            },
+          }),
+        ) : null,
         saveName === null ? h(Button, { variant: 'ghost', onClick: () => setSaveName(t(COMPONENT_RECIPES.find(recipe => recipe.id === active.component.recipe)?.label || '我的组件')) }, t('收藏组件'))
           : h('div', { className: 'ws-row' }, h('input', { className: 'ws-input', 'aria-label': t('组件名称'), maxLength: 30, value: saveName, onChange: event => setSaveName(event.target.value) }),
             h(Button, { variant: 'primary', disabled: !saveName.trim(), onClick: saveComponent }, t('保存'))),
@@ -190,7 +206,7 @@ function LayoutReviewCard({ review, busy, onLocate, onRepair }) {
     ))),
     issues.length > 4 ? h('button', { type: 'button', className: 'ws-link', onClick: () => setExpanded(value => !value) },
       expanded ? t('收起检查项') : t('查看全部 {count} 项', { count: issues.length })) : null,
-    issues.some(issue => issue.designFix) ? h(Button, { disabled: busy, onClick: onRepair }, t('让 AI 修整版式')) : null,
+    onRepair && issues.some(issue => issue.designFix) ? h(Button, { disabled: busy, onClick: onRepair }, t('让 AI 修整版式')) : null,
   )
 }
 
@@ -502,7 +518,7 @@ function AiSection(props) {
         else if (designRequest && selectionLines === null) toast(t('模型没有返回版式，请再试一次'), 'error')
       }
     } catch (error) {
-      setMessages(list => [...list, { role: 'error', content: error.message || t('修改失败'), code: error.code }])
+      setMessages(list => [...list, { role: 'error', content: t(error.message || '修改失败'), code: error.code }])
     } finally {
       abortRef.current = null
       setBusy(false)
@@ -1032,7 +1048,11 @@ function withoutOverrideKeys(design, keys) {
 }
 
 function TypeSection(props) {
-  const { store, design, doc, parsed, toast } = props
+  const { store, design, doc, parsed, article, toast, visible, onLocateReviewBlock } = props
+  const [reviewWidth, setReviewWidth] = React.useState(320)
+  const review = React.useMemo(() => visible && doc.text.trim() !== ''
+    ? reviewArticleLayout(article, parsed.blocks, { viewport: reviewWidth }) : null,
+  [visible, doc.text, article, parsed.blocks, reviewWidth])
   const set = (patch) => store.updateDesign(current => ({ ...current, overrides: { ...(current.overrides ?? {}), ...patch } }))
   const guide = normalizeStyleGuide(doc.meta.styleGuide)
   const updateGuide = (patch) => store.updateMeta({ styleGuide: normalizeStyleGuide({ ...guide, ...patch }) })
@@ -1115,6 +1135,13 @@ function TypeSection(props) {
   const fixBlank = () => applyTextFix(tidyMarkdown(doc.text), t('已整理多余空行'))
   const fixAll = () => applyTextFix(tidyMarkdown(normalizeCjkPunctuation(splitLongParagraphs(doc.text))), t('已整理正文'))
   return h('div', { className: 'ws-sections' },
+    review ? h('div', { className: 'ws-group' },
+      h('div', { className: 'ws-group-head' }, h('span', null, t('已应用版式审校'))),
+      h('div', { className: 'ws-row', role: 'group', 'aria-label': t('审校宽度') },
+        [320, 375, 414].map(width => h('button', { key: width, type: 'button', className: 'ws-chip' + (width === reviewWidth ? ' on' : ''),
+          'aria-pressed': width === reviewWidth, onClick: () => setReviewWidth(width) }, `${width} px`))),
+      h(LayoutReviewCard, { key: reviewWidth, review, onLocate: onLocateReviewBlock }),
+    ) : null,
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('排版预设'))),
       h('div', { className: 'ws-preset-row' },
@@ -1238,6 +1265,32 @@ const DECOR_OPTIONS = {
   ],
 }
 
+const ARTWORK_POSITIONS = [
+  ['before', '文字上方'], ['after', '文字下方'], ['left', '文字左侧'], ['right', '文字右侧'], ['background', '文字背后'],
+]
+
+function ArtworkPlacementControls({ item, positions, onChange, page = false, backgroundsAsImages }) {
+  const shownPosition = positions?.some(([value]) => value === item.position) ? item.position : positions?.[0][0]
+  const background = shownPosition === 'background' && !backgroundsAsImages
+  const beside = shownPosition === 'left' || shownPosition === 'right'
+  const width = beside ? Math.max(14, Math.min(44, item.width)) : item.width
+  const select = (label, key, current, options) => h('label', { className: 'ws-field' },
+    h('span', { className: 'ws-field-label' }, t(label)),
+    h('select', { className: 'ws-input', value: current, onChange: event => onChange(key, event.target.value) },
+      options.map(([value, name]) => h('option', { key: value, value }, t(name)))))
+  const slider = (label, key, value, min, max, step, displayed) => h('label', { className: 'ws-field' },
+    h('span', { className: 'ws-field-label' }, `${t(label)} · ${displayed}%`),
+    h('input', { type: 'range', 'aria-label': t(label), min, max, step, value, onChange: event => onChange(key, Number(event.target.value)) }))
+  return h('div', { className: 'ws-artwork-controls' },
+    positions ? select('放置位置', 'position', shownPosition, positions) : null,
+    beside ? null : select('对齐', 'align', item.align, [['left', '左对齐'], ['center', '居中'], ['right', '右对齐']]),
+    slider('宽度', 'width', width, beside ? 14 : 8, beside ? 44 : 100, 1, width),
+    background ? select('背景纵向位置', 'edge', item.edge, [['top', '顶部'], ['center', '居中'], ['bottom', '底部']]) : null,
+    background ? slider('背景浓淡', 'strength', item.strength, 0.05, 0.7, 0.01, Math.round(item.strength * 100)) : null,
+    background && page ? h(Toggle, { label: t('纵向平铺'), checked: item.repeat === true, onChange: value => onChange('repeat', value) }) : null,
+  )
+}
+
 function DecorSection(props) {
   const { store, design, toast } = props
   const set = (patch) => store.updateDesign(current => ({ ...current, overrides: { ...(current.overrides ?? {}), ...patch } }))
@@ -1254,6 +1307,14 @@ function DecorSection(props) {
   ].flatMap(([key, label]) => blueprint?.artwork?.[key] ? [{ key, label, ...blueprint.artwork[key] }] : [])
   const hasDrawnBackground = drawingSlots.some(item => item.position === 'background')
     || blueprint?.components?.some(item => item.artworkPlacement === 'background')
+  const updateDrawing = (slot, key, value) => store.updateDesign(current => {
+    const custom = current.custom
+    const artwork = custom?.blueprint?.artwork
+    if (!artwork?.[slot]) return current
+    return { ...current, custom: { ...custom, blueprint: { ...custom.blueprint, artwork: {
+      ...artwork, [slot]: { ...artwork[slot], [key]: value },
+    } } } }
+  })
   return h('div', { className: 'ws-sections' },
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('背景与图形'))),
@@ -1281,14 +1342,22 @@ function DecorSection(props) {
     ),
     drawingSlots.length > 0 || hasDrawnBackground ? h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('文章插画'))),
-      drawingSlots.map(({ key, label, artwork }) => h('div', { key, className: 'ws-artwork-row' },
-        h('img', { src: renderArtworkPng(artwork, { width: 128 })?.dataUrl, alt: '' }),
-        h('span', null, label),
-        h(IconButton, { icon: 'download', title: t('下载「{name}」', { name: label }), onClick: () => {
-          const image = renderArtworkPng(artwork)
-          if (image) downloadPng(`wechat-${key}.png`, image.dataUrl)
-        } }),
-      )),
+      drawingSlots.map(item => {
+        const { key, label, artwork } = item
+        const positions = key === 'page' ? [['background', '整页背景'], ['before', '页首插图'], ['after', '页尾插图']]
+          : key === 'divider' ? [['before', '普通插图'], ['background', '背景图']]
+            : key === 'end' && !design.decor.showFooter ? null : ARTWORK_POSITIONS
+        return h('details', { key, className: 'ws-artwork-editor' },
+          h('summary', { className: 'ws-artwork-row' },
+            h('img', { src: renderArtworkPng(artwork, { width: 128 })?.dataUrl, alt: '' }), h('span', null, label)),
+          h(ArtworkPlacementControls, { item, positions, page: key === 'page', backgroundsAsImages: design.decor.artworkAsImages,
+            onChange: (field, value) => updateDrawing(key, field, value) }),
+          h(Button, { icon: 'download', variant: 'ghost', onClick: () => {
+            const image = renderArtworkPng(artwork)
+            if (image) downloadPng(`wechat-${key}.png`, image.dataUrl)
+          } }, t('下载「{name}」', { name: label })),
+        )
+      }),
       hasDrawnBackground ? h(Toggle, { label: t('把背景图转成普通插图'), checked: design.decor.artworkAsImages,
         onChange: value => set({ artworkAsImages: value }) }) : null,
     ) : null,
@@ -1362,7 +1431,7 @@ function DraftProofPanel({ result, canRead, busy }) {
     try {
       const value = await callHost('getDraft', { mediaId: result.mediaId }, { timeoutMs: 60000 })
       if (!Array.isArray(value?.items)) throw new Error(t('草稿回读结果格式异常'))
-      setState({ phase: 'done', report: compareSavedDraft(result.articles, value.items) })
+      setState({ phase: 'done', report: compareDraftProof(result.proof, value.items) })
     } catch (failure) {
       setState({ phase: 'error', message: localizeError(failure.code, failure.message || t('校样读取失败')) })
     }
@@ -1448,7 +1517,9 @@ function PublishSection(props) {
   const digest = doc.meta.digest.trim() || deriveDigest(parsed.blocks)
   const coverDataUrl = doc.meta.coverDataUrl || ''
   const coverLayout = typeof doc.meta.coverLayout === 'string' ? doc.meta.coverLayout : 'left'
-  const result = operationDocId === doc.id ? lastResult : null
+  const savedProof = savedMediaId === '' ? null : ledger.find(event => event.docId === doc.id
+    && event.mediaId === savedMediaId && event.proof?.version === 1 && Array.isArray(event.proof.articles))
+  const result = (operationDocId === doc.id ? lastResult : null) ?? (savedProof && { ...savedProof, kind: 'archived' })
   const targetAccount = JSON.stringify([hostStatus.activeId ?? '', hostStatus.appIdPreview ?? ''])
   const accountBusy = configBusy || busy
   const saveDisabled = accountBusy || hostStatus.phase === 'error' || activePreview != null
@@ -1475,7 +1546,7 @@ function PublishSection(props) {
   }
 
   const recordLedger = async (type, extra = {}) => {
-    await appendLedgerEvent({
+    const saved = await appendLedgerEvent({
       docId: doc.id,
       type,
       title,
@@ -1485,7 +1556,8 @@ function PublishSection(props) {
       meta: { ...doc.meta, draftMediaId: extra.mediaId, draftArticleCount: extra.count },
       ...extra,
     })
-    setLedgerVersion(value => value + 1)
+    if (saved) setLedgerVersion(value => value + 1)
+    return saved
   }
   const saveManualSnapshot = async () => {
     if (typeof takeSnapshot !== 'function') return
@@ -1955,15 +2027,24 @@ function PublishSection(props) {
         })
       }
 
+      const proof = createDraftProof(preparedArticles)
+      const confirmDraftSaved = async (value, type) => {
+        const { mediaId } = value
+        const warnings = Array.isArray(value.warnings) ? value.warnings : []
+        const at = Date.now()
+        setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || mediaId } : step)))
+        store.linkWechatDraft(doc.id, savedMediaId, mediaId, preparedArticles.length)
+        const saved = await recordLedger(type, { mediaId, count: preparedArticles.length,
+          ...(mode === 'publish' ? {} : { targetAccount, proof }),
+        }).catch(() => false)
+        setResult({ kind: 'draft', mediaId, at, warnings, count: preparedArticles.length, proof, targetAccount, saved })
+      }
+
       if (mode === 'update') {
         push(t('更新公众号草稿'), 'running')
         try {
           const updated = await callHost('updateDraft', { mediaId: savedMediaId, articles: preparedArticles }, { timeoutMs: 120000 })
-          const warnings = Array.isArray(updated.warnings) ? updated.warnings : []
-          setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || updated.mediaId } : step)))
-          setResult({ kind: 'draft', mediaId: updated.mediaId, warnings, count: preparedArticles.length, articles: preparedArticles, targetAccount })
-          store.linkWechatDraft(doc.id, savedMediaId, updated.mediaId, preparedArticles.length)
-          await recordLedger('updated', { mediaId: updated.mediaId, count: preparedArticles.length })
+          await confirmDraftSaved(updated, 'updated')
           toast(t('已更新公众号草稿'), 'success')
         } catch (failure) {
           if (failure?.code === 'invalid-media') {
@@ -1976,13 +2057,7 @@ function PublishSection(props) {
       }
       push(`写入公众号草稿箱${preparedArticles.length > 1 ? `（${preparedArticles.length} 篇）` : ''}`, 'running')
       const draft = await callHost('createDraft', { articles: preparedArticles }, { timeoutMs: 120000 })
-      const warnings = Array.isArray(draft.warnings) ? draft.warnings : []
-      setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || draft.mediaId } : step)))
-      setResult({ kind: 'draft', mediaId: draft.mediaId, warnings, count: preparedArticles.length, articles: preparedArticles, targetAccount })
-      if (typeof draft.mediaId === 'string') {
-        store.linkWechatDraft(doc.id, savedMediaId, draft.mediaId, preparedArticles.length)
-        await recordLedger('draft', { mediaId: draft.mediaId, count: preparedArticles.length })
-      }
+      await confirmDraftSaved(draft, 'draft')
 
       if (mode === 'publish') {
         push(t('提交发布'), 'running')
@@ -2391,14 +2466,16 @@ function PublishSection(props) {
       : null,
     result
       ? h('div', { className: 'ws-result' },
-        h('strong', null, result.kind === 'published' ? t('已提交发布') : t('已进入草稿箱')),
+        h('strong', null, result.kind === 'archived' ? t('存档校样') : result.kind === 'published' ? t('已提交发布') : t('已进入草稿箱')),
         result.kind === 'draft' ? h('p', null, result.count > 1 ? t('已写入 {count} 篇多图文草稿，到公众号后台「内容管理 → 草稿箱」查看。', { count: result.count }) : t('到公众号后台「内容管理 → 草稿箱」就能看到这篇，手机预览后手动发布。')) : null,
+        result.kind === 'archived' ? h('p', null, t('对照 {time} 的保存版本。', { time: new Date(result.at).toLocaleString() })) : null,
+        result.saved === false ? h('p', { className: 'ws-hint' }, t('校样基准未能写入本机，本次打开期间仍可回读。')) : null,
         result.kind === 'published'
           ? h('p', null, t('发布状态：{status}', { status: result.status?.statusText ?? t('发布中，稍后可在后台查看') }))
           : null,
         result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
-        result.kind === 'draft' && typeof result.mediaId === 'string' && result.articles
-          ? h(DraftProofPanel, { key: result.mediaId, result, canRead: hostStatus.configured && targetAccount === result.targetAccount, busy: accountBusy }) : null,
+        result.proof ? h(DraftProofPanel, { key: `${result.mediaId}:${result.at}`, result,
+          canRead: hostStatus.configured && targetAccount === result.targetAccount, busy: accountBusy }) : null,
         h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
       )
       : null,

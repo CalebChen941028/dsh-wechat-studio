@@ -391,8 +391,11 @@ export function buildArticle(input) {
   }
   const blueprint = design.blueprint ?? null
   const drawings = blueprint?.artwork
-  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge !== 'bottom') {
-    push(artworkFigure(drawings.page, { decorative: true, gap: 12 }))
+  const pageArtwork = drawings?.page
+  const inlinePageArtwork = pageArtwork && (pageArtwork.position !== 'background' || design.decor.artworkAsImages)
+  const artworkAtEnd = pageArtwork?.position === 'after' || pageArtwork?.edge === 'bottom'
+  if (inlinePageArtwork && !artworkAtEnd) {
+    push(artworkFigure(pageArtwork, { decorative: true, gap: 12 }))
   }
   const mark = drawings?.title ? null : ornamentNode(surface, colors)
   if (mark !== null) push(mark)
@@ -476,8 +479,8 @@ export function buildArticle(input) {
 
   if (design.decor.showFooter && children.length > 1) push(illustrateBlock(renderFooter(ctx, meta), drawings?.end, ctx))
   else if (drawings?.end) push(artworkFigure(drawings.end, { decorative: true, gap: 12, side: 'top' }))
-  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge === 'bottom') {
-    push(artworkFigure(drawings.page, { decorative: true, gap: 12, side: 'top' }))
+  if (inlinePageArtwork && artworkAtEnd) {
+    push(artworkFigure(pageArtwork, { decorative: true, gap: 12, side: 'top' }))
   }
 
   let root = section(
@@ -491,7 +494,7 @@ export function buildArticle(input) {
     },
     children,
   )
-  if (drawings?.page && !design.decor.artworkAsImages) root = addArtworkBackground(root, drawings.page, colors)
+  if (pageArtwork && !inlinePageArtwork) root = addArtworkBackground(root, pageArtwork, colors)
 
   return { nodes: [root], title: titleText, blockStart, blockMap }
 }

@@ -33,7 +33,7 @@ function layoutTextUnits(node) {
 }
 
 /** Inspect the same inline-style tree used for preview and draft export. Block numbers are 1-based, excluding the title. */
-export function reviewArticleLayout(article, blocks, { design, openingArtwork = false } = {}) {
+export function reviewArticleLayout(article, blocks, { design, openingArtwork = false, viewport = REVIEW_VIEWPORT } = {}) {
   const body = blocks.filter(block => block.type !== 'title')
   const found = new Map()
   const add = (code, sourceIndex, level = 'warning') => {
@@ -66,7 +66,7 @@ export function reviewArticleLayout(article, blocks, { design, openingArtwork = 
     }
     for (const child of children) visit(child, width, fontSize, blockIndex, inColumn || isColumn)
   }
-  for (const root of article.nodes) visit(root, REVIEW_VIEWPORT, 16, null, false)
+  for (const root of article.nodes) visit(root, viewport, 16, null, false)
 
   if (openingArtwork) {
     const blueprint = design?.blueprint
@@ -78,7 +78,7 @@ export function reviewArticleLayout(article, blocks, { design, openingArtwork = 
   if (html.minimum.tooLarge) add('html-limit', null, 'error')
   else if (html.estimate.characters >= 18000 || html.estimate.bytes >= 1024 * 1024) add('html-near-limit', null)
 
-  return { viewport: REVIEW_VIEWPORT, html, issues: [...found.values()].sort((a, b) => Number(b.level === 'error') - Number(a.level === 'error')) }
+  return { viewport, html, issues: [...found.values()].sort((a, b) => Number(b.level === 'error') - Number(a.level === 'error')) }
 }
 
 export function reviewLayoutInput({ markdown, title, custom, direction }) {

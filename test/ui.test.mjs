@@ -16,7 +16,7 @@ const { createRoot } = ReactDOMClient
 const h = React.createElement
 
 /** Mount the generated client bundle in jsdom and return the container. */
-async function mountPanel({ width = 1280, language = '', fetchImpl = null, seedDocs = null, idbFactory = null, studioHost } = {}) {
+async function mountPanel({ width = 1280, hostLanguage, fetchImpl = null, seedDocs = null, idbFactory = null, studioHost } = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'http://127.0.0.1:52889/',
     pretendToBeVisual: true,
@@ -41,7 +41,6 @@ async function mountPanel({ width = 1280, language = '', fetchImpl = null, seedD
   window.Image = CanvasImage
   window.HTMLCanvasElement.prototype.getContext = function getContext(type) { return nativeCanvas(this).getContext(type) }
   window.HTMLCanvasElement.prototype.toDataURL = function toDataURL(type, quality) { return nativeCanvas(this).toDataURL(type, quality) }
-  if (language !== '') window.localStorage.setItem('dsh.wechat-studio.uiLang', language)
   if (Array.isArray(seedDocs) && seedDocs.length > 0) window.localStorage.setItem('dsh.wechat-studio.docs.v1', JSON.stringify({ docs: seedDocs, activeId: seedDocs[0].id }))
 
   const sandbox = {
@@ -93,7 +92,7 @@ async function mountPanel({ width = 1280, language = '', fetchImpl = null, seedD
   const registrations = []
   plugin.apply({
     effect: callback => callback(),
-    get: () => undefined,
+    get: name => name === 'locale' && hostLanguage ? { getLocale: () => ({ active: hostLanguage }) } : undefined,
     slots: {
       inject: (key, callback) => callback(),
       register: (options, component) => {
@@ -279,6 +278,7 @@ test('AI 可接收整页背景指令并预览，在装饰页可将背景改成�
       const alternate = requests.length > 1
       const custom = { name: alternate ? '更浅的纤纸' : '纤纸与线稿', palette: { bg: '#FCF3E3', accent: '#3B5249' }, blueprint: { artwork: {
         page: { repeat: true, strength: alternate ? 0.18 : 0.45, artwork: { background: '#E4BFAA', texture: { kind: 'fibers', amount: 0.25 } } },
+        title: { position: 'background', artwork: { background: '#B3D9D3', texture: 'paper' } },
       } } }
       const result = { type: 'done', value: { design: { custom }, text: '保留原稿' } }
       return new Response(`data: ${JSON.stringify(result)}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
@@ -317,6 +317,16 @@ test('AI 可接收整页背景指令并预览，在装饰页可将背景改成�
     assert.match(container.querySelector('.ws-brand .ws-badge').textContent, /更浅的纤纸/)
     await click('装饰')
     assert.match(container.querySelector('.ws-artwork-row').textContent, /整页背景/)
+    const page = container.querySelector('.ws-artwork-editor')
+    page.querySelector('summary').click()
+    const placement = page.querySelector('select')
+    placement.value = 'after'
+    Simulate.change(placement)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(container.querySelector('.ws-article').style.backgroundImage, '')
+    assert.ok([...container.querySelectorAll('.ws-article section')].some(node => node.style.backgroundImage.includes('data:image/png')),
+      'only the page background was converted')
+    assert.ok(container.querySelector('.ws-article img[src^="data:image/png"]'))
     await click('把背景图转成普通插图')
     assert.equal(container.querySelector('.ws-article').style.backgroundImage, '')
     assert.ok(container.querySelector('.ws-article img[src^="data:image/png"]'))
@@ -488,14 +498,14 @@ test('窄宽度下切换到单栏视图', async () => {
 })
 
 
-test('英文语言包翻译核心导航与页签', async () => {
-  const { dom, container, root } = await mountPanel({ language: 'en' })
+test('页签在载入宿主语言后翻译，设计与装饰各有名称', async () => {
+  const { dom, container, root } = await mountPanel({ hostLanguage: 'en-US' })
   try {
     const tabs = [...container.querySelectorAll('.ws-tab')].map(button => button.textContent.trim())
     assert.ok(tabs.includes('Design'), `design tab translated: ${tabs.join(', ')}`)
     assert.ok(tabs.includes('Publish'))
     assert.ok(tabs.includes('Type'))
-    assert.ok(tabs.includes('Design'))
+    assert.ok(tabs.includes('Decor'))
     const text = container.textContent
     assert.match(text, /AI edit|AI chat/)
   } finally {
@@ -948,7 +958,13 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
     design: { themeId: 'column', variantId: 'essay', overrides: {} },
     meta: { title, author: '', digest: '', sourceUrl: '', brand: '', coverCustom: true, coverDataUrl: 'data:image/png;base64,iVBORw0KGgo=' },
   }))
-  const { dom, container, root } = await mountPanel({ width: 400, fetchImpl, seedDocs: seed })
+  const idbFactory = new IDBFactory()
+  const first = await mountPanel({ width: 400, fetchImpl, seedDocs: seed, idbFactory })
+  let { dom, container, root } = first
+  let copies = 0
+  const downloads = []
+  dom.window.document.execCommand = () => { copies += 1; return true }
+  dom.window.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download) }
   const button = (name, selector = 'button') => [...container.querySelectorAll(selector)].find(entry => entry.textContent.trim() === name)
   const waitFor = async (find, hint) => {
     for (let index = 0; index < 100; index += 1) {
@@ -983,6 +999,13 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
     assert.match(container.querySelector('.ws-draft-preview').textContent, /正在预览方案 A/)
     assert.equal(button('直接发布').disabled, true)
     assert.equal(submitted, undefined)
+    container.querySelector('button[title="复制带样式的正文"]').click()
+    await waitFor(() => button('AI', '.ws-tab').classList.contains('on'), '复制逾过版式确认')
+    assert.equal(copies, 0)
+    container.querySelector('button[title="更多"]').click()
+    await click('导出 HTML', '.ws-menu button')
+    assert.deepEqual(downloads, [])
+    await click('发布', '.ws-tab')
 
     await click('切回已应用版式')
     await waitFor(() => !button('保存到草稿箱')?.disabled, '切回后保存仍被禁用')
@@ -992,6 +1015,12 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
     await click('发布', '.ws-tab')
     await click('回到 AI 方案')
     await click('应用所选版式')
+    await waitFor(() => !container.querySelector('.ws-draft-preview'), '候选仍遮挡导出')
+    container.querySelector('button[title="复制带样式的正文"]').click()
+    assert.equal(copies, 1)
+    container.querySelector('button[title="更多"]').click()
+    await click('导出 HTML', '.ws-menu button')
+    assert.deepEqual(downloads, ['校样测试.html'])
     await click('发布', '.ws-tab')
     await click('保存到草稿箱')
     await waitFor(() => submitted, '没有保存草稿请求')
@@ -1020,6 +1049,18 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
     await click('重新回读校样')
     await waitFor(() => container.querySelector('.ws-draft-proof').textContent.includes('1 篇校样与保存时一致'), '校样受本地编辑影响')
     assert.equal(reads, 3)
+
+    await new Promise(resolve => setTimeout(resolve, 400))
+    root.unmount()
+    dom.window.close()
+    ;({ dom, container, root } = await mountPanel({ width: 400, fetchImpl, idbFactory }))
+    await click('开始使用', '.ws-modal button')
+    await click('设计', '.ws-seg button')
+    await click('发布', '.ws-tab')
+    await waitFor(() => container.querySelector('.ws-result')?.textContent.includes('存档校样'), '重开侧栏缺少本地校样')
+    await click('回读微信校样')
+    await waitFor(() => container.querySelector('.ws-draft-proof').textContent.includes('1 篇校样与保存时一致'), '存档校样不能回读')
+    assert.equal(reads, 4)
   } finally {
     write.resolve()
     root.unmount()
@@ -1082,6 +1123,28 @@ const blockSeed = [{
   createdAt: 1,
   updatedAt: 1,
 }]
+
+test('已应用版式按选定手机宽度审校并定位正文', async () => {
+  const text = `# 试印\n\n${'雨后的石砖沿河岸铺开。'.repeat(6)}\n\n${'桥下的裁纸店午后开门。'.repeat(5)}`
+  const design = { custom: { blueprint: { components: [{ start: 1, end: 2, layout: 'columns', style: { bodySize: 17, padding: 12 } }] } } }
+  const { dom, container, root } = await mountPanel({ seedDocs: [{ ...blockSeed[0], text, design }] })
+  const button = (selector, label) => [...container.querySelectorAll(selector)].find(node => node.textContent.trim() === label)
+  const settle = () => new Promise(resolve => setTimeout(resolve, 90))
+  try {
+    button('.ws-tab', '排版').click()
+    await settle()
+    assert.match(container.querySelector('.ws-layout-review').textContent, /正文栏太窄/)
+    button('.ws-layout-review button', '定位到预览').click()
+    await settle()
+    assert.ok(container.querySelector('.ws-block.selected[data-block="0"]'))
+    button('.ws-chip', '414 px').click()
+    await settle()
+    assert.match(container.querySelector('.ws-layout-review').textContent, /414px.*检查通过/)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
 
 test('导语变成长段落时保留普通正文的段间距', async () => {
   const { dom, container, root } = await mountPanel({ seedDocs: blockSeed })
