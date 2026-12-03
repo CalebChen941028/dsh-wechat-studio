@@ -1,3 +1,6 @@
+import { encodeArtworkImage, MAX_ARTWORK_IMAGE_EDGE } from './artwork.mjs'
+import { t } from './i18n.mjs'
+
 /**
  * Browser to Host bridge.
  *
@@ -232,6 +235,34 @@ export function readFileAsDataUrl(file) {
     reader.onerror = () => reject(new Error('读取文件失败'))
     reader.readAsDataURL(file)
   })
+}
+
+export const EDITORIAL_IMAGE_TYPES = 'image/png,image/jpeg,image/webp'
+
+export async function readEditorialImage(file) {
+  if (!EDITORIAL_IMAGE_TYPES.split(',').includes(file.type) || file.size > 12 * 1024 * 1024) {
+    throw new Error(t('请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片。'))
+  }
+  return readFileAsDataUrl(file)
+}
+
+export async function loadArtworkImage(file) {
+  const source = await loadImage(await readEditorialImage(file))
+  const canvas = document.createElement('canvas')
+  let edge = Math.min(MAX_ARTWORK_IMAGE_EDGE, Math.max(source.width, source.height))
+  const alt = file.name.replace(/\.[^.]+$/, '')
+  while (edge >= 1) {
+    const scale = edge / Math.max(source.width, source.height)
+    canvas.width = Math.max(1, Math.round(source.width * scale))
+    canvas.height = Math.max(1, Math.round(source.height * scale))
+    const context = canvas.getContext('2d')
+    if (context === null) throw new Error(t('当前环境无法处理图片'))
+    context.drawImage(source, 0, 0, canvas.width, canvas.height)
+    const artwork = encodeArtworkImage(context.getImageData(0, 0, canvas.width, canvas.height), alt)
+    if (artwork !== null) return artwork
+    edge = Math.floor(edge * 0.8)
+  }
+  throw new Error(t('装饰图片读取失败'))
 }
 
 /**

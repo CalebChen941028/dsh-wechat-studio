@@ -967,6 +967,13 @@ export function paletteFromPixels(pixels) {
   }
 }
 
+export function normalizeStyleReference(raw) {
+  const hex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+  if (!hex(raw?.background)) return null
+  const colors = Array.isArray(raw.palette) ? raw.palette.slice(0, 5).filter(hex) : []
+  return { background: raw.background, accent: hex(raw.accent) ? raw.accent : '', palette: [...new Set(colors)] }
+}
+
 /** Tone ids offered by the house style editor. */
 export const STYLE_TONES = ['restrained', 'spoken', 'professional', 'story']
 

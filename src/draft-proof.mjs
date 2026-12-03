@@ -1,4 +1,5 @@
 import { isWechatImage } from './render.mjs'
+import { hashBlock } from './engine.mjs'
 
 const draftProofText = value => String(value ?? '').normalize('NFC').replace(/[\s\u200B]+/gu, '')
 
@@ -69,15 +70,33 @@ export function compareDraftParts(source, destination) {
   }
 }
 
+const draftMetaText = (value, maximum) => Array.from(String(value ?? '').trim()).slice(0, maximum).join('').trimEnd().normalize('NFC')
+
+function draftMetadata(article) {
+  return {
+    author: draftMetaText(article.author, 8), digest: draftMetaText(article.digest, 120),
+    source: String(article.contentSourceUrl ?? '').trim(),
+    comments: article.needOpenComment === true ? (article.onlyFansCanComment === true ? 'fans' : 'open') : 'closed',
+  }
+}
+
+/** Compare two reads from WeChat, including markup that the submission comparison ignores. */
+export function fingerprintWechatDraft(items) {
+  return items.map(item => hashBlock(JSON.stringify([
+    item.title, item.content, item.thumbMediaId, draftMetadata(item),
+  ]))).join('.')
+}
+
 /** Keep only the fields checked by readback, without the submitted HTML. */
 export function createDraftProof(submitted, owner = document) {
   return {
     version: 1,
-    articles: submitted.map(({ title, thumbMediaId, content }) => ({
+    articles: submitted.map(article => ({
       // The same 64 code-point truncation as the draft service.
-      title: Array.from(title.trim()).slice(0, 64).join('').trimEnd(),
-      thumbMediaId: thumbMediaId.trim(),
-      parts: inspectDraftHtml(content, owner),
+      title: draftMetaText(article.title, 64),
+      thumbMediaId: article.thumbMediaId.trim(),
+      parts: inspectDraftHtml(article.content, owner),
+      metadata: draftMetadata(article),
     })),
   }
 }
@@ -96,6 +115,10 @@ export function compareDraftProof(proof, returned, owner = document) {
     else if (!checks.backgroundPlacementKept) issues.push('placement')
     if (!checks.columnsKept || !checks.tableRowsKept) issues.push('structure')
     if (before.thumbMediaId !== after.thumbMediaId) issues.push('cover')
+    if (before.metadata) {
+      const metadata = draftMetadata(after)
+      for (const key of ['author', 'digest', 'source', 'comments']) if (before.metadata[key] !== metadata[key]) issues.push(key)
+    }
     return { title, issues }
   })
   return { expectedCount: articles.length, returnedCount: returned.length, articles,

@@ -3,7 +3,7 @@ import test from 'node:test'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { JSDOM } from 'jsdom'
 import { componentBlocks, composeDesign, contrastRatio, defaultDesign, parseArticle } from '../src/engine.mjs'
-import { editorialArtwork, normalizeArtwork, renderArtworkPng } from '../src/artwork.mjs'
+import { editorialArtwork, encodeArtworkImage, normalizeArtwork, renderArtworkPng } from '../src/artwork.mjs'
 import { reconcileEditedComponents, rebindComponentImages, resolveComponents } from '../src/composition.mjs'
 import { buildArticle, collectArticleImages, collectDataImages, collectRemoteImages, estimateWechatDraft, measureDraftHtml,
   rewriteImageSources, serializeNodes } from '../src/render.mjs'
@@ -163,6 +163,29 @@ async function artworkContext(dataUrl) {
   context.drawImage(png, 0, 0)
   return { context, width: png.width, height: png.height }
 }
+
+test('上传图片保留透明像素，同一图可减淡为可读背景并转存到微信', async () => {
+  const data = new Uint8Array([15, 65, 105, 255, 0, 0, 0, 0, 15, 65, 105, 255, 240, 230, 210, 255])
+  const artwork = encodeArtworkImage({ width: 2, height: 2, data }, '封面边角')
+  const original = await artworkContext(renderArtworkPng(artwork).dataUrl)
+  assert.deepEqual([...original.context.getImageData(0, 0, 2, 2).data], [...data])
+  assert.equal(renderArtworkPng({ raster: { ...artwork.raster, data: 'AAAA' } }), null)
+  const { blocks } = parseArticle('# 工坊\n\n正文原样保留。')
+  const design = composeDesign({ custom: { palette: { bg: '#FFFFFF', text: '#111111', accent: '#18263B', secondary: '#1A2430' },
+    blueprint: { artwork: { page: { artwork, repeat: true, strength: 0.3 } } },
+  } })
+  const tree = buildArticle({ blocks, design })
+  const sources = collectDataImages(tree.nodes)
+  assert.equal(sources.length, 1)
+  const blended = await artworkContext(sources[0])
+  const [red, , , alpha] = blended.context.getImageData(0, 0, 1, 1).data
+  assert.ok(red > 15 && red < 255)
+  assert.equal(alpha, 255)
+  const cdn = 'https://mmbiz.qpic.cn/mmbiz_png/local-artwork/0'
+  rewriteImageSources(tree.nodes, new Map([[sources[0], cdn]]))
+  assert.deepEqual(collectArticleImages(tree.nodes), [cdn])
+  assert.match(serializeNodes(tree.nodes), /正文原样保留。/)
+})
 
 test('渐变填色、透明背景与半透明图层能输出为小体积的 PNG', async () => {
   const fading = renderArtworkPng({ ...paperArtwork, texture: { kind: 'fibers', amount: 0.25 } })
