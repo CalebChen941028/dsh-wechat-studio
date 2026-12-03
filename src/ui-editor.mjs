@@ -1,5 +1,5 @@
 function TopBar(props) {
-  const { store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen, onCopy, onOpenDesign, onImportDocument, toast, appearance, setAppearance, onHelp } = props
+  const { store, design, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen, onCopy, onExportHtml, onOpenDesign, onImportDocument, toast, appearance, setAppearance, onHelp } = props
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
   const cover = design.blueprint?.cover
@@ -17,13 +17,7 @@ function TopBar(props) {
   const fileRef = React.useRef(null)
 
   const exportHtml = () => {
-    const tree = buildArticle({
-      blocks: parseArticle(store.doc.text).blocks,
-      design,
-      meta: { title: store.doc.meta.title, author: store.doc.meta.author, date: formatDate(store.doc.updatedAt), readingMinutes: features.readingMinutes },
-      resolveImage: expandImageRefs,
-    })
-    downloadFile(`${(store.doc.meta.title || 'wechat-article').slice(0, 40)}.html`, serializeNodes(tree.nodes, { compact: true }), 'text/html;charset=utf-8')
+    onExportHtml()
     setMenuOpen(false)
   }
   const exportMarkdown = () => {
@@ -1148,11 +1142,11 @@ function ArticleBody(props) {
  * ------------------------------------------------------------------ */
 
 const TABS = [
-  { id: 'ai', label: t('AI') },
-  { id: 'theme', label: t('设计') },
-  { id: 'type', label: t('排版') },
-  { id: 'components', label: t('组件') },
-  { id: 'decor', label: t('装饰') },
-  { id: 'publish', label: t('发布') },
+  { id: 'ai', label: 'AI' },
+  { id: 'theme', label: '设计' },
+  { id: 'type', label: '排版' },
+  { id: 'components', label: '组件' },
+  { id: 'decor', label: '装饰' },
+  { id: 'publish', label: '发布' },
 ]
 

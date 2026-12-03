@@ -366,7 +366,15 @@ function useDocumentStore() {
       setPast(stack => [...stack, current].slice(-60))
       setFuture([])
     }
-    setDocs(list => list.map(entry => (entry.id === current.id ? { ...next, updatedAt: now } : entry)))
+    const keepsDraftLink = next.meta.draftMediaId === current.meta.draftMediaId && next.meta.draftArticleCount === current.meta.draftArticleCount
+    setDocs(list => list.map(entry => {
+      if (entry.id !== current.id) return entry
+      // A save may have linked the draft while this edit was queued.
+      const meta = keepsDraftLink && entry !== current
+        ? { ...next.meta, draftMediaId: entry.meta.draftMediaId, draftArticleCount: entry.meta.draftArticleCount }
+        : next.meta
+      return { ...next, meta, updatedAt: now }
+    }))
   }, [])
 
   const updateDesign = React.useCallback((mutator) => {
@@ -376,6 +384,13 @@ function useDocumentStore() {
   const updateMeta = React.useCallback((patch, options = {}) => {
     updateDoc(current => ({ ...current, meta: { ...current.meta, ...patch } }), { coalesce: 'meta', ...options })
   }, [updateDoc])
+
+  const linkWechatDraft = React.useCallback((id, previousMediaId, mediaId, articleCount) => {
+    const updatedAt = Date.now()
+    setDocs(list => list.map(entry => entry.id === id && (typeof entry.meta.draftMediaId === 'string' ? entry.meta.draftMediaId.trim() : '') === previousMediaId
+      ? { ...entry, updatedAt, meta: { ...entry.meta, draftMediaId: mediaId, draftArticleCount: articleCount } }
+      : entry))
+  }, [])
 
   const undo = React.useCallback(() => {
     const stack = pastRef.current
@@ -431,7 +446,7 @@ function useDocumentStore() {
   }, [activeId])
 
   return {
-    docs, doc, activeId, updateDoc, updateDesign, updateMeta,
+    docs, doc, activeId, updateDoc, updateDesign, updateMeta, linkWechatDraft,
     undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError, loading: studioStorage && !hydrated,
     remoteNotice, acceptRemote, dismissRemote: () => setRemoteNotice(null),
     layoutReview: layoutReview?.id === doc?.id ? layoutReview : null, dismissLayoutReview: () => setLayoutReview(null),
@@ -573,7 +588,7 @@ function StudioPanel(props) {
     callHost('status')
       .then(value => {
         if (cancelled) return
-        setHostStatus({ phase: 'ready', configured: value.configured === true, appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
+        setHostStatus({ phase: 'ready', configured: value.configured === true, activeId: value.activeId ?? '', appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
       })
       .catch(error => {
         if (cancelled) return
@@ -688,18 +703,33 @@ function StudioPanel(props) {
     setSelectedBlock(index === selectedBlock ? null : index)
   }
 
-  const copyArticle = async () => {
+  const prepareHtmlOutput = () => {
+    if (activePreview) {
+      toast(t('正在预览{label}。请先应用方案，或切回已应用版式。', { label: activePreview.label }), 'error')
+      openDesign('ai')
+      return null
+    }
     if (doc.text.trim() === '') {
-      toast('编辑区还是空的，先写点内容再复制', 'error')
-      return
+      toast(t('先在编辑区写好正文'), 'error')
+      return null
     }
     if (hasUnresolvedImageRefs(doc.text)) {
-      toast('正文图片还在从本地图库读取，等一秒再复制。', 'error')
-      return
+      toast(t('正文图片仍在载入，请稍后重试。'), 'error')
+      return null
     }
     const latest = parseArticle(doc.text)
     const tree = buildArticle({ blocks: latest.blocks, design, meta, resolveImage: expandImageRefs })
-    const html = serializeNodes(tree.nodes, { compact: true })
+    return serializeNodes(tree.nodes, { compact: true })
+  }
+
+  const exportArticle = () => {
+    const html = prepareHtmlOutput()
+    if (html !== null) downloadFile(`${(doc.meta.title || 'wechat-article').slice(0, 40)}.html`, html, 'text/html;charset=utf-8')
+  }
+
+  const copyArticle = async () => {
+    const html = prepareHtmlOutput()
+    if (html === null) return
     try {
       const mode = await copyRichHtml(html)
       toast(mode === 'rich' ? t('已复制带样式的正文，粘到公众号编辑器即可') : t('已复制，样式可能不完整'), 'success')
@@ -806,7 +836,7 @@ function StudioPanel(props) {
     studioCss,
     h(TopBar, {
       store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen,
-      onCopy: copyArticle, onOpenDesign: openDesign,
+      onCopy: copyArticle, onExportHtml: exportArticle, onOpenDesign: openDesign,
       onImportDocument: importDocument, onImagesChanged: bumpImages, toast, appearance, setAppearance, onHelp: () => { setHelpFirstRun(false); setHelpOpen(true) },
     }),
     hasStudioStorage() && store.persistError ? h('div', { className: 'ws-remote-banner', role: 'alert' },
@@ -862,6 +892,7 @@ function StudioPanel(props) {
         takeSnapshot, snapshotVersion,
         onLayoutPreview: setLayoutPreview,
         candidateReview,
+        activePreview,
         onLocateReviewBlock: (index) => {
           setMarkedBlocks(null)
           setSelectedBlock(index)

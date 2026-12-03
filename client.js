@@ -23,6 +23,51 @@ window.__ModuleLoader__.load({
 const UI_LANG_KEY = 'dsh.wechat-studio.uiLang'
 
 const UI_EN = {
+  '当前 ZCode 任务无法从侧栏调用模型。可在 ZCode 对话中用 /wechat-layout 排版。': 'The ZCode sidebar cannot call the model in this task. Use /wechat-layout in a ZCode chat.',
+  'ZCode 侧栏等待模型超时。可重试，或在 ZCode 对话中用 /wechat-layout 排版。': 'The ZCode sidebar timed out. Retry, or use /wechat-layout in a ZCode chat.',
+  '正在预览{label}。请先应用方案，或切回已应用版式。': 'Previewing {label}. Apply it or switch back to the applied layout.',
+  '先在编辑区写好正文': 'Write the article in the editor first',
+  '正文图片仍在载入，请稍后重试。': 'Article images are still loading. Try again shortly.',
+  '已应用版式审校': 'Applied layout review',
+  '审校宽度': 'Review width',
+  '组件插画': 'Component artwork',
+  '放置位置': 'Placement',
+  '文字上方': 'Above the text',
+  '文字下方': 'Below the text',
+  '文字左侧': 'Left of the text',
+  '文字右侧': 'Right of the text',
+  '文字背后': 'Behind the text',
+  '页首插图': 'Image at the top',
+  '页尾插图': 'Image at the end',
+  '普通插图': 'Inline image',
+  '背景图': 'Background image',
+  '背景纵向位置': 'Vertical background position',
+  '背景浓淡': 'Background strength',
+  '纵向平铺': 'Tile vertically',
+  '存档校样': 'Saved draft proof',
+  '对照 {time} 的保存版本。': 'Compare with the version saved at {time}.',
+  '校样基准未能写入本机，本次打开期间仍可回读。': 'The proof could not be stored. You can still check it while this panel is open.',
+  '正在预览{label}。请先应用方案，或切回已应用版式再保存。': 'Previewing {label}. Apply it or switch back to the applied layout before saving.',
+  '回到 AI 方案': 'Back to the AI layout',
+  '切回已应用版式': 'Show the applied layout',
+  '回读微信校样': 'Check the saved WeChat draft',
+  '正在回读校样…': 'Reading the saved draft…',
+  '重新回读校样': 'Check the draft again',
+  '草稿回读结果格式异常': 'WeChat returned an unexpected draft response',
+  '校样读取失败': 'Could not read the saved draft',
+  '草稿已保存，仍可重试回读。{reason}': 'The draft is saved. You can retry the check. {reason}',
+  '{count} 篇校样与保存时一致。': '{count} checked article(s) match the submitted draft.',
+  '微信草稿与保存时有差异': 'The saved draft differs from the submitted version',
+  '保存 {expected} 篇，读回 {actual} 篇。': 'Submitted {expected} article(s) and read back {actual}.',
+  '切回保存时使用的公众号，再回读校样。': 'Switch to the Official Account used to save this draft to check it.',
+  '微信少返回了这一篇': 'This article is missing',
+  '标题有变化': 'Title changed',
+  '正文文字有变化': 'Article text changed',
+  '配图有变化': 'Inline images changed',
+  '背景图有变化': 'Background images changed',
+  '背景图的位置、尺寸或平铺有变化': 'Background position, size, or tiling changed',
+  '分栏或表格有变化': 'Columns or tables changed',
+  '封面素材有变化': 'Cover asset changed',
   '工作台视图': 'Studio view',
   '正在读取本地草稿…': 'Loading local drafts…',
   '草稿尚未写入本机。关闭前请从「更多」导出草稿 JSON。': 'Drafts are unsaved. Before closing, export the draft JSON from More.',
@@ -202,7 +247,7 @@ const UI_EN = {
   '删除这一段': 'Delete block',
   '主题': 'Theme',
   '排版': 'Type',
-  '装饰': 'Design',
+  '装饰': 'Decor',
   'AI': 'AI',
   '发送': 'Send',
   '修改中': 'Editing',
@@ -1574,7 +1619,8 @@ const ARTWORK_ALIGNS = ['left', 'center', 'right']
 function normalizeArtworkPlacement(raw, page = false) {
   const artwork = normalizeArtwork(raw?.artwork)
   if (artwork === null) return null
-  const position = page ? 'background' : ['before', 'after', 'left', 'right', 'background'].includes(raw.position) ? raw.position : 'before'
+  const positions = page ? ['background', 'before', 'after'] : ['before', 'after', 'left', 'right', 'background']
+  const position = positions.includes(raw.position) ? raw.position : page ? 'background' : 'before'
   return {
     artwork, position,
     align: ARTWORK_ALIGNS.includes(raw.align) ? raw.align : 'center',
@@ -3750,8 +3796,11 @@ function buildArticle(input) {
   }
   const blueprint = design.blueprint ?? null
   const drawings = blueprint?.artwork
-  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge !== 'bottom') {
-    push(artworkFigure(drawings.page, { decorative: true, gap: 12 }))
+  const pageArtwork = drawings?.page
+  const inlinePageArtwork = pageArtwork && (pageArtwork.position !== 'background' || design.decor.artworkAsImages)
+  const artworkAtEnd = pageArtwork?.position === 'after' || pageArtwork?.edge === 'bottom'
+  if (inlinePageArtwork && !artworkAtEnd) {
+    push(artworkFigure(pageArtwork, { decorative: true, gap: 12 }))
   }
   const mark = drawings?.title ? null : ornamentNode(surface, colors)
   if (mark !== null) push(mark)
@@ -3835,8 +3884,8 @@ function buildArticle(input) {
 
   if (design.decor.showFooter && children.length > 1) push(illustrateBlock(renderFooter(ctx, meta), drawings?.end, ctx))
   else if (drawings?.end) push(artworkFigure(drawings.end, { decorative: true, gap: 12, side: 'top' }))
-  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge === 'bottom') {
-    push(artworkFigure(drawings.page, { decorative: true, gap: 12, side: 'top' }))
+  if (inlinePageArtwork && artworkAtEnd) {
+    push(artworkFigure(pageArtwork, { decorative: true, gap: 12, side: 'top' }))
   }
 
   let root = section(
@@ -3850,7 +3899,7 @@ function buildArticle(input) {
     },
     children,
   )
-  if (drawings?.page && !design.decor.artworkAsImages) root = addArtworkBackground(root, drawings.page, colors)
+  if (pageArtwork && !inlinePageArtwork) root = addArtworkBackground(root, pageArtwork, colors)
 
   return { nodes: [root], title: titleText, blockStart, blockMap }
 }
@@ -4247,14 +4296,13 @@ function renderParagraph(block, ctx, isLead, dropCap = false) {
   void design
   const style = {
     ...baseStyle,
-    margin: `0 0 ${type.paraGap}px`,
+    margin: `0 0 ${type.paraGap + (isLead ? 4 : 0)}px`,
     textAlign: baseStyle.textAlign,
   }
   if (isLead) {
     style.fontSize = `${type.bodySize + 1}px`
     style.lineHeight = Math.round((type.lineHeight + 0.05) * 100) / 100
     style.color = colors.secondary
-    style.marginBottom = `${type.paraGap + 4}px`
   }
   const firstChar = Array.from(String(block.text ?? ''))[0] ?? ''
   const canDropCap = dropCap && /^[\u4e00-\u9fffA-Za-z0-9]$/.test(firstChar)
@@ -4772,7 +4820,7 @@ function layoutTextUnits(node) {
 }
 
 /** Inspect the same inline-style tree used for preview and draft export. Block numbers are 1-based, excluding the title. */
-function reviewArticleLayout(article, blocks, { design, openingArtwork = false } = {}) {
+function reviewArticleLayout(article, blocks, { design, openingArtwork = false, viewport = REVIEW_VIEWPORT } = {}) {
   const body = blocks.filter(block => block.type !== 'title')
   const found = new Map()
   const add = (code, sourceIndex, level = 'warning') => {
@@ -4805,7 +4853,7 @@ function reviewArticleLayout(article, blocks, { design, openingArtwork = false }
     }
     for (const child of children) visit(child, width, fontSize, blockIndex, inColumn || isColumn)
   }
-  for (const root of article.nodes) visit(root, REVIEW_VIEWPORT, 16, null, false)
+  for (const root of article.nodes) visit(root, viewport, 16, null, false)
 
   if (openingArtwork) {
     const blueprint = design?.blueprint
@@ -4817,13 +4865,121 @@ function reviewArticleLayout(article, blocks, { design, openingArtwork = false }
   if (html.minimum.tooLarge) add('html-limit', null, 'error')
   else if (html.estimate.characters >= 18000 || html.estimate.bytes >= 1024 * 1024) add('html-near-limit', null)
 
-  return { viewport: REVIEW_VIEWPORT, html, issues: [...found.values()].sort((a, b) => Number(b.level === 'error') - Number(a.level === 'error')) }
+  return { viewport, html, issues: [...found.values()].sort((a, b) => Number(b.level === 'error') - Number(a.level === 'error')) }
 }
 
 function reviewLayoutInput({ markdown, title, custom, direction }) {
   const { blocks } = parseArticle(markdown)
   const design = composeDesign({ custom })
   return reviewArticleLayout(buildArticle({ blocks, design, meta: { title } }), blocks, { design, openingArtwork: requestsOpeningArtwork(direction) })
+}
+
+/* ===== src/draft-proof.mjs ===== */
+const draftProofText = value => String(value ?? '').normalize('NFC').replace(/[\s\u200B]+/gu, '')
+
+// Parse in a detached template so the returned markup is never mounted.
+function inspectDraftHtml(html, owner = document) {
+  const template = owner.createElement('template')
+  template.innerHTML = String(html ?? '')
+  const body = template.content
+  for (const node of body.querySelectorAll('script, style, template, noscript')) node.remove()
+  const styled = [...body.querySelectorAll('[style]')]
+  const imageBackgrounds = styled.flatMap(node => {
+    const style = node.style
+    const asset = /^url\(\s*["']?(.*?)["']?\s*\)$/.exec(style.backgroundImage)?.[1]
+    if (!asset) return []
+    const position = style.backgroundPosition.replace(/\b(left|top|center|right|bottom)\b/g, point => ({
+      left: '0%', top: '0%', center: '50%', right: '100%', bottom: '100%',
+    })[point])
+    const rawRepeat = (style.backgroundRepeat || /(?:^|;)\s*background-repeat\s*:\s*([^;]+)/i.exec(node.getAttribute('style'))?.[1] || '')
+      .trim().replace(/\s+/g, ' ')
+    const repeat = { 'no-repeat repeat': 'repeat-y', 'repeat no-repeat': 'repeat-x' }[rawRepeat] ?? rawRepeat
+    return [{ asset, position, repeat, area: draftProofText(node.textContent), size: style.backgroundSize.replace(/ auto$/, '') }]
+  })
+  return {
+    images: [...body.querySelectorAll('img')].map(node => [node.getAttribute('src'), node.getAttribute('data-src')].filter(Boolean)),
+    imageBackgrounds,
+    columns: styled.filter(node => node.style.display === 'inline-block' && node.style.width.endsWith('%')).length,
+    rows: body.querySelectorAll('table tr').length,
+    text: draftProofText(body.textContent),
+  }
+}
+
+// The final segment of a WeChat CDN image is its requested size.
+function draftArtifactId(url) {
+  const match = /^\/((?:sz_)?mmbiz_[a-z0-9]+)\/([^/]+)\/\d+$/.exec(url.pathname)
+  return match ? `${match[1]}/${match[2]}` : null
+}
+
+function sameDraftImage(originalUrl, nextUrl) {
+  if (originalUrl === nextUrl) return true
+  try {
+    const from = new URL(originalUrl, 'https://mp.weixin.qq.com')
+    const to = new URL(nextUrl, 'https://mp.weixin.qq.com')
+    if (isWechatImage(from.href) && isWechatImage(to.href)) {
+      const id = draftArtifactId(from)
+      return from.pathname === to.pathname || (id !== null && id === draftArtifactId(to))
+    }
+    return from.href === to.href
+  } catch { return false }
+}
+
+function compareDraftParts(source, destination) {
+  const imageCountKept = source.images.length === destination.images.length
+  const imageBackgroundsKept = source.imageBackgrounds.length === destination.imageBackgrounds.length
+  return {
+    imageCountKept,
+    inlineImageAssetsKept: imageCountKept && source.images.every((sources, index) => sources.some(value =>
+      destination.images[index].some(next => sameDraftImage(value, next)))),
+    columnsKept: source.columns === destination.columns,
+    tableRowsKept: source.rows === destination.rows,
+    articleTextKept: source.text === destination.text,
+    imageBackgroundsKept,
+    backgroundAssetsKept: imageBackgroundsKept && source.imageBackgrounds.every((before, index) =>
+      sameDraftImage(before.asset, destination.imageBackgrounds[index].asset)),
+    backgroundPlacementKept: imageBackgroundsKept && source.imageBackgrounds.every((before, index) => {
+      const after = destination.imageBackgrounds[index]
+      return ['area', 'size', 'position', 'repeat'].every(key => before[key] === after[key])
+    }),
+  }
+}
+
+/** Keep only the fields checked by readback, without the submitted HTML. */
+function createDraftProof(submitted, owner = document) {
+  return {
+    version: 1,
+    articles: submitted.map(({ title, thumbMediaId, content }) => ({
+      // The same 64 code-point truncation as the draft service.
+      title: Array.from(title.trim()).slice(0, 64).join('').trimEnd(),
+      thumbMediaId: thumbMediaId.trim(),
+      parts: inspectDraftHtml(content, owner),
+    })),
+  }
+}
+
+function compareDraftProof(proof, returned, owner = document) {
+  const articles = proof.articles.map((before, index) => {
+    const { title } = before
+    const after = returned[index]
+    if (after == null) return { title, issues: ['missing'] }
+    const checks = compareDraftParts(before.parts, inspectDraftHtml(after.content, owner))
+    const issues = []
+    if (title.normalize('NFC') !== String(after.title ?? '').trim().normalize('NFC')) issues.push('title')
+    if (!checks.articleTextKept) issues.push('text')
+    if (!checks.inlineImageAssetsKept) issues.push('images')
+    if (!checks.backgroundAssetsKept) issues.push('backgrounds')
+    else if (!checks.backgroundPlacementKept) issues.push('placement')
+    if (!checks.columnsKept || !checks.tableRowsKept) issues.push('structure')
+    if (before.thumbMediaId !== after.thumbMediaId) issues.push('cover')
+    return { title, issues }
+  })
+  return { expectedCount: articles.length, returnedCount: returned.length, articles,
+    ok: articles.length === returned.length && articles.every(item => item.issues.length === 0) }
+}
+
+/** Compare the payload sent to the draft API with its returned articles. */
+function compareSavedDraft(submitted, returned, owner = document) {
+  return compareDraftProof(createDraftProof(submitted, owner), returned, owner)
 }
 
 /* ===== src/docparse.mjs ===== */
@@ -5637,7 +5793,6 @@ const DOC_STYLE_STORE = 'styleEvents'
 const DOC_ROW_ID = 'docs'
 
 let docDbPromise
-let docLoadingPromise
 let studioDocRevision
 let studioActiveId = ''
 let studioDocWrite = Promise.resolve()
@@ -5702,19 +5857,18 @@ function studioDocLocation() {
 }
 
 /** Load stored drafts; null when IndexedDB is unavailable or empty. */
-function loadDocsFromDb() {
-  if (docLoadingPromise !== undefined) return docLoadingPromise
-  docLoadingPromise = withDocStore('readonly', store => store.get(DOC_ROW_ID)).then(async row => {
-    if (hasStudioStorage() && row !== null) {
-      studioDocRevision = row?.revision ?? 0
-      studioActiveId = row?.activeId ?? ''
-      if (row === undefined) row = await withLocalDocStore('readonly', store => store.get(DOC_ROW_ID))
-    }
-    if (row === null || row === undefined || !Array.isArray(row.items)) return null
-    const items = row.items.filter(entry => entry && typeof entry.id === 'string' && typeof entry.text === 'string')
-    return items.length === 0 ? null : items
-  })
-  return docLoadingPromise
+async function loadDocsFromDb() {
+  const hosted = hasStudioStorage()
+  if (hosted) await studioDocWrite
+  let row = await withDocStore('readonly', store => store.get(DOC_ROW_ID))
+  if (hosted && row !== null) {
+    studioDocRevision = row?.revision ?? 0
+    studioActiveId = row?.activeId ?? ''
+    if (row === undefined) row = await withLocalDocStore('readonly', store => store.get(DOC_ROW_ID))
+  }
+  if (!Array.isArray(row?.items)) return null
+  const items = row.items.filter(entry => entry && typeof entry.id === 'string' && typeof entry.text === 'string')
+  return items.length === 0 ? null : items
 }
 
 /** Persist the full draft array as one record. */
@@ -5821,6 +5975,7 @@ async function appendLedgerEvent(event) {
     text: typeof event.text === 'string' ? event.text : '',
     design: event.design ?? {},
     meta: event.meta ?? {},
+    ...(event.proof?.version === 1 && typeof event.targetAccount === 'string' ? { proof: event.proof, targetAccount: event.targetAccount } : {}),
   }
   const saved = await withDocStore('readwrite', store => store.put(entry), DOC_LEDGER_STORE)
   if (saved === null || saved === undefined) return false
@@ -6585,7 +6740,15 @@ function useDocumentStore() {
       setPast(stack => [...stack, current].slice(-60))
       setFuture([])
     }
-    setDocs(list => list.map(entry => (entry.id === current.id ? { ...next, updatedAt: now } : entry)))
+    const keepsDraftLink = next.meta.draftMediaId === current.meta.draftMediaId && next.meta.draftArticleCount === current.meta.draftArticleCount
+    setDocs(list => list.map(entry => {
+      if (entry.id !== current.id) return entry
+      // A save may have linked the draft while this edit was queued.
+      const meta = keepsDraftLink && entry !== current
+        ? { ...next.meta, draftMediaId: entry.meta.draftMediaId, draftArticleCount: entry.meta.draftArticleCount }
+        : next.meta
+      return { ...next, meta, updatedAt: now }
+    }))
   }, [])
 
   const updateDesign = React.useCallback((mutator) => {
@@ -6595,6 +6758,13 @@ function useDocumentStore() {
   const updateMeta = React.useCallback((patch, options = {}) => {
     updateDoc(current => ({ ...current, meta: { ...current.meta, ...patch } }), { coalesce: 'meta', ...options })
   }, [updateDoc])
+
+  const linkWechatDraft = React.useCallback((id, previousMediaId, mediaId, articleCount) => {
+    const updatedAt = Date.now()
+    setDocs(list => list.map(entry => entry.id === id && (typeof entry.meta.draftMediaId === 'string' ? entry.meta.draftMediaId.trim() : '') === previousMediaId
+      ? { ...entry, updatedAt, meta: { ...entry.meta, draftMediaId: mediaId, draftArticleCount: articleCount } }
+      : entry))
+  }, [])
 
   const undo = React.useCallback(() => {
     const stack = pastRef.current
@@ -6650,7 +6820,7 @@ function useDocumentStore() {
   }, [activeId])
 
   return {
-    docs, doc, activeId, updateDoc, updateDesign, updateMeta,
+    docs, doc, activeId, updateDoc, updateDesign, updateMeta, linkWechatDraft,
     undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError, loading: studioStorage && !hydrated,
     remoteNotice, acceptRemote, dismissRemote: () => setRemoteNotice(null),
     layoutReview: layoutReview?.id === doc?.id ? layoutReview : null, dismissLayoutReview: () => setLayoutReview(null),
@@ -6792,7 +6962,7 @@ function StudioPanel(props) {
     callHost('status')
       .then(value => {
         if (cancelled) return
-        setHostStatus({ phase: 'ready', configured: value.configured === true, appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
+        setHostStatus({ phase: 'ready', configured: value.configured === true, activeId: value.activeId ?? '', appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
       })
       .catch(error => {
         if (cancelled) return
@@ -6907,18 +7077,33 @@ function StudioPanel(props) {
     setSelectedBlock(index === selectedBlock ? null : index)
   }
 
-  const copyArticle = async () => {
+  const prepareHtmlOutput = () => {
+    if (activePreview) {
+      toast(t('正在预览{label}。请先应用方案，或切回已应用版式。', { label: activePreview.label }), 'error')
+      openDesign('ai')
+      return null
+    }
     if (doc.text.trim() === '') {
-      toast('编辑区还是空的，先写点内容再复制', 'error')
-      return
+      toast(t('先在编辑区写好正文'), 'error')
+      return null
     }
     if (hasUnresolvedImageRefs(doc.text)) {
-      toast('正文图片还在从本地图库读取，等一秒再复制。', 'error')
-      return
+      toast(t('正文图片仍在载入，请稍后重试。'), 'error')
+      return null
     }
     const latest = parseArticle(doc.text)
     const tree = buildArticle({ blocks: latest.blocks, design, meta, resolveImage: expandImageRefs })
-    const html = serializeNodes(tree.nodes, { compact: true })
+    return serializeNodes(tree.nodes, { compact: true })
+  }
+
+  const exportArticle = () => {
+    const html = prepareHtmlOutput()
+    if (html !== null) downloadFile(`${(doc.meta.title || 'wechat-article').slice(0, 40)}.html`, html, 'text/html;charset=utf-8')
+  }
+
+  const copyArticle = async () => {
+    const html = prepareHtmlOutput()
+    if (html === null) return
     try {
       const mode = await copyRichHtml(html)
       toast(mode === 'rich' ? t('已复制带样式的正文，粘到公众号编辑器即可') : t('已复制，样式可能不完整'), 'success')
@@ -7025,7 +7210,7 @@ function StudioPanel(props) {
     studioCss,
     h(TopBar, {
       store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen,
-      onCopy: copyArticle, onOpenDesign: openDesign,
+      onCopy: copyArticle, onExportHtml: exportArticle, onOpenDesign: openDesign,
       onImportDocument: importDocument, onImagesChanged: bumpImages, toast, appearance, setAppearance, onHelp: () => { setHelpFirstRun(false); setHelpOpen(true) },
     }),
     hasStudioStorage() && store.persistError ? h('div', { className: 'ws-remote-banner', role: 'alert' },
@@ -7081,6 +7266,7 @@ function StudioPanel(props) {
         takeSnapshot, snapshotVersion,
         onLayoutPreview: setLayoutPreview,
         candidateReview,
+        activePreview,
         onLocateReviewBlock: (index) => {
           setMarkedBlocks(null)
           setSelectedBlock(index)
@@ -7504,7 +7690,7 @@ function HelpDialog({ firstRun, onClose, onDiagnostics }) {
 
 /* ===== src/ui-editor.mjs ===== */
 function TopBar(props) {
-  const { store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen, onCopy, onOpenDesign, onImportDocument, toast, appearance, setAppearance, onHelp } = props
+  const { store, design, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen, onCopy, onExportHtml, onOpenDesign, onImportDocument, toast, appearance, setAppearance, onHelp } = props
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
   const cover = design.blueprint?.cover
@@ -7522,13 +7708,7 @@ function TopBar(props) {
   const fileRef = React.useRef(null)
 
   const exportHtml = () => {
-    const tree = buildArticle({
-      blocks: parseArticle(store.doc.text).blocks,
-      design,
-      meta: { title: store.doc.meta.title, author: store.doc.meta.author, date: formatDate(store.doc.updatedAt), readingMinutes: features.readingMinutes },
-      resolveImage: expandImageRefs,
-    })
-    downloadFile(`${(store.doc.meta.title || 'wechat-article').slice(0, 40)}.html`, serializeNodes(tree.nodes, { compact: true }), 'text/html;charset=utf-8')
+    onExportHtml()
     setMenuOpen(false)
   }
   const exportMarkdown = () => {
@@ -8653,12 +8833,12 @@ function ArticleBody(props) {
  * ------------------------------------------------------------------ */
 
 const TABS = [
-  { id: 'ai', label: t('AI') },
-  { id: 'theme', label: t('设计') },
-  { id: 'type', label: t('排版') },
-  { id: 'components', label: t('组件') },
-  { id: 'decor', label: t('装饰') },
-  { id: 'publish', label: t('发布') },
+  { id: 'ai', label: 'AI' },
+  { id: 'theme', label: '设计' },
+  { id: 'type', label: '排版' },
+  { id: 'components', label: '组件' },
+  { id: 'decor', label: '装饰' },
+  { id: 'publish', label: '发布' },
 ]
 
 /* ===== src/ui-design.mjs ===== */
@@ -8671,7 +8851,7 @@ function DesignPanel(props) {
         type: 'button',
         className: 'ws-tab' + (tab === entry.id ? ' on' : ''),
         onClick: () => setTab(entry.id),
-      }, entry.label)),
+      }, t(entry.label))),
       showClose ? h('button', { type: 'button', className: 'ws-tab-close', title: t('收起设计面板'), onClick: onClose }, h(Icon, { name: 'close', size: 14 })) : null,
     ),
     h('div', { className: 'ws-panel' },
@@ -8681,7 +8861,10 @@ function DesignPanel(props) {
       h('div', { className: 'ws-pane' + (tab === 'theme' ? '' : ' ws-pane-hidden') },
         h(ThemeSection, { store, design, analysis, doc, toast })),
       h('div', { className: 'ws-pane' + (tab === 'type' ? '' : ' ws-pane-hidden') },
-        h(TypeSection, { store, design, doc, parsed, toast })),
+        h(TypeSection, { store, design, doc, parsed, article, toast, visible: tab === 'type', onLocateReviewBlock: index => {
+          props.activePreview?.showApplied()
+          props.onLocateReviewBlock(index)
+        } })),
       tab === 'components' ? h('div', { className: 'ws-pane' },
         h(ComponentSection, { store, design, doc, selectedBlock, markedBlocks: props.markedBlocks, toast })) : null,
       h('div', { className: 'ws-pane' + (tab === 'decor' ? '' : ' ws-pane-hidden') },
@@ -8689,6 +8872,7 @@ function DesignPanel(props) {
       h('div', { className: 'ws-pane' + (tab === 'publish' ? '' : ' ws-pane-hidden') },
         h(PublishSection, {
           store, design, doc, parsed, article, features, hostStatus, setHostStatus, toast, takeSnapshot, snapshotVersion,
+          activePreview: props.activePreview, onReviewPreview: () => setTab('ai'),
         })),
     ),
   )
@@ -8791,6 +8975,19 @@ function ComponentSection({ store, design, doc, selectedBlock, markedBlocks, toa
             [['none', '无'], ['all', '四边'], ['left', '左侧'], ['top', '顶部'], ['ends', '上下']].map(([value, label]) => h('option', { key: value, value }, t(label))))),
           h('label', null, t('内边距'), h('input', { className: 'ws-input', type: 'number', min: 0, max: 28, value: activeStyle.padding ?? 0, onChange: event => styleChange({ padding: Number(event.target.value) }) })),
         ),
+        active.component.artwork ? h('details', { className: 'ws-artwork-editor' },
+          h('summary', null, t('组件插画')),
+          h(ArtworkPlacementControls, {
+            item: { position: active.component.artworkPlacement, width: active.component.artworkWidth,
+              align: active.component.artworkAlign, edge: active.component.artworkEdge, strength: active.component.artworkStrength },
+            positions: ARTWORK_POSITIONS.filter(([position]) => !['left', 'right'].includes(position) || !active.indexes.some(index => blocks[index]?.type === 'table')),
+            backgroundsAsImages: design.decor.artworkAsImages,
+            onChange: (key, value) => {
+              const field = key === 'position' ? 'artworkPlacement' : `artwork${key[0].toUpperCase()}${key.slice(1)}`
+              update({ ...active.component, [field]: value }, active.indexes)
+            },
+          }),
+        ) : null,
         saveName === null ? h(Button, { variant: 'ghost', onClick: () => setSaveName(t(COMPONENT_RECIPES.find(recipe => recipe.id === active.component.recipe)?.label || '我的组件')) }, t('收藏组件'))
           : h('div', { className: 'ws-row' }, h('input', { className: 'ws-input', 'aria-label': t('组件名称'), maxLength: 30, value: saveName, onChange: event => setSaveName(event.target.value) }),
             h(Button, { variant: 'primary', disabled: !saveName.trim(), onClick: saveComponent }, t('保存'))),
@@ -8853,7 +9050,7 @@ function LayoutReviewCard({ review, busy, onLocate, onRepair }) {
     ))),
     issues.length > 4 ? h('button', { type: 'button', className: 'ws-link', onClick: () => setExpanded(value => !value) },
       expanded ? t('收起检查项') : t('查看全部 {count} 项', { count: issues.length })) : null,
-    issues.some(issue => issue.designFix) ? h(Button, { disabled: busy, onClick: onRepair }, t('让 AI 修整版式')) : null,
+    onRepair && issues.some(issue => issue.designFix) ? h(Button, { disabled: busy, onClick: onRepair }, t('让 AI 修整版式')) : null,
   )
 }
 
@@ -8944,6 +9141,7 @@ function AiSection(props) {
     }
     props.onLayoutPreview?.({ id: doc.id, text: doc.text, baseDesign: doc.design, design: activeSuggestion.design,
       openingArtwork: activeSuggestion.openingArtwork,
+      showApplied: () => setLayoutChoice('current'),
       label: layoutChoice === 'second' ? t('方案 B') : t('方案 A') })
   }, [activeSuggestion, canRefinePreview, layoutChoice, doc.id, doc.text, doc.design, props.onLayoutPreview])
   React.useEffect(() => {
@@ -9164,7 +9362,7 @@ function AiSection(props) {
         else if (designRequest && selectionLines === null) toast(t('模型没有返回版式，请再试一次'), 'error')
       }
     } catch (error) {
-      setMessages(list => [...list, { role: 'error', content: error.message || t('修改失败'), code: error.code }])
+      setMessages(list => [...list, { role: 'error', content: t(error.message || '修改失败'), code: error.code }])
     } finally {
       abortRef.current = null
       setBusy(false)
@@ -9694,7 +9892,11 @@ function withoutOverrideKeys(design, keys) {
 }
 
 function TypeSection(props) {
-  const { store, design, doc, parsed, toast } = props
+  const { store, design, doc, parsed, article, toast, visible, onLocateReviewBlock } = props
+  const [reviewWidth, setReviewWidth] = React.useState(320)
+  const review = React.useMemo(() => visible && doc.text.trim() !== ''
+    ? reviewArticleLayout(article, parsed.blocks, { viewport: reviewWidth }) : null,
+  [visible, doc.text, article, parsed.blocks, reviewWidth])
   const set = (patch) => store.updateDesign(current => ({ ...current, overrides: { ...(current.overrides ?? {}), ...patch } }))
   const guide = normalizeStyleGuide(doc.meta.styleGuide)
   const updateGuide = (patch) => store.updateMeta({ styleGuide: normalizeStyleGuide({ ...guide, ...patch }) })
@@ -9777,6 +9979,13 @@ function TypeSection(props) {
   const fixBlank = () => applyTextFix(tidyMarkdown(doc.text), t('已整理多余空行'))
   const fixAll = () => applyTextFix(tidyMarkdown(normalizeCjkPunctuation(splitLongParagraphs(doc.text))), t('已整理正文'))
   return h('div', { className: 'ws-sections' },
+    review ? h('div', { className: 'ws-group' },
+      h('div', { className: 'ws-group-head' }, h('span', null, t('已应用版式审校'))),
+      h('div', { className: 'ws-row', role: 'group', 'aria-label': t('审校宽度') },
+        [320, 375, 414].map(width => h('button', { key: width, type: 'button', className: 'ws-chip' + (width === reviewWidth ? ' on' : ''),
+          'aria-pressed': width === reviewWidth, onClick: () => setReviewWidth(width) }, `${width} px`))),
+      h(LayoutReviewCard, { key: reviewWidth, review, onLocate: onLocateReviewBlock }),
+    ) : null,
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('排版预设'))),
       h('div', { className: 'ws-preset-row' },
@@ -9900,6 +10109,32 @@ const DECOR_OPTIONS = {
   ],
 }
 
+const ARTWORK_POSITIONS = [
+  ['before', '文字上方'], ['after', '文字下方'], ['left', '文字左侧'], ['right', '文字右侧'], ['background', '文字背后'],
+]
+
+function ArtworkPlacementControls({ item, positions, onChange, page = false, backgroundsAsImages }) {
+  const shownPosition = positions?.some(([value]) => value === item.position) ? item.position : positions?.[0][0]
+  const background = shownPosition === 'background' && !backgroundsAsImages
+  const beside = shownPosition === 'left' || shownPosition === 'right'
+  const width = beside ? Math.max(14, Math.min(44, item.width)) : item.width
+  const select = (label, key, current, options) => h('label', { className: 'ws-field' },
+    h('span', { className: 'ws-field-label' }, t(label)),
+    h('select', { className: 'ws-input', value: current, onChange: event => onChange(key, event.target.value) },
+      options.map(([value, name]) => h('option', { key: value, value }, t(name)))))
+  const slider = (label, key, value, min, max, step, displayed) => h('label', { className: 'ws-field' },
+    h('span', { className: 'ws-field-label' }, `${t(label)} · ${displayed}%`),
+    h('input', { type: 'range', 'aria-label': t(label), min, max, step, value, onChange: event => onChange(key, Number(event.target.value)) }))
+  return h('div', { className: 'ws-artwork-controls' },
+    positions ? select('放置位置', 'position', shownPosition, positions) : null,
+    beside ? null : select('对齐', 'align', item.align, [['left', '左对齐'], ['center', '居中'], ['right', '右对齐']]),
+    slider('宽度', 'width', width, beside ? 14 : 8, beside ? 44 : 100, 1, width),
+    background ? select('背景纵向位置', 'edge', item.edge, [['top', '顶部'], ['center', '居中'], ['bottom', '底部']]) : null,
+    background ? slider('背景浓淡', 'strength', item.strength, 0.05, 0.7, 0.01, Math.round(item.strength * 100)) : null,
+    background && page ? h(Toggle, { label: t('纵向平铺'), checked: item.repeat === true, onChange: value => onChange('repeat', value) }) : null,
+  )
+}
+
 function DecorSection(props) {
   const { store, design, toast } = props
   const set = (patch) => store.updateDesign(current => ({ ...current, overrides: { ...(current.overrides ?? {}), ...patch } }))
@@ -9916,6 +10151,14 @@ function DecorSection(props) {
   ].flatMap(([key, label]) => blueprint?.artwork?.[key] ? [{ key, label, ...blueprint.artwork[key] }] : [])
   const hasDrawnBackground = drawingSlots.some(item => item.position === 'background')
     || blueprint?.components?.some(item => item.artworkPlacement === 'background')
+  const updateDrawing = (slot, key, value) => store.updateDesign(current => {
+    const custom = current.custom
+    const artwork = custom?.blueprint?.artwork
+    if (!artwork?.[slot]) return current
+    return { ...current, custom: { ...custom, blueprint: { ...custom.blueprint, artwork: {
+      ...artwork, [slot]: { ...artwork[slot], [key]: value },
+    } } } }
+  })
   return h('div', { className: 'ws-sections' },
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('背景与图形'))),
@@ -9943,14 +10186,22 @@ function DecorSection(props) {
     ),
     drawingSlots.length > 0 || hasDrawnBackground ? h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('文章插画'))),
-      drawingSlots.map(({ key, label, artwork }) => h('div', { key, className: 'ws-artwork-row' },
-        h('img', { src: renderArtworkPng(artwork, { width: 128 })?.dataUrl, alt: '' }),
-        h('span', null, label),
-        h(IconButton, { icon: 'download', title: t('下载「{name}」', { name: label }), onClick: () => {
-          const image = renderArtworkPng(artwork)
-          if (image) downloadPng(`wechat-${key}.png`, image.dataUrl)
-        } }),
-      )),
+      drawingSlots.map(item => {
+        const { key, label, artwork } = item
+        const positions = key === 'page' ? [['background', '整页背景'], ['before', '页首插图'], ['after', '页尾插图']]
+          : key === 'divider' ? [['before', '普通插图'], ['background', '背景图']]
+            : key === 'end' && !design.decor.showFooter ? null : ARTWORK_POSITIONS
+        return h('details', { key, className: 'ws-artwork-editor' },
+          h('summary', { className: 'ws-artwork-row' },
+            h('img', { src: renderArtworkPng(artwork, { width: 128 })?.dataUrl, alt: '' }), h('span', null, label)),
+          h(ArtworkPlacementControls, { item, positions, page: key === 'page', backgroundsAsImages: design.decor.artworkAsImages,
+            onChange: (field, value) => updateDrawing(key, field, value) }),
+          h(Button, { icon: 'download', variant: 'ghost', onClick: () => {
+            const image = renderArtworkPng(artwork)
+            if (image) downloadPng(`wechat-${key}.png`, image.dataUrl)
+          } }, t('下载「{name}」', { name: label })),
+        )
+      }),
       hasDrawnBackground ? h(Toggle, { label: t('把背景图转成普通插图'), checked: design.decor.artworkAsImages,
         onChange: value => set({ artworkAsImages: value }) }) : null,
     ) : null,
@@ -10012,8 +10263,44 @@ function DecorSection(props) {
  * Publish flow
  * ------------------------------------------------------------------ */
 
+const DRAFT_PROOF_LABELS = {
+  missing: '微信少返回了这一篇', title: '标题有变化', text: '正文文字有变化', images: '配图有变化',
+  backgrounds: '背景图有变化', placement: '背景图的位置、尺寸或平铺有变化', structure: '分栏或表格有变化', cover: '封面素材有变化',
+}
+
+function DraftProofPanel({ result, canRead, busy }) {
+  const [state, setState] = React.useState({ phase: 'idle' })
+  const read = async () => {
+    setState({ phase: 'reading' })
+    try {
+      const value = await callHost('getDraft', { mediaId: result.mediaId }, { timeoutMs: 60000 })
+      if (!Array.isArray(value?.items)) throw new Error(t('草稿回读结果格式异常'))
+      setState({ phase: 'done', report: compareDraftProof(result.proof, value.items) })
+    } catch (failure) {
+      setState({ phase: 'error', message: localizeError(failure.code, failure.message || t('校样读取失败')) })
+    }
+  }
+  const report = state.report
+  return h('div', { className: 'ws-draft-proof' },
+    h('div', { className: 'ws-row' },
+      h(Button, { variant: 'ghost', disabled: !canRead || busy || state.phase === 'reading', onClick: read },
+        t(state.phase === 'reading' ? '正在回读校样…' : state.phase === 'idle' ? '回读微信校样' : '重新回读校样')),
+    ),
+    canRead ? h('div', { 'aria-live': 'polite' },
+      state.phase === 'error' ? h('p', { className: 'ws-error-text' }, t('草稿已保存，仍可重试回读。{reason}', { reason: state.message })) : null,
+      report?.ok ? h('p', null, t('{count} 篇校样与保存时一致。', { count: report.expectedCount })) : null,
+      report && !report.ok ? h('div', null,
+        h('p', { className: 'ws-error-text' }, t('微信草稿与保存时有差异')),
+        report.expectedCount !== report.returnedCount ? h('p', null, t('保存 {expected} 篇，读回 {actual} 篇。', { expected: report.expectedCount, actual: report.returnedCount })) : null,
+        h('ul', null, report.articles.map((item, index) => item.issues.length === 0 ? null :
+          h('li', { key: index }, `${item.title} · ${item.issues.map(issue => t(DRAFT_PROOF_LABELS[issue])).join(uiLanguage() === 'en' ? ', ' : '、')}`))),
+      ) : null,
+    ) : h('p', { className: 'ws-hint' }, t('切回保存时使用的公众号，再回读校样。')),
+  )
+}
+
 function PublishSection(props) {
-  const { store, design, doc, parsed, article, features, hostStatus, setHostStatus, toast, takeSnapshot, snapshotVersion } = props
+  const { store, design, doc, parsed, article, features, hostStatus, setHostStatus, toast, takeSnapshot, snapshotVersion, activePreview, onReviewPreview } = props
   const [configOpen, setConfigOpen] = React.useState(false)
   const [appId, setAppId] = React.useState('')
   const [appSecret, setAppSecret] = React.useState('')
@@ -10022,9 +10309,10 @@ function PublishSection(props) {
   const [accountName, setAccountName] = React.useState('')
   const [steps, setSteps] = React.useState([])
   const [busy, setBusy] = React.useState(false)
-  const [result, setResult] = React.useState(null)
+  const [lastResult, setResult] = React.useState(null)
+  const [operationDocId, setOperationDocId] = React.useState('')
   const [error, setError] = React.useState(null)
-  const [confirmPublish, setConfirmPublish] = React.useState(false)
+  const [confirmPublish, setConfirmPublish] = React.useState('')
   const [coverBusy, setCoverBusy] = React.useState(false)
   const [bundleIds, setBundleIds] = React.useState([])
   const [draftBox, setDraftBox] = React.useState({ phase: 'idle', items: [], total: 0, offset: 0, error: '' })
@@ -10073,6 +10361,12 @@ function PublishSection(props) {
   const digest = doc.meta.digest.trim() || deriveDigest(parsed.blocks)
   const coverDataUrl = doc.meta.coverDataUrl || ''
   const coverLayout = typeof doc.meta.coverLayout === 'string' ? doc.meta.coverLayout : 'left'
+  const savedProof = savedMediaId === '' ? null : ledger.find(event => event.docId === doc.id
+    && event.mediaId === savedMediaId && event.proof?.version === 1 && Array.isArray(event.proof.articles))
+  const result = (operationDocId === doc.id ? lastResult : null) ?? (savedProof && { ...savedProof, kind: 'archived' })
+  const targetAccount = JSON.stringify([hostStatus.activeId ?? '', hostStatus.appIdPreview ?? ''])
+  const accountBusy = configBusy || busy
+  const saveDisabled = accountBusy || hostStatus.phase === 'error' || activePreview != null
 
   const refreshSnapshots = React.useCallback(async () => {
     try { setSnapshots(await listSnapshots(doc.id, 8)) } catch { setSnapshots([]) }
@@ -10096,19 +10390,18 @@ function PublishSection(props) {
   }
 
   const recordLedger = async (type, extra = {}) => {
-    const current = store.getDoc()
-    if (!current) return
-    await appendLedgerEvent({
-      docId: current.id,
+    const saved = await appendLedgerEvent({
+      docId: doc.id,
       type,
-      title: current.meta.title.trim() || parsed.title || '',
+      title,
       theme: `${design.themeName} · ${design.variantName}`,
-      text: current.text,
-      design: current.design,
-      meta: current.meta,
+      text: doc.text,
+      design: doc.design,
+      meta: { ...doc.meta, draftMediaId: extra.mediaId, draftArticleCount: extra.count },
       ...extra,
     })
-    setLedgerVersion(value => value + 1)
+    if (saved) setLedgerVersion(value => value + 1)
+    return saved
   }
   const saveManualSnapshot = async () => {
     if (typeof takeSnapshot !== 'function') return
@@ -10256,6 +10549,7 @@ function PublishSection(props) {
       ...current,
       phase: 'ready',
       configured: active !== undefined,
+      activeId: value.activeId ?? '',
       appIdPreview: active?.appIdPreview ?? null,
       message: '',
     }))
@@ -10464,18 +10758,20 @@ function PublishSection(props) {
   }
 
   const runPublish = async (mode) => {
+    if (saveDisabled) return
     if (hasUnresolvedImageRefs(doc.text)) { toast('正文图片还在从本地图库读取，等一秒再发布。', 'error'); return }
     if (title === '') { toast('先填文章标题', 'error'); return }
     setBusy(true)
-    setConfirmPublish(false)
+    setOperationDocId(doc.id)
+    setConfirmPublish('')
     setResult(null)
     setError(null)
     setSteps([])
-    if (typeof takeSnapshot === 'function') await takeSnapshot('before-publish')
     const push = (label, state, detail) => setSteps(list => [...list, { label, state, detail }])
     const markLastDone = () => setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done' } : step)))
 
     try {
+      if (typeof takeSnapshot === 'function') await takeSnapshot('before-publish')
       if (!hostStatus.configured) {
         throw Object.assign(new Error(t('还没有配置公众号 AppID / AppSecret')), { code: 'not-configured' })
       }
@@ -10575,19 +10871,28 @@ function PublishSection(props) {
         })
       }
 
+      const proof = createDraftProof(preparedArticles)
+      const confirmDraftSaved = async (value, type) => {
+        const { mediaId } = value
+        const warnings = Array.isArray(value.warnings) ? value.warnings : []
+        const at = Date.now()
+        setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || mediaId } : step)))
+        store.linkWechatDraft(doc.id, savedMediaId, mediaId, preparedArticles.length)
+        const saved = await recordLedger(type, { mediaId, count: preparedArticles.length,
+          ...(mode === 'publish' ? {} : { targetAccount, proof }),
+        }).catch(() => false)
+        setResult({ kind: 'draft', mediaId, at, warnings, count: preparedArticles.length, proof, targetAccount, saved })
+      }
+
       if (mode === 'update') {
         push(t('更新公众号草稿'), 'running')
         try {
           const updated = await callHost('updateDraft', { mediaId: savedMediaId, articles: preparedArticles }, { timeoutMs: 120000 })
-          const warnings = Array.isArray(updated.warnings) ? updated.warnings : []
-          setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || updated.mediaId } : step)))
-          setResult({ kind: 'draft', mediaId: updated.mediaId, warnings, count: preparedArticles.length, updated: true })
-          store.updateMeta({ draftArticleCount: preparedArticles.length })
-          await recordLedger('updated', { mediaId: updated.mediaId, count: preparedArticles.length })
+          await confirmDraftSaved(updated, 'updated')
           toast(t('已更新公众号草稿'), 'success')
         } catch (failure) {
           if (failure?.code === 'invalid-media') {
-            store.updateMeta({ draftMediaId: '', draftArticleCount: 0 })
+            store.linkWechatDraft(doc.id, savedMediaId, '', 0)
             throw new Error(t('关联的公众号草稿已失效，已解除关联；请点「保存到草稿箱」重新建立。'))
           }
           throw failure
@@ -10596,13 +10901,7 @@ function PublishSection(props) {
       }
       push(`写入公众号草稿箱${preparedArticles.length > 1 ? `（${preparedArticles.length} 篇）` : ''}`, 'running')
       const draft = await callHost('createDraft', { articles: preparedArticles }, { timeoutMs: 120000 })
-      const warnings = Array.isArray(draft.warnings) ? draft.warnings : []
-      setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || draft.mediaId } : step)))
-      if (typeof draft.mediaId === 'string') {
-        store.updateMeta({ draftMediaId: draft.mediaId, draftArticleCount: preparedArticles.length })
-        await recordLedger('draft', { mediaId: draft.mediaId, count: preparedArticles.length })
-      }
-      setResult({ kind: 'draft', mediaId: draft.mediaId, warnings, count: preparedArticles.length, updated: false })
+      await confirmDraftSaved(draft, 'draft')
 
       if (mode === 'publish') {
         push(t('提交发布'), 'running')
@@ -10657,9 +10956,9 @@ function PublishSection(props) {
             h('span', { className: 'ws-account-id' }, item.appIdPreview),
             item.active
               ? h('span', { className: 'ws-badge ok' }, t('当前'))
-              : h('button', { type: 'button', className: 'ws-link', disabled: configBusy, onClick: () => switchAccount(item.id) }, t('切换')),
+              : h('button', { type: 'button', className: 'ws-link', disabled: accountBusy, onClick: () => switchAccount(item.id) }, t('切换')),
             accounts.items.length > 1 && !item.active
-              ? h('button', { type: 'button', className: 'ws-link danger', disabled: configBusy, onClick: () => removeAccount(item.id) }, t('删除'))
+              ? h('button', { type: 'button', className: 'ws-link danger', disabled: accountBusy, onClick: () => removeAccount(item.id) }, t('删除'))
               : null,
           )),
         )
@@ -10670,14 +10969,14 @@ function PublishSection(props) {
           h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppID'), h('input', { className: 'ws-input', value: appId, placeholder: t('wx 开头的一串字符'), onChange: event => setAppId(event.target.value) })),
           h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppSecret'), h('input', { className: 'ws-input', type: 'password', value: appSecret, placeholder: t('32 位密钥，保存后不再显示'), onChange: event => setAppSecret(event.target.value) })),
           h('div', { className: 'ws-row' },
-            h(Button, { variant: 'primary', disabled: configBusy || appId.trim() === '' || appSecret.trim() === '', onClick: saveConfig }, configBusy ? t('保存中…') : t('保存')),
+            h(Button, { variant: 'primary', disabled: accountBusy || appId.trim() === '' || appSecret.trim() === '', onClick: saveConfig }, configBusy ? t('保存中…') : t('保存')),
             h(Button, { onClick: () => setConfigOpen(false) }, t('取消')),
           ),
         )
         : h('div', { className: 'ws-row' },
           !hostStatus.externalCredentials ? h(Button, { variant: hostStatus.configured ? 'ghost' : 'primary', onClick: () => { setConfigOpen(true); setAccountName(''); setAppId(''); setAppSecret('') }, disabled: hostStatus.phase === 'error' }, hostStatus.configured ? t('新增账号') : t('填写密钥')) : null,
           hostStatus.configured ? h(Button, { onClick: testConnection, disabled: configBusy }, configBusy ? t('测试中…') : t('测试连接')) : null,
-          hostStatus.configured && !hostStatus.externalCredentials ? h(Button, { onClick: clearConfig, disabled: configBusy, variant: 'ghost' }, t('清除全部')) : null,
+          hostStatus.configured && !hostStatus.externalCredentials ? h(Button, { onClick: clearConfig, disabled: accountBusy, variant: 'ghost' }, t('清除全部')) : null,
         ),
     ),
     h('div', { className: 'ws-card' },
@@ -10781,9 +11080,9 @@ function PublishSection(props) {
       (() => {
         const candidates = store.docs.filter(entry => entry.id !== doc.id)
         if (candidates.length === 0) return h('p', { className: 'ws-hint' }, t('只有当前草稿。新建几篇本地草稿后，可以把它们一起保存成多图文草稿。'))
-        return [
+        return h(React.Fragment, null,
           h('p', { className: 'ws-hint' }, t('把其他本地草稿加入，一起保存成公众号多图文草稿（最多 8 篇，含当前这篇）。')),
-          ...candidates.map((entry) => {
+          candidates.map((entry) => {
             const checked = bundleIds.includes(entry.id)
             const heading = (entry.text.match(/^#\s+(.+)$/m) ?? [])[1] ?? ''
             const label = entry.meta.title.trim() || heading || t('未命名草稿')
@@ -10794,7 +11093,7 @@ function PublishSection(props) {
               onClick: () => setBundleIds(list => (list.includes(entry.id) ? list.filter(id => id !== entry.id) : (list.length >= 7 ? list : [...list, entry.id]))),
             }, h('span', { className: 'ws-bundle-check' }, checked ? '✓' : ''), h('span', { className: 'ws-bundle-title' }, label))
           }),
-        ]
+        )
       })(),
     ),
     h('div', { className: 'ws-group' },
@@ -10971,23 +11270,58 @@ function PublishSection(props) {
         )),
       ),
     ),
+    activePreview ? h('div', { className: 'ws-confirm ws-draft-preview' },
+      h('p', null, t('正在预览{label}。请先应用方案，或切回已应用版式再保存。', { label: activePreview.label })),
+      h(Button, { onClick: onReviewPreview }, t('回到 AI 方案')),
+      h(Button, { variant: 'ghost', onClick: activePreview.showApplied }, t('切回已应用版式')),
+    ) : null,
     h('div', { className: 'ws-publish-actions' },
       savedMediaId !== ''
-        ? h(Button, { icon: 'save', variant: 'primary', disabled: busy || hostStatus.phase === 'error', onClick: () => runPublish('update') }, busy ? t('处理中…') : t('更新当前草稿'))
-        : h(Button, { icon: 'save', variant: 'primary', disabled: busy || hostStatus.phase === 'error', onClick: () => runPublish('draft') }, busy ? t('处理中…') : t('保存到草稿箱')),
+        ? h(Button, { icon: 'save', variant: 'primary', disabled: saveDisabled, onClick: () => runPublish('update') }, busy ? t('处理中…') : t('更新当前草稿'))
+        : h(Button, { icon: 'save', variant: 'primary', disabled: saveDisabled, onClick: () => runPublish('draft') }, busy ? t('处理中…') : t('保存到草稿箱')),
       savedMediaId !== ''
-        ? h(Button, { disabled: busy || hostStatus.phase === 'error', onClick: () => runPublish('draft') }, t('另存新草稿'))
+        ? h(Button, { disabled: saveDisabled, onClick: () => runPublish('draft') }, t('另存新草稿'))
         : null,
-      confirmPublish
+      confirmPublish === doc.id && !activePreview
         ? h('div', { className: 'ws-confirm' },
           h('span', null, t('直接发布会占用当天发布次数，确认？')),
-          h(Button, { variant: 'danger', onClick: () => runPublish('publish'), disabled: busy }, t('确认发布')),
-          h(Button, { variant: 'ghost', onClick: () => setConfirmPublish(false) }, t('再想想')),
+          h(Button, { variant: 'danger', onClick: () => runPublish('publish'), disabled: saveDisabled }, t('确认发布')),
+          h(Button, { variant: 'ghost', onClick: () => setConfirmPublish('') }, t('再想想')),
         )
-        : h(Button, { icon: 'send', variant: 'solid', disabled: busy || hostStatus.phase === 'error', onClick: () => setConfirmPublish(true) }, t('直接发布')),
+        : h(Button, { icon: 'send', variant: 'solid', disabled: saveDisabled, onClick: () => setConfirmPublish(doc.id) }, t('直接发布')),
     ),
     savedMediaId !== ''
       ? h('p', { className: 'ws-hint' }, savedArticleCount > 0 ? t('已关联公众号草稿（{count} 篇）；更新会覆盖后台对应文章。', { count: savedArticleCount }) : t('这篇已关联公众号草稿；更新会覆盖后台那一篇。'))
+      : null,
+    operationDocId === doc.id && steps.length > 0
+      ? h('div', { className: 'ws-steps' }, steps.map((step, index) => h('div', { key: index, className: 'ws-step ' + step.state },
+        h('span', { className: 'ws-step-dot' }),
+        h('span', { className: 'ws-step-label' }, step.label),
+        step.detail ? h('span', { className: 'ws-step-detail' }, step.detail) : null,
+      )))
+      : null,
+    operationDocId === doc.id && error
+      ? h('div', { className: 'ws-error' },
+        h('strong', null, error.message),
+        error.code === 'ip-not-allowed' ? h('p', null, t('打开公众号后台 → 设置与开发 → 基本配置 → IP白名单，加入提示里的 IP 后重试。')) : null,
+        error.code === 'api-unauthorized' ? h('p', null, t('未认证的订阅号通常没有发布接口，改用「保存到草稿箱」或「复制 HTML」。')) : null,
+        error.code === 'not-configured' ? h('p', null, t('先在上方填写 AppID 和 AppSecret。')) : null,
+      )
+      : null,
+    result
+      ? h('div', { className: 'ws-result' },
+        h('strong', null, result.kind === 'archived' ? t('存档校样') : result.kind === 'published' ? t('已提交发布') : t('已进入草稿箱')),
+        result.kind === 'draft' ? h('p', null, result.count > 1 ? t('已写入 {count} 篇多图文草稿，到公众号后台「内容管理 → 草稿箱」查看。', { count: result.count }) : t('到公众号后台「内容管理 → 草稿箱」就能看到这篇，手机预览后手动发布。')) : null,
+        result.kind === 'archived' ? h('p', null, t('对照 {time} 的保存版本。', { time: new Date(result.at).toLocaleString() })) : null,
+        result.saved === false ? h('p', { className: 'ws-hint' }, t('校样基准未能写入本机，本次打开期间仍可回读。')) : null,
+        result.kind === 'published'
+          ? h('p', null, t('发布状态：{status}', { status: result.status?.statusText ?? t('发布中，稍后可在后台查看') }))
+          : null,
+        result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
+        result.proof ? h(DraftProofPanel, { key: `${result.mediaId}:${result.at}`, result,
+          canRead: hostStatus.configured && targetAccount === result.targetAccount, busy: accountBusy }) : null,
+        h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
+      )
       : null,
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' },
@@ -11028,32 +11362,6 @@ function PublishSection(props) {
         : null,
       h('p', { className: 'ws-hint' }, t('删除会直接移除公众号后台的草稿，不影响已发布的文章。')),
     ),
-    steps.length > 0
-      ? h('div', { className: 'ws-steps' }, steps.map((step, index) => h('div', { key: index, className: 'ws-step ' + step.state },
-        h('span', { className: 'ws-step-dot' }),
-        h('span', { className: 'ws-step-label' }, step.label),
-        step.detail ? h('span', { className: 'ws-step-detail' }, step.detail) : null,
-      )))
-      : null,
-    error
-      ? h('div', { className: 'ws-error' },
-        h('strong', null, error.message),
-        error.code === 'ip-not-allowed' ? h('p', null, t('打开公众号后台 → 设置与开发 → 基本配置 → IP白名单，加入提示里的 IP 后重试。')) : null,
-        error.code === 'api-unauthorized' ? h('p', null, t('未认证的订阅号通常没有发布接口，改用「保存到草稿箱」或「复制 HTML」。')) : null,
-        error.code === 'not-configured' ? h('p', null, t('先在上方填写 AppID 和 AppSecret。')) : null,
-      )
-      : null,
-    result
-      ? h('div', { className: 'ws-result' },
-        h('strong', null, result.kind === 'published' ? t('已提交发布') : t('已进入草稿箱')),
-        result.kind === 'draft' ? h('p', null, result.count > 1 ? t('已写入 {count} 篇多图文草稿，到公众号后台「内容管理 → 草稿箱」查看。', { count: result.count }) : t('到公众号后台「内容管理 → 草稿箱」就能看到这篇，手机预览后手动发布。')) : null,
-        result.kind === 'published'
-          ? h('p', null, t('发布状态：{status}', { status: result.status?.statusText ?? t('发布中，稍后可在后台查看') }))
-          : null,
-        result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
-        h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
-      )
-      : null,
   )
 }
 
@@ -11479,8 +11787,12 @@ const STUDIO_CSS = `
 .ws-layout-preview-status{display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--ws-border);border-radius:20px;background:var(--ws-surface);color:var(--ws-text);font-size:12px}
 .ws-layout-candidates{gap:10px}
 .ws-layout-description p{margin:4px 0}
-.ws-artwork-row{display:grid;grid-template-columns:64px minmax(0,1fr) 28px;align-items:center;gap:8px;margin:8px 0;color:var(--ws-text);font-size:12px}
+.ws-artwork-editor{padding:6px 8px;border:1px solid var(--ws-border);border-radius:8px}
+.ws-artwork-editor summary{cursor:pointer;color:var(--ws-text);font-size:12px}
+.ws-artwork-row img,.ws-artwork-row span{vertical-align:middle;margin-inline-end:8px}
 .ws-artwork-row img{width:64px;height:36px;object-fit:contain;border-radius:5px;background:var(--ws-surface);border:1px solid var(--ws-border);box-sizing:border-box}
+.ws-artwork-controls{display:grid;gap:4px;margin:8px 0}
+.ws-artwork-controls input[type=range]{width:100%;min-width:0;accent-color:var(--ws-accent)}
 .ws-component-visual-tools{display:flex;gap:10px;align-items:center;padding:5px 8px;margin:0 0 6px;background:var(--ws-surface);color:var(--ws-text);border:1px solid var(--ws-border);border-radius:7px;font-size:11px}
 .ws-component-visual-tools label{display:flex;align-items:center;gap:4px;flex:1;min-width:0;white-space:nowrap}
 .ws-component-visual-tools input{min-width:0;width:100%;accent-color:var(--ws-accent)}
@@ -11675,6 +11987,8 @@ const STUDIO_CSS = `
 .ws-publish-actions .ws-btn{width:100%}
 .ws-confirm{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--ws-danger);border-radius:8px;font-size:11.5px;color:var(--ws-text)}
 .ws-confirm .ws-btn{width:100%}
+.ws-draft-preview{border-color:var(--ws-border2);background:var(--ws-surface2)}
+.ws-draft-preview p{margin:0}
 .ws-steps{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--ws-border);border-radius:8px;background:var(--ws-bg)}
 .ws-step{display:grid;grid-template-columns:14px 1fr;gap:2px 6px;align-items:center;font-size:11.5px;color:var(--ws-muted)}
 .ws-step-dot{width:7px;height:7px;border-radius:50%;background:var(--ws-border2);margin-left:3px}
@@ -11692,6 +12006,9 @@ const STUDIO_CSS = `
 .ws-result{display:flex;flex-direction:column;gap:4px;padding:10px;border:1px solid var(--ws-success);border-radius:8px;background:color-mix(in srgb,var(--ws-success) 8%,transparent);font-size:11.5px;line-height:1.6}
 .ws-result strong{color:var(--ws-success);font-size:12px}
 .ws-result p{margin:0;color:var(--ws-text)}
+.ws-draft-proof{border-top:1px solid var(--ws-border);padding-top:7px;margin-top:3px;display:grid;gap:5px}
+.ws-draft-proof ul{margin:3px 0;padding-inline-start:18px;overflow-wrap:anywhere}
+.ws-draft-proof p.ws-error-text{color:var(--ws-danger)}
 .ws-link{border:0;background:transparent;padding:0;color:var(--ws-brand);font:inherit;font-size:11.5px;cursor:pointer;text-align:left;text-decoration:none}
 .ws-link:hover{text-decoration:underline}
 .ws-menu-anchor{position:relative}

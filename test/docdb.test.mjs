@@ -19,6 +19,10 @@ test('saveDocsToDb / loadDocsFromDb 保留顺序与长正文', async () => {
   assert.deepEqual(loaded.map(doc => doc.id), ['doc-a', 'doc-b'])
   assert.equal(loaded[0].text.length, longText.length)
   assert.equal(loaded[1].meta.title, 'B')
+
+  const updated = [{ ...docs[1], text: '# B 的微信校样', meta: { title: 'B', draftMediaId: 'saved-draft' } }, docs[0]]
+  assert.equal(await saveDocsToDb(updated, 'doc-b'), true)
+  assert.deepEqual(await loadDocsFromDb(), updated)
 })
 
 test('saveDocsToDb 拒绝非数组输入', async () => {

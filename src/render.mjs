@@ -391,8 +391,11 @@ export function buildArticle(input) {
   }
   const blueprint = design.blueprint ?? null
   const drawings = blueprint?.artwork
-  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge !== 'bottom') {
-    push(artworkFigure(drawings.page, { decorative: true, gap: 12 }))
+  const pageArtwork = drawings?.page
+  const inlinePageArtwork = pageArtwork && (pageArtwork.position !== 'background' || design.decor.artworkAsImages)
+  const artworkAtEnd = pageArtwork?.position === 'after' || pageArtwork?.edge === 'bottom'
+  if (inlinePageArtwork && !artworkAtEnd) {
+    push(artworkFigure(pageArtwork, { decorative: true, gap: 12 }))
   }
   const mark = drawings?.title ? null : ornamentNode(surface, colors)
   if (mark !== null) push(mark)
@@ -476,8 +479,8 @@ export function buildArticle(input) {
 
   if (design.decor.showFooter && children.length > 1) push(illustrateBlock(renderFooter(ctx, meta), drawings?.end, ctx))
   else if (drawings?.end) push(artworkFigure(drawings.end, { decorative: true, gap: 12, side: 'top' }))
-  if (drawings?.page && design.decor.artworkAsImages && drawings.page.edge === 'bottom') {
-    push(artworkFigure(drawings.page, { decorative: true, gap: 12, side: 'top' }))
+  if (inlinePageArtwork && artworkAtEnd) {
+    push(artworkFigure(pageArtwork, { decorative: true, gap: 12, side: 'top' }))
   }
 
   let root = section(
@@ -491,7 +494,7 @@ export function buildArticle(input) {
     },
     children,
   )
-  if (drawings?.page && !design.decor.artworkAsImages) root = addArtworkBackground(root, drawings.page, colors)
+  if (pageArtwork && !inlinePageArtwork) root = addArtworkBackground(root, pageArtwork, colors)
 
   return { nodes: [root], title: titleText, blockStart, blockMap }
 }
@@ -888,14 +891,13 @@ function renderParagraph(block, ctx, isLead, dropCap = false) {
   void design
   const style = {
     ...baseStyle,
-    margin: `0 0 ${type.paraGap}px`,
+    margin: `0 0 ${type.paraGap + (isLead ? 4 : 0)}px`,
     textAlign: baseStyle.textAlign,
   }
   if (isLead) {
     style.fontSize = `${type.bodySize + 1}px`
     style.lineHeight = Math.round((type.lineHeight + 0.05) * 100) / 100
     style.color = colors.secondary
-    style.marginBottom = `${type.paraGap + 4}px`
   }
   const firstChar = Array.from(String(block.text ?? ''))[0] ?? ''
   const canDropCap = dropCap && /^[\u4e00-\u9fffA-Za-z0-9]$/.test(firstChar)
