@@ -16,9 +16,9 @@ const LONG_TEXT_DESIGN_ONLY = 7000
 const TIMEOUT_MS = 120000
 
 /** 主题目录。直接从浏览器端 themes.mjs 生成，保持单一数据源。 */
-import { customDesignFromLegacy, defaultDesign, detectTopic, measure, normalizeCustomDesign, normalizeStyleGuide, parseArticle } from '../src/engine.mjs'
+import { customDesignFromLegacy, defaultDesign, detectTopic, measure, normalizeCustomDesign, normalizeStyleGuide, normalizeStyleReference, parseArticle } from '../src/engine.mjs'
 import { MAX_COMPONENTS, resolveComponents } from '../src/composition.mjs'
-import { ARTICLE_ARTWORK_SLOTS, describesArtwork, editorialArtwork, isLayoutInstruction, requestsOpeningArtwork } from '../src/artwork.mjs'
+import { ARTICLE_ARTWORK_SLOTS, describesArtwork, designArtworkBrief, editorialArtwork, isLayoutInstruction, normalizeArtworkPlacement, requestsOpeningArtwork } from '../src/artwork.mjs'
 
 /** 装饰选项。与浏览器端 render/decor 选项一致。 */
 const DECOR_OPTIONS = {
@@ -173,6 +173,8 @@ function buildUserPrompt(payload, sourceText, options) {
   const style = normalizeStyleGuide(payload?.styleGuide)
   const memory = Array.isArray(payload?.styleMemory) ? payload.styleMemory.filter(item => typeof item === 'string' && item.trim() !== '').slice(0, 3) : []
   const toneLabel = style.tone === 'spoken' ? '口语' : style.tone === 'professional' ? '专业' : style.tone === 'story' ? '故事' : '克制'
+  const reference = payload.purpose === 'layout' ? normalizeStyleReference(payload.styleReference) : null
+  if (reference) lines.push(`用户给出的参考图配色：底色 ${reference.background}；强调色 ${reference.accent || '未指定'}；参考色 ${reference.palette.join('、') || reference.background}。结合正文选色，优先保证阅读对比度。`)
   lines.push(`写作规范：语气 ${toneLabel}；段落不超过 ${style.maxParagraphChars} 字${style.requireCaptions ? '；正文图片必须带图注' : ''}`)
   if (style.bannedWords.length > 0) lines.push(`禁用词（不要出现）：${style.bannedWords.join('、')}`)
   if (style.preferredWords.length > 0) lines.push(`偏好词（优先使用）：${style.preferredWords.join('、')}`)
@@ -189,13 +191,15 @@ function buildUserPrompt(payload, sourceText, options) {
         return { ...style, start: indexes[0] + 1, end: indexes.at(-1) + 1 }
       })
     const blueprint = options.scope ? { components } : { ...custom?.blueprint, components }
-    lines.push(`当前是 AI 自定义版式，可在此基础上微调：${JSON.stringify({ ...custom, blueprint })}`)
+    const brief = designArtworkBrief({ custom: { ...custom, blueprint } }).custom
+    lines.push(`当前是 AI 自定义版式，可在此基础上微调：${JSON.stringify(brief)}`)
   } else if (typeof design.themeId === 'string') {
     lines.push(`当前是旧版预设版式（${design.themeId}）；请把它转换成完整的 custom 设计，不要引用主题 id。`)
   } else {
     lines.push('当前没有自定义版式；请按内容原创一套 custom 设计。')
   }
   if (mode !== 'fresh') lines.push(`当前手动微调：${JSON.stringify(design.overrides ?? {})}`)
+  if (Object.keys(options.uploadedArtwork).length > 0) lines.push(`已上传的本机装饰图片版位：${Object.keys(options.uploadedArtwork).join('、')}。沿用原图，可按要求调整其位置或浓淡。`)
   if (options.scope) lines.push(`这次只重排正文索引 ${options.scope.start}–${options.scope.end}（含两端）。返回范围内的 components，封面、其他章节和全局样式沿用原稿。`)
   if (options.locked.length > 0) lines.push(`已锁定正文索引 ${options.locked.join('、')}。新组件避开这些块，保留全局版式。`)
   if (options.poster) lines.push('视觉方向是带原创插画的海报。启用 blueprint.cover，优先 style=poster。用符合文章主题的图形构图写 blueprint.cover.artwork，并把高对比标题、主视觉与正文节奏协调起来。')
@@ -292,9 +296,11 @@ export function prepareAiEdit(payload) {
   if (text.length > 120000) throw new AiError('text-too-long', '正文字数超出上限，先拆分文章再对话修改。')
   const parsed = parseArticle(sourceText)
   const options = layoutOptions(payload, parsed.blocks.filter(block => block.type !== 'title'))
+  const storedCustom = normalizeCustomDesign(payload.design?.custom)
+  options.uploadedArtwork = Object.fromEntries(Object.entries(storedCustom?.blueprint.artwork ?? {}).filter(([, placement]) => placement.artwork?.raster))
   const partial = options.scope !== null || options.locked.length > 0
   const mode = partial ? 'refine' : payload.mode
-  const priorCustom = mode === 'fresh' ? null : normalizeCustomDesign(payload.design?.custom)
+  const priorCustom = mode === 'fresh' ? null : storedCustom
   const { prompt, designOnly } = buildUserPrompt({ ...payload, text, mode }, sourceText, options)
   const creativeBrief = payload.purpose === 'layout' || /设计|版式|排版|风格|海报|画册|杂志|创意|审美|模板|好看|丑/.test(instruction)
   const draftTokens = Math.min(MAX_MAX_TOKENS, Math.max(MIN_MAX_TOKENS, Math.ceil(text.length * 1.8) + 600))
@@ -427,6 +433,10 @@ function readAiDesign(design, request, result) {
   const blueprint = {
     ...custom.blueprint,
     components: placements.map(entry => entry.component),
+  }
+  for (const [key, placement] of Object.entries(request.uploadedArtwork ?? {})) {
+    blueprint.artwork ??= {}
+    blueprint.artwork[key] = normalizeArtworkPlacement({ ...placement, ...asAiRecord(raw?.artwork?.[key]), artwork: placement.artwork }, key === 'page')
   }
   if (request.poster) {
     blueprint.cover ??= normalizeCustomDesign({ blueprint: {} }).blueprint.cover

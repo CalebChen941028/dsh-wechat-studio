@@ -506,6 +506,18 @@ const STUDIO_CSS = `
 .ws-typing-dot:nth-child(3){animation-delay:.3s}
 .ws-chat-compose-option{padding:8px 0 0;display:flex;flex-direction:column;gap:4px}
 .ws-chat-compose{display:flex;flex-direction:column;gap:6px}
+.ws-ai-brief{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px}
+.ws-ai-brief .ws-field{flex:1;min-width:125px}
+.ws-ai-brief .ws-input{width:100%;min-width:0}
+.ws-reference{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%}
+.ws-reference-colors{display:inline-flex;align-items:center;gap:4px}
+.ws-reference-colors>span{width:12px;height:12px;border:1px solid var(--ws-border);border-radius:3px;flex:none}
+.ws-layout-changes{border:1px solid var(--ws-border);border-radius:8px;padding:7px 9px;font-size:12px}
+.ws-layout-changes summary{cursor:pointer}
+.ws-layout-changes .ws-field{margin-top:7px}
+.ws-layout-changes ul{margin:7px 0 0;padding:0;list-style:none}
+.ws-layout-changes li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;padding:5px 0;border-top:1px solid var(--ws-border)}
+.ws-overwrite-check ul{margin:0;padding-inline-start:18px;overflow-wrap:anywhere}
 .ws-refining{position:absolute;left:16px;bottom:16px;z-index:55;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;border:1px solid var(--ws-border);background:var(--dsw-alias-bg-overlay);color:var(--ws-muted);font-size:11.5px;box-shadow:0 8px 22px rgba(0,0,0,.14)}
 .ws-toasts{position:absolute;right:16px;top:64px;z-index:60;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:min(420px,80%)}
 .ws-toast{padding:9px 13px;border-radius:9px;background:#212226;color:#f0f0f0;font-size:12.5px;line-height:1.5;box-shadow:0 12px 30px rgba(0,0,0,.3);animation:ws-in .18s ease-out}

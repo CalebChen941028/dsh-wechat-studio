@@ -5,6 +5,22 @@ export const COMPONENT_LAYOUTS = ['stack', 'columns', 'feature', 'steps']
 export const MAX_COMPONENTS = 80
 export const MAX_COMPONENT_BLOCKS = 8
 
+/** Inclusive, 1-based section ranges over body blocks. A parent contains its nested sections. */
+export function layoutSections(blocks) {
+  const ranges = []
+  const open = []
+  for (const [index, block] of blocks.entries()) {
+    if (block.type !== 'heading') continue
+    const level = block.level ?? 2
+    if (ranges.length === 0 && index > 0) ranges.push({ start: 1, end: index, level: 1, label: '' })
+    while (open.length > 0 && open.at(-1).level >= level) open.pop().end = index
+    const section = { start: index + 1, end: blocks.length, level, label: block.text }
+    ranges.push(section)
+    open.push(section)
+  }
+  return ranges
+}
+
 const COMPONENT_STYLES = {
   align: ['left', 'center', 'right'],
   edge: ['none', 'all', 'top', 'left', 'ends'],

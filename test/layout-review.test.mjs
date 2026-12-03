@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { reviewLayoutInput } from '../src/layout-review.mjs'
+import { compareLayoutDesigns, reviewLayoutInput } from '../src/layout-review.mjs'
+import { layoutSections } from '../src/composition.mjs'
+import { parseArticle } from '../src/engine.mjs'
+
+test('章节范围包含下级小节，候选差异按有效版式计算', () => {
+  const { blocks } = parseArticle('# 刊首\n\n开头。\n\n## 车站\n\n车站正文。\n\n### 售票处\n\n售票处正文。\n\n## 书店\n\n书店正文。')
+  const body = blocks.filter(block => block.type !== 'title')
+  assert.deepEqual(layoutSections(body).map(({ start, end }) => [start, end]), [[1, 1], [2, 5], [4, 5], [6, 7]])
+  const before = { custom: { name: '杂志', palette: { bg: '#F8F0DD' }, type: { bodySize: 15 } } }
+  const after = { custom: { ...before.custom, type: { bodySize: 17.5 }, blueprint: {
+    components: [{ start: 7, layout: 'stack', style: { fill: 'soft' } }],
+    artwork: { title: { artwork: { texture: 'wash' } } },
+  } }, overrides: { paddingX: 27 } }
+  const changes = compareLayoutDesigns(before, after, body)
+  assert.deepEqual(changes.palette, [])
+  assert.deepEqual(changes.typography, [{ key: 'bodySize', before: 15, after: 17.5 }])
+  assert.deepEqual(changes.components, ['7'])
+  assert.deepEqual(changes.artwork, ['title'])
+  assert.ok(changes.spacing.some(({ key, after }) => key === 'paddingX' && after === 27))
+})
 
 test('审校按实际排版识别过窄的正文栏，并精确定位', () => {
   const markdown = `# 试印\n\n${'雨后的石砖沿河岸铺开。'.repeat(6)}\n\n${'桥下的裁纸店午后开门。'.repeat(5)}`

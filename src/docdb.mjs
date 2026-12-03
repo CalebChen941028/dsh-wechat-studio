@@ -253,7 +253,14 @@ export async function appendLedgerEvent(event) {
       }, DOC_LEDGER_STORE)
     }
   }
-  return true
+  return entry.id
+}
+
+export async function rememberDraftFingerprint(id, fingerprint) {
+  if (typeof id !== 'string' || id === '') return false
+  const event = await withDocStore('readonly', store => store.get(id), DOC_LEDGER_STORE)
+  if (!event?.proof || event.remoteFingerprint) return false
+  return Boolean(await withDocStore('readwrite', store => store.put({ ...event, remoteFingerprint: fingerprint }), DOC_LEDGER_STORE))
 }
 
 /** List recent ledger events for one document, newest first. */

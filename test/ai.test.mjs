@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import { createAiEditor } from '../host/ai.js'
 import { createStudioService } from '../host/service.js'
+import { encodeArtworkImage } from '../src/artwork.mjs'
 
 /** Build a fake Cordis context with just the services the AI editor reads. */
 function fakeContext({ selection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }, chunks = [], failAt = -1 } = {}) {
@@ -44,6 +45,29 @@ function fakeContext({ selection = { provider: 'deepseek-official', model: 'deep
 }
 
 const ARTICLE = '# 旧标题\n\n第一段内容。\n\n## 小节\n\n正文。'
+
+test('参考图只发送配色，局部排版保留上传背景和范围外组件', async () => {
+  const art = encodeArtworkImage({ width: 2, height: 1, data: new Uint8Array([14, 91, 103, 255, 250, 240, 215, 255]) }, '仅供本机的文件名')
+  const custom = { palette: { bg: '#F8F0DD' }, blueprint: { artwork: { page: { artwork: art } }, components: [
+    { layout: 'stack', start: 1, style: { fill: 'soft' } },
+  ] } }
+  const {ctx, calls} = fakeContext({ chunks: jsonReply({ reply: '只改小节', design: { custom: {
+    palette: { bg: '#000000' }, blueprint: { components: [
+      { layout: 'stack', start: 1, style: { fill: 'accent' } }, { layout: 'stack', start: 3, style: { fill: 'card' } },
+    ] },
+  } } }) })
+  const result = await createAiEditor({ctx}).edit({ purpose: 'layout', mode: 'refine', instruction: '小节末尾改成浅青卡片',
+    text: ARTICLE, layoutScope: { start: 2, end: 3 }, design: { custom },
+    styleReference: { background: '#F2E8D5', accent: '#285C54', palette: ['#B26347', '私有文件内容'] } })
+  const prompt = calls[0].messages[0].content[0].text
+  assert.match(prompt, /底色 #F2E8D5.*#285C54.*#B26347/)
+  assert.doesNotMatch(prompt, /私有文件|仅供本机|"raster"/)
+  assert.equal(result.design.custom.palette.bg, '#F8F0DD')
+  assert.deepEqual(result.design.custom.blueprint.artwork.page.artwork, art)
+  assert.equal(result.skippedComponents, 1)
+  assert.deepEqual(result.design.custom.blueprint.components.map(({ style }) => style.fill), ['soft', 'card'])
+  assert.equal(result.text, undefined)
+})
 
 function jsonReply(value) {
   return [{ type: 'text-delta', text: JSON.stringify(value) }, { type: 'finish', reason: { kind: 'stop' } }]

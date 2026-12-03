@@ -7,9 +7,9 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    var studioPngCompression=(()=>{var tr=Object.defineProperty;var Cr=Object.getOwnPropertyDescriptor;var Ir=Object.getOwnPropertyNames;var Zr=Object.prototype.hasOwnProperty;var Br=(r,n)=>{for(var t in n)tr(r,t,{get:n[t],enumerable:!0})},Er=(r,n,t,e)=>{if(n&&typeof n=="object"||typeof n=="function")for(let i of Ir(n))!Zr.call(r,i)&&i!==t&&tr(r,i,{get:()=>n[i],enumerable:!(e=Cr(n,i))||e.enumerable});return r};var Gr=r=>Er(tr({},"__esModule",{value:!0}),r);var Yr={};Br(Yr,{zlibSync:()=>Dr});var B=Uint8Array,M=Uint16Array,sr=Int32Array,fr=new B([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),hr=new B([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),pr=new B([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),mr=function(r,n){for(var t=new M(31),e=0;e<31;++e)t[e]=n+=1<<r[e-1];for(var i=new sr(t[30]),e=1;e<30;++e)for(var a=t[e];a<t[e+1];++a)i[a]=a-t[e]<<5|e;return{b:t,r:i}},xr=mr(fr,2),Or=xr.b,ir=xr.r;Or[28]=258,ir[258]=28;var zr=mr(hr,0),Jr=zr.b,gr=zr.r,ar=new M(32768);for(h=0;h<32768;++h)L=(h&43690)>>1|(h&21845)<<1,L=(L&52428)>>2|(L&13107)<<2,L=(L&61680)>>4|(L&3855)<<4,ar[h]=((L&65280)>>8|(L&255)<<8)>>1;var L,h,X=(function(r,n,t){for(var e=r.length,i=0,a=new M(n);i<e;++i)r[i]&&++a[r[i]-1];var s=new M(n);for(i=1;i<n;++i)s[i]=s[i-1]+a[i-1]<<1;var l;if(t){l=new M(1<<n);var v=15-n;for(i=0;i<e;++i)if(r[i])for(var p=i<<4|r[i],o=n-r[i],w=s[r[i]-1]++<<o,S=w|(1<<o)-1;w<=S;++w)l[ar[w]>>v]=p}else for(l=new M(e),i=0;i<e;++i)r[i]&&(l[i]=ar[s[r[i]-1]++]>>15-r[i]);return l}),k=new B(288);for(h=0;h<144;++h)k[h]=8;var h;for(h=144;h<256;++h)k[h]=9;var h;for(h=256;h<280;++h)k[h]=7;var h;for(h=280;h<288;++h)k[h]=8;var h,d=new B(32);for(h=0;h<32;++h)d[h]=5;var h,qr=X(k,9,0);var Lr=X(d,5,0);var Ar=function(r){return(r+7)/8|0},Pr=function(r,n,t){return(n==null||n<0)&&(n=0),(t==null||t>r.length)&&(t=r.length),new B(r.subarray(n,t))};var P=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8},Q=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8,r[e+2]|=t>>16},er=function(r,n){for(var t=[],e=0;e<r.length;++e)r[e]&&t.push({s:e,f:r[e]});var i=t.length,a=t.slice();if(!i)return{t:Sr,l:0};if(i==1){var s=new B(t[0].s+1);return s[t[0].s]=1,{t:s,l:1}}t.sort(function(U,T){return U.f-T.f}),t.push({s:-1,f:25001});var l=t[0],v=t[1],p=0,o=1,w=2;for(t[0]={s:-1,f:l.f+v.f,l,r:v};o!=i-1;)l=t[t[p].f<t[w].f?p++:w++],v=t[p!=o&&t[p].f<t[w].f?p++:w++],t[o++]={s:-1,f:l.f+v.f,l,r:v};for(var S=a[0].s,e=1;e<i;++e)a[e].s>S&&(S=a[e].s);var m=new M(S+1),F=or(t[o-1],m,0);if(F>n){var e=0,g=0,$=F-n,N=1<<$;for(a.sort(function(T,x){return m[x.s]-m[T.s]||T.f-x.f});e<i;++e){var q=a[e].s;if(m[q]>n)g+=N-(1<<F-m[q]),m[q]=n;else break}for(g>>=$;g>0;){var R=a[e].s;m[R]<n?g-=1<<n-m[R]++-1:++e}for(;e>=0&&g;--e){var D=a[e].s;m[D]==n&&(--m[D],++g)}F=n}return{t:new B(m),l:F}},or=function(r,n,t){return r.s==-1?Math.max(or(r.l,n,t+1),or(r.r,n,t+1)):n[r.s]=t},yr=function(r){for(var n=r.length;n&&!r[--n];);for(var t=new M(++n),e=0,i=r[0],a=1,s=function(v){t[e++]=v},l=1;l<=n;++l)if(r[l]==i&&l!=n)++a;else{if(!i&&a>2){for(;a>138;a-=138)s(32754);a>2&&(s(a>10?a-11<<5|28690:a-3<<5|12305),a=0)}else if(a>3){for(s(i),--a;a>6;a-=6)s(8304);a>2&&(s(a-3<<5|8208),a=0)}for(;a--;)s(i);a=1,i=r[l]}return{c:t.subarray(0,e),n}},V=function(r,n){for(var t=0,e=0;e<n.length;++e)t+=r[e]*n[e];return t},Mr=function(r,n,t){var e=t.length,i=Ar(n+2);r[i]=e&255,r[i+1]=e>>8,r[i+2]=r[i]^255,r[i+3]=r[i+1]^255;for(var a=0;a<e;++a)r[i+a+4]=t[a];return(i+4+e)*8},wr=function(r,n,t,e,i,a,s,l,v,p,o){P(n,o++,t),++i[256];for(var w=er(i,15),S=w.t,m=w.l,F=er(a,15),g=F.t,$=F.l,N=yr(S),q=N.c,R=N.n,D=yr(g),U=D.c,T=D.n,x=new M(19),u=0;u<q.length;++u)++x[q[u]&31];for(var u=0;u<U.length;++u)++x[U[u]&31];for(var f=er(x,7),z=f.t,W=f.l,A=19;A>4&&!z[pr[A-1]];--A);var Y=p+5<<3,C=V(i,k)+V(a,d)+s,I=V(i,S)+V(a,g)+s+14+3*A+V(x,z)+2*x[16]+3*x[17]+7*x[18];if(v>=0&&Y<=C&&Y<=I)return Mr(n,o,r.subarray(v,v+p));var E,c,Z,H;if(P(n,o,1+(I<C)),o+=2,I<C){E=X(S,m,0),c=S,Z=X(g,$,0),H=g;var b=X(z,W,0);P(n,o,R-257),P(n,o+5,T-1),P(n,o+10,A-4),o+=14;for(var u=0;u<A;++u)P(n,o+3*u,z[pr[u]]);o+=3*A;for(var G=[q,U],K=0;K<2;++K)for(var j=G[K],u=0;u<j.length;++u){var O=j[u]&31;P(n,o,b[O]),o+=z[O],O>15&&(P(n,o,j[u]>>5&127),o+=j[u]>>12)}}else E=qr,c=k,Z=Lr,H=d;for(var u=0;u<l;++u){var y=e[u];if(y>255){var O=y>>18&31;Q(n,o,E[O+257]),o+=c[O+257],O>7&&(P(n,o,y>>23&31),o+=fr[O]);var J=y&31;Q(n,o,Z[J]),o+=H[J],J>3&&(Q(n,o,y>>5&8191),o+=hr[J])}else Q(n,o,E[y]),o+=c[y]}return Q(n,o,E[256]),o+c[256]},$r=new sr([65540,131080,131088,131104,262176,1048704,1048832,2114560,2117632]),Sr=new B(0),Hr=function(r,n,t,e,i,a){var s=a.z||r.length,l=new B(e+s+5*(1+Math.ceil(s/7e3))+i),v=l.subarray(e,l.length-i),p=a.l,o=(a.r||0)&7;if(n){o&&(v[0]=a.r>>3);for(var w=$r[n-1],S=w>>13,m=w&8191,F=(1<<t)-1,g=a.p||new M(32768),$=a.h||new M(F+1),N=Math.ceil(t/3),q=2*N,R=function(nr){return(r[nr]^r[nr+1]<<N^r[nr+2]<<q)&F},D=new sr(25e3),U=new M(288),T=new M(32),x=0,u=0,f=a.i||0,z=0,W=a.w||0,A=0;f+2<s;++f){var Y=R(f),C=f&32767,I=$[Y];if(g[C]=I,$[Y]=C,W<=f){var E=s-f;if((x>7e3||z>24576)&&(E>423||!p)){o=wr(r,v,0,D,U,T,u,z,A,f-A,o),z=x=u=0,A=f;for(var c=0;c<286;++c)U[c]=0;for(var c=0;c<30;++c)T[c]=0}var Z=2,H=0,b=m,G=C-I&32767;if(E>2&&Y==R(f-G))for(var K=Math.min(S,E)-1,j=Math.min(32767,f),O=Math.min(258,E);G<=j&&--b&&C!=I;){if(r[f+Z]==r[f+Z-G]){for(var y=0;y<O&&r[f+y]==r[f+y-G];++y);if(y>Z){if(Z=y,H=G,y>K)break;for(var J=Math.min(G,y-2),ur=0,c=0;c<J;++c){var _=f-G+c&32767,Tr=g[_],lr=_-Tr&32767;lr>ur&&(ur=lr,I=_)}}}C=I,I=g[C],G+=C-I&32767}if(H){D[z++]=268435456|ir[Z]<<18|gr[H];var vr=ir[Z]&31,cr=gr[H]&31;u+=fr[vr]+hr[cr],++U[257+vr],++T[cr],W=f+Z,++x}else D[z++]=r[f],++U[r[f]]}}for(f=Math.max(f,W);f<s;++f)D[z++]=r[f],++U[r[f]];o=wr(r,v,p,D,U,T,u,z,A,f-A,o),p||(a.r=o&7|v[o/8|0]<<3,o-=7,a.h=$,a.p=g,a.i=f,a.w=W)}else{for(var f=a.w||0;f<s+p;f+=65535){var rr=f+65535;rr>=s&&(v[o/8|0]=p,rr=s),o=Mr(v,o+1,r.subarray(f,rr))}a.i=s}return Pr(l,0,e+Ar(o)+i)};var Ur=function(){var r=1,n=0;return{p:function(t){for(var e=r,i=n,a=t.length|0,s=0;s!=a;){for(var l=Math.min(s+2655,a);s<l;++s)i+=e+=t[s];e=(e&65535)+15*(e>>16),i=(i&65535)+15*(i>>16)}r=e,n=i},d:function(){return r%=65521,n%=65521,(r&255)<<24|(r&65280)<<8|(n&255)<<8|n>>8}}},Nr=function(r,n,t,e,i){if(!i&&(i={l:1},n.dictionary)){var a=n.dictionary.subarray(-32768),s=new B(a.length+r.length);s.set(a),s.set(r,a.length),r=s,i.w=a.length}return Hr(r,n.level==null?6:n.level,n.mem==null?i.l?Math.ceil(Math.max(8,Math.min(13,Math.log(r.length)))*1.5):20:12+n.mem,t,e,i)};var Fr=function(r,n,t){for(;t;++n)r[n]=t,t>>>=8};var Rr=function(r,n){var t=n.level,e=t==0?0:t<6?1:t==9?3:2;if(r[0]=120,r[1]=e<<6|(n.dictionary&&32),r[1]|=31-(r[0]<<8|r[1])%31,n.dictionary){var i=Ur();i.p(n.dictionary),Fr(r,2,i.d())}};function Dr(r,n){n||(n={});var t=Ur();t.p(r);var e=Nr(r,n,n.dictionary?6:2,4);return Rr(e,n),Fr(e,e.length-4,t.d()),e}var kr=typeof TextDecoder<"u"&&new TextDecoder,Wr=0;try{kr.decode(Sr,{stream:!0}),Wr=1}catch{}return Gr(Yr);})();
+    var studioPngCompression=(()=>{var lr=Object.defineProperty;var qr=Object.getOwnPropertyDescriptor;var Lr=Object.getOwnPropertyNames;var Pr=Object.prototype.hasOwnProperty;var $r=(r,n)=>{for(var t in n)lr(r,t,{get:n[t],enumerable:!0})},Hr=(r,n,t,e)=>{if(n&&typeof n=="object"||typeof n=="function")for(let i of Lr(n))!Pr.call(r,i)&&i!==t&&lr(r,i,{get:()=>n[i],enumerable:!(e=qr(n,i))||e.enumerable});return r};var Nr=r=>Hr(lr({},"__esModule",{value:!0}),r);var nn={};$r(nn,{unzlibSync:()=>Or,zlibSync:()=>Gr});var I=Uint8Array,H=Uint16Array,xr=Int32Array,fr=new I([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),hr=new I([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),gr=new I([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),Ur=function(r,n){for(var t=new H(31),e=0;e<31;++e)t[e]=n+=1<<r[e-1];for(var i=new xr(t[30]),e=1;e<30;++e)for(var a=t[e];a<t[e+1];++a)i[a]=a-t[e]<<5|e;return{b:t,r:i}},Fr=Ur(fr,2),Dr=Fr.b,yr=Fr.r;Dr[28]=258,yr[258]=28;var Tr=Ur(hr,0),Rr=Tr.b,Ar=Tr.r,wr=new H(32768);for(l=0;l<32768;++l)K=(l&43690)>>1|(l&21845)<<1,K=(K&52428)>>2|(K&13107)<<2,K=(K&61680)>>4|(K&3855)<<4,wr[l]=((K&65280)>>8|(K&255)<<8)>>1;var K,l,j=(function(r,n,t){for(var e=r.length,i=0,a=new H(n);i<e;++i)r[i]&&++a[r[i]-1];var f=new H(n);for(i=1;i<n;++i)f[i]=f[i-1]+a[i-1]<<1;var c;if(t){c=new H(1<<n);var p=15-n;for(i=0;i<e;++i)if(r[i])for(var x=i<<4|r[i],o=n-r[i],s=f[r[i]-1]++<<o,u=s|(1<<o)-1;s<=u;++s)c[wr[s]>>p]=x}else for(c=new H(e),i=0;i<e;++i)r[i]&&(c[i]=wr[f[r[i]-1]++]>>15-r[i]);return c}),X=new I(288);for(l=0;l<144;++l)X[l]=8;var l;for(l=144;l<256;++l)X[l]=9;var l;for(l=256;l<280;++l)X[l]=7;var l;for(l=280;l<288;++l)X[l]=8;var l,ar=new I(32);for(l=0;l<32;++l)ar[l]=5;var l,kr=j(X,9,0),Wr=j(X,9,1),Yr=j(ar,5,0),jr=j(ar,5,1),vr=function(r){for(var n=r[0],t=1;t<r.length;++t)r[t]>n&&(n=r[t]);return n},k=function(r,n,t){var e=n/8|0;return(r[e]|r[e+1]<<8)>>(n&7)&t},cr=function(r,n){var t=n/8|0;return(r[t]|r[t+1]<<8|r[t+2]<<16)>>(n&7)},zr=function(r){return(r+7)/8|0},Cr=function(r,n,t){return(n==null||n<0)&&(n=0),(t==null||t>r.length)&&(t=r.length),new I(r.subarray(n,t))};var Jr=["unexpected EOF","invalid block type","invalid length/literal","invalid distance","stream finished","no stream handler",,"no callback","invalid UTF-8 data","extra field too long","date not in range 1980-2099","filename too long","stream finishing","invalid zip data"],W=function(r,n,t){var e=new Error(n||Jr[r]);if(e.code=r,Error.captureStackTrace&&Error.captureStackTrace(e,W),!t)throw e;return e},Kr=function(r,n,t,e){var i=r.length,a=e?e.length:0;if(!i||n.f&&!n.l)return t||new I(0);var f=!t,c=f||n.i!=2,p=n.i;f&&(t=new I(i*3));var x=function(nr){var tr=t.length;if(nr>tr){var _=new I(Math.max(tr*2,nr));_.set(t),t=_}},o=n.f||0,s=n.p||0,u=n.b||0,g=n.l,D=n.d,y=n.m,E=n.n,R=i*8;do{if(!g){o=k(r,s,1);var q=k(r,s+1,3);if(s+=3,q)if(q==1)g=Wr,D=jr,y=9,E=5;else if(q==2){var B=k(r,s,31)+257,M=k(r,s+10,15)+4,v=B+k(r,s+5,31)+1;s+=14;for(var h=new I(v),S=new I(19),z=0;z<M;++z)S[gr[z]]=k(r,s+z*3,7);s+=M*3;for(var C=vr(S),V=(1<<C)-1,L=j(S,C,1),z=0;z<v;){var G=L[k(r,s,V)];s+=G&15;var A=G>>4;if(A<16)h[z++]=A;else{var U=0,w=0;for(A==16?(w=3+k(r,s,3),s+=2,U=h[z-1]):A==17?(w=3+k(r,s,7),s+=3):A==18&&(w=11+k(r,s,127),s+=7);w--;)h[z++]=U}}var O=h.subarray(0,B),F=h.subarray(B);y=vr(O),E=vr(F),g=j(O,y,1),D=j(F,E,1)}else W(1);else{var A=zr(s)+4,Z=r[A-4]|r[A-3]<<8,T=A+Z;if(T>i){p&&W(0);break}c&&x(u+Z),t.set(r.subarray(A,T),u),n.b=u+=Z,n.p=s=T*8,n.f=o;continue}if(s>R){p&&W(0);break}}c&&x(u+131072);for(var rr=(1<<y)-1,N=(1<<E)-1,J=s;;J=s){var U=g[cr(r,s)&rr],P=U>>4;if(s+=U&15,s>R){p&&W(0);break}if(U||W(2),P<256)t[u++]=P;else if(P==256){J=s,g=null;break}else{var $=P-254;if(P>264){var z=P-257,m=fr[z];$=k(r,s,(1<<m)-1)+Dr[z],s+=m}var Y=D[cr(r,s)&N],d=Y>>4;Y||W(3),s+=Y&15;var F=Rr[d];if(d>3){var m=hr[d];F+=cr(r,s)&(1<<m)-1,s+=m}if(s>R){p&&W(0);break}c&&x(u+131072);var b=u+$;if(u<F){var or=a-F,sr=Math.min(F,b);for(or+u<0&&W(3);u<sr;++u)t[u]=e[or+u]}for(;u<b;++u)t[u]=t[u-F]}}n.l=g,n.p=J,n.b=u,n.f=o,g&&(o=1,n.m=y,n.d=D,n.n=E)}while(!o);return u!=t.length&&f?Cr(t,0,u):t.subarray(0,u)},Q=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8},er=function(r,n,t){t<<=n&7;var e=n/8|0;r[e]|=t,r[e+1]|=t>>8,r[e+2]|=t>>16},pr=function(r,n){for(var t=[],e=0;e<r.length;++e)r[e]&&t.push({s:e,f:r[e]});var i=t.length,a=t.slice();if(!i)return{t:Zr,l:0};if(i==1){var f=new I(t[0].s+1);return f[t[0].s]=1,{t:f,l:1}}t.sort(function(T,B){return T.f-B.f}),t.push({s:-1,f:25001});var c=t[0],p=t[1],x=0,o=1,s=2;for(t[0]={s:-1,f:c.f+p.f,l:c,r:p};o!=i-1;)c=t[t[x].f<t[s].f?x++:s++],p=t[x!=o&&t[x].f<t[s].f?x++:s++],t[o++]={s:-1,f:c.f+p.f,l:c,r:p};for(var u=a[0].s,e=1;e<i;++e)a[e].s>u&&(u=a[e].s);var g=new H(u+1),D=mr(t[o-1],g,0);if(D>n){var e=0,y=0,E=D-n,R=1<<E;for(a.sort(function(B,M){return g[M.s]-g[B.s]||B.f-M.f});e<i;++e){var q=a[e].s;if(g[q]>n)y+=R-(1<<D-g[q]),g[q]=n;else break}for(y>>=E;y>0;){var A=a[e].s;g[A]<n?y-=1<<n-g[A]++-1:++e}for(;e>=0&&y;--e){var Z=a[e].s;g[Z]==n&&(--g[Z],++y)}D=n}return{t:new I(g),l:D}},mr=function(r,n,t){return r.s==-1?Math.max(mr(r.l,n,t+1),mr(r.r,n,t+1)):n[r.s]=t},Mr=function(r){for(var n=r.length;n&&!r[--n];);for(var t=new H(++n),e=0,i=r[0],a=1,f=function(p){t[e++]=p},c=1;c<=n;++c)if(r[c]==i&&c!=n)++a;else{if(!i&&a>2){for(;a>138;a-=138)f(32754);a>2&&(f(a>10?a-11<<5|28690:a-3<<5|12305),a=0)}else if(a>3){for(f(i),--a;a>6;a-=6)f(8304);a>2&&(f(a-3<<5|8208),a=0)}for(;a--;)f(i);a=1,i=r[c]}return{c:t.subarray(0,e),n}},ir=function(r,n){for(var t=0,e=0;e<n.length;++e)t+=r[e]*n[e];return t},Ir=function(r,n,t){var e=t.length,i=zr(n+2);r[i]=e&255,r[i+1]=e>>8,r[i+2]=r[i]^255,r[i+3]=r[i+1]^255;for(var a=0;a<e;++a)r[i+a+4]=t[a];return(i+4+e)*8},Sr=function(r,n,t,e,i,a,f,c,p,x,o){Q(n,o++,t),++i[256];for(var s=pr(i,15),u=s.t,g=s.l,D=pr(a,15),y=D.t,E=D.l,R=Mr(u),q=R.c,A=R.n,Z=Mr(y),T=Z.c,B=Z.n,M=new H(19),v=0;v<q.length;++v)++M[q[v]&31];for(var v=0;v<T.length;++v)++M[T[v]&31];for(var h=pr(M,7),S=h.t,z=h.l,C=19;C>4&&!S[gr[C-1]];--C);var V=x+5<<3,L=ir(i,X)+ir(a,ar)+f,G=ir(i,u)+ir(a,y)+f+14+3*C+ir(M,S)+2*M[16]+3*M[17]+7*M[18];if(p>=0&&V<=L&&V<=G)return Ir(n,o,r.subarray(p,p+x));var U,w,O,F;if(Q(n,o,1+(G<L)),o+=2,G<L){U=j(u,g,0),w=u,O=j(y,E,0),F=y;var rr=j(S,z,0);Q(n,o,A-257),Q(n,o+5,B-1),Q(n,o+10,C-4),o+=14;for(var v=0;v<C;++v)Q(n,o+3*v,S[gr[v]]);o+=3*C;for(var N=[q,T],J=0;J<2;++J)for(var P=N[J],v=0;v<P.length;++v){var $=P[v]&31;Q(n,o,rr[$]),o+=S[$],$>15&&(Q(n,o,P[v]>>5&127),o+=P[v]>>12)}}else U=kr,w=X,O=Yr,F=ar;for(var v=0;v<c;++v){var m=e[v];if(m>255){var $=m>>18&31;er(n,o,U[$+257]),o+=w[$+257],$>7&&(Q(n,o,m>>23&31),o+=fr[$]);var Y=m&31;er(n,o,O[Y]),o+=F[Y],Y>3&&(er(n,o,m>>5&8191),o+=hr[Y])}else er(n,o,U[m]),o+=w[m]}return er(n,o,U[256]),o+w[256]},Qr=new xr([65540,131080,131088,131104,262176,1048704,1048832,2114560,2117632]),Zr=new I(0),Vr=function(r,n,t,e,i,a){var f=a.z||r.length,c=new I(e+f+5*(1+Math.ceil(f/7e3))+i),p=c.subarray(e,c.length-i),x=a.l,o=(a.r||0)&7;if(n){o&&(p[0]=a.r>>3);for(var s=Qr[n-1],u=s>>13,g=s&8191,D=(1<<t)-1,y=a.p||new H(32768),E=a.h||new H(D+1),R=Math.ceil(t/3),q=2*R,A=function(ur){return(r[ur]^r[ur+1]<<R^r[ur+2]<<q)&D},Z=new xr(25e3),T=new H(288),B=new H(32),M=0,v=0,h=a.i||0,S=0,z=a.w||0,C=0;h+2<f;++h){var V=A(h),L=h&32767,G=E[V];if(y[L]=G,E[V]=L,z<=h){var U=f-h;if((M>7e3||S>24576)&&(U>423||!x)){o=Sr(r,p,0,Z,T,B,v,S,C,h-C,o),S=M=v=0,C=h;for(var w=0;w<286;++w)T[w]=0;for(var w=0;w<30;++w)B[w]=0}var O=2,F=0,rr=g,N=L-G&32767;if(U>2&&V==A(h-N))for(var J=Math.min(u,U)-1,P=Math.min(32767,h),$=Math.min(258,U);N<=P&&--rr&&L!=G;){if(r[h+O]==r[h+O-N]){for(var m=0;m<$&&r[h+m]==r[h+m-N];++m);if(m>O){if(O=m,F=N,m>J)break;for(var Y=Math.min(N,m-2),d=0,w=0;w<Y;++w){var b=h-N+w&32767,or=y[b],sr=b-or&32767;sr>d&&(d=sr,G=b)}}}L=G,G=y[L],N+=L-G&32767}if(F){Z[S++]=268435456|yr[O]<<18|Ar[F];var nr=yr[O]&31,tr=Ar[F]&31;v+=fr[nr]+hr[tr],++T[257+nr],++B[tr],z=h+O,++M}else Z[S++]=r[h],++T[r[h]]}}for(h=Math.max(h,z);h<f;++h)Z[S++]=r[h],++T[r[h]];o=Sr(r,p,x,Z,T,B,v,S,C,h-C,o),x||(a.r=o&7|p[o/8|0]<<3,o-=7,a.h=E,a.p=y,a.i=h,a.w=z)}else{for(var h=a.w||0;h<f+x;h+=65535){var _=h+65535;_>=f&&(p[o/8|0]=x,_=f),o=Ir(p,o+1,r.subarray(h,_))}a.i=f}return Cr(c,0,e+zr(o)+i)};var Br=function(){var r=1,n=0;return{p:function(t){for(var e=r,i=n,a=t.length|0,f=0;f!=a;){for(var c=Math.min(f+2655,a);f<c;++f)i+=e+=t[f];e=(e&65535)+15*(e>>16),i=(i&65535)+15*(i>>16)}r=e,n=i},d:function(){return r%=65521,n%=65521,(r&255)<<24|(r&65280)<<8|(n&255)<<8|n>>8}}},Xr=function(r,n,t,e,i){if(!i&&(i={l:1},n.dictionary)){var a=n.dictionary.subarray(-32768),f=new I(a.length+r.length);f.set(a),f.set(r,a.length),r=f,i.w=a.length}return Vr(r,n.level==null?6:n.level,n.mem==null?i.l?Math.ceil(Math.max(8,Math.min(13,Math.log(r.length)))*1.5):20:12+n.mem,t,e,i)};var Er=function(r,n,t){for(;t;++n)r[n]=t,t>>>=8};var dr=function(r,n){var t=n.level,e=t==0?0:t<6?1:t==9?3:2;if(r[0]=120,r[1]=e<<6|(n.dictionary&&32),r[1]|=31-(r[0]<<8|r[1])%31,n.dictionary){var i=Br();i.p(n.dictionary),Er(r,2,i.d())}},br=function(r,n){return((r[0]&15)!=8||r[0]>>4>7||(r[0]<<8|r[1])%31)&&W(6,"invalid zlib data"),(r[1]>>5&1)==+!n&&W(6,"invalid zlib data: "+(r[1]&32?"need":"unexpected")+" dictionary"),(r[1]>>3&4)+2};function Gr(r,n){n||(n={});var t=Br();t.p(r);var e=Xr(r,n,n.dictionary?6:2,4);return dr(e,n),Er(e,e.length-4,t.d()),e}function Or(r,n){return Kr(r.subarray(br(r,n&&n.dictionary),-4),{i:2},n&&n.out,n&&n.dictionary)}var _r=typeof TextDecoder<"u"&&new TextDecoder,rn=0;try{_r.decode(Zr,{stream:!0}),rn=1}catch{}return Nr(nn);})();
 
-    const { zlibSync } = studioPngCompression
+    const { unzlibSync, zlibSync } = studioPngCompression
 
 /* ===== src/i18n.mjs ===== */
 /**
@@ -23,6 +23,59 @@ window.__ModuleLoader__.load({
 const UI_LANG_KEY = 'dsh.wechat-studio.uiLang'
 
 const UI_EN = {
+  '排版范围': 'Layout range',
+  '开头段落': 'Opening paragraphs',
+  '所选章节已锁定，请先解锁版式。': 'Unlock this section’s layout to edit it.',
+  '上传风格参考图': 'Upload a style reference',
+  '替换风格参考图': 'Replace the style reference',
+  '模型仅接收配色': 'Only the palette is shared with the model',
+  '移除参考': 'Remove reference',
+  '已提取参考配色': 'Reference palette extracted',
+  '上传装饰图片': 'Upload decorative image',
+  '替换装饰图片': 'Replace decorative image',
+  '装饰图片位置': 'Decorative image placement',
+  '装饰图片读取失败': 'Could not read the decorative image',
+  '已添加装饰图片': 'Decorative image added',
+  '请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片。': 'Choose a PNG, JPEG, or WebP image up to 12 MB.',
+  '移除「{name}」': 'Remove {name}',
+  '查看版式差异': 'View layout differences',
+  '对比基准': 'Compare with',
+  '已应用版式': 'Applied layout',
+  '纸色': 'Paper color',
+  '卡片底色': 'Card background',
+  '正文颜色': 'Body text color',
+  '次要文字颜色': 'Secondary text color',
+  '浅强调色': 'Light accent',
+  '边框色': 'Border color',
+  '标题字体': 'Title font',
+  '正文字体': 'Body font',
+  '标题字重': 'Title weight',
+  '标题字距': 'Title tracking',
+  '章节间距': 'Section spacing',
+  '标题间距': 'Title spacing',
+  '衬线': 'Serif',
+  '无衬线': 'Sans serif',
+  '圆体': 'Rounded',
+  '插画变化': 'Artwork changes',
+  '正文组件': 'Body components',
+  '正文块 {ranges}': 'Body blocks {ranges}',
+  '{count} 处有变化': '{count} changed',
+  '底纹或装饰有变化': 'Texture or decoration changed',
+  '封面有变化': 'Cover layout changed',
+  '目录有变化': 'Table of contents changed',
+  '两版的排版设置一致。': 'The layout settings match.',
+  '作者有变化': 'Author changed',
+  '摘要有变化': 'Summary changed',
+  '原文链接有变化': 'Source link changed',
+  '评论设置有变化': 'Comment settings changed',
+  '后台正文样式或 HTML 有变化。': 'The article styles or HTML changed in WeChat.',
+  '切回保存草稿时使用的公众号再更新。': 'Switch to the Official Account used to save this draft before updating.',
+  '核对微信后台草稿': 'Check the draft in WeChat',
+  '这篇草稿缺少保存时的校样': 'This draft has no saved proof',
+  '微信后台草稿已有改动': 'The draft has changed in WeChat',
+  '本机准备 {expected} 篇，后台有 {actual} 篇。请另存新草稿。': 'This update contains {expected} article(s), but the saved draft has {actual}. Save a new draft.',
+  '确认覆盖微信草稿': 'Confirm overwrite',
+  '保留后台稿并另存': 'Keep the WeChat draft and save a copy',
   '本地已保存': 'Saved locally',
   '待保存': 'Unsaved changes',
   '本地保存失败': 'Local save failed',
@@ -1581,6 +1634,37 @@ const ARTWORK_HEX = /^#[0-9a-f]{6}$/i
 const ARTWORK_RATIOS = { strip: 6, wide: 2.35, landscape: 1.6, square: 1, portrait: 0.8 }
 const ARTWORK_TEXTURES = ['paper', 'grain', 'fibers', 'halftone', 'wash']
 const ARTWORK_CACHE = new Map()
+const MAX_ARTWORK_IMAGE_EDGE = 480
+const MAX_ARTWORK_IMAGE_BYTES = 144000
+
+function artworkBase64(bytes) {
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
+  return btoa(binary)
+}
+
+function validArtworkImageSize(width, height) {
+  return [width, height].every(edge => Number.isInteger(edge) && edge >= 1 && edge <= MAX_ARTWORK_IMAGE_EDGE)
+}
+
+function encodeArtworkImage({ width, height, data }, alt = '') {
+  if (!validArtworkImageSize(width, height) || data.length !== width * height * 4) return null
+  const deltas = new Uint8Array(data.length)
+  const stride = width * 4
+  for (let index = 0; index < deltas.length; index += 1) {
+    deltas[index] = index % stride < 4 ? data[index] : data[index] - data[index - 4]
+  }
+  const compressed = zlibSync(deltas, { level: 6 })
+  return compressed.length <= MAX_ARTWORK_IMAGE_BYTES
+    ? { raster: { width, height, data: artworkBase64(compressed) }, alt } : null
+}
+
+function normalizeArtworkImage(raster) {
+  if (!validArtworkImageSize(raster?.width, raster?.height)) return null
+  const { width, height, data } = raster
+  return typeof data === 'string' && data.length <= MAX_ARTWORK_IMAGE_BYTES * 4 / 3 && /^[A-Za-z0-9+/]+={0,2}$/.test(data)
+    ? { width, height, data } : null
+}
 
 function artworkNumber(value, fallback, min, max) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback
@@ -1594,6 +1678,9 @@ function artworkPoints(value, min, max) {
 
 function normalizeArtwork(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const alt = typeof raw.alt === 'string' ? raw.alt.replace(/\s+/g, ' ').trim().slice(0, 88) : ''
+  const raster = normalizeArtworkImage(raw.raster)
+  if (raster !== null) return { raster, alt }
   const gradient = normalizeArtworkGradient(raw.gradient)
   const textureInput = typeof raw.texture === 'string' ? { kind: raw.texture } : raw.texture
   const texture = ARTWORK_TEXTURES.includes(textureInput?.kind)
@@ -1630,7 +1717,7 @@ function normalizeArtwork(raw) {
     ...(gradient ? { gradient } : {}),
     ...(texture ? { texture } : {}),
     ...(Number.isFinite(raw.seed) ? { seed: Math.round(artworkNumber(raw.seed, 104729, 1, 2147483647)) } : {}),
-    alt: typeof raw.alt === 'string' ? raw.alt.replace(/\s+/g, ' ').trim().slice(0, 88) : '',
+    alt,
     layers,
   }
 }
@@ -1677,6 +1764,19 @@ function normalizeArticleArtwork(raw) {
     if (placement !== null) placements[key] = placement
   }
   return placements
+}
+
+/** Keep positions in the brief and leave uploaded pixels and filenames in the studio. */
+function designArtworkBrief(design) {
+  const custom = design?.custom
+  if (!custom?.blueprint) return design
+  const art = artwork => artwork?.raster ? { uploaded: true } : artwork
+  const placement = item => ({ ...item, artwork: art(item.artwork) })
+  const blueprint = { ...custom.blueprint }
+  if (blueprint.cover?.artwork) blueprint.cover = placement(blueprint.cover)
+  if (blueprint.artwork) blueprint.artwork = Object.fromEntries(Object.entries(blueprint.artwork).map(([key, item]) => [key, item ? placement(item) : item]))
+  if (Array.isArray(blueprint.components)) blueprint.components = blueprint.components.map(item => item?.artwork ? placement(item) : item)
+  return { ...design, custom: { ...custom, blueprint } }
 }
 
 function describesArtwork(instruction) {
@@ -1859,7 +1959,7 @@ function textureArtworkPixels(pixels, width, kind, amount, seed) {
   }
 }
 
-function rasterizeArtwork(art, width, height, underlay) {
+function rasterizeArtwork(art, width, height) {
   const pixels = new Uint32Array(width * height)
   if (art.gradient) paintArtworkGradient(pixels, width, height, art.gradient)
   else if (art.background !== 'transparent') pixels.fill(artworkPixel(art.background))
@@ -1880,20 +1980,44 @@ function rasterizeArtwork(art, width, height, underlay) {
   }
   const texture = art.texture ?? (art.grain ? { kind: 'paper', amount: 0.34 } : null)
   if (texture !== null) textureArtworkPixels(pixels, width, texture.kind, texture.amount, art.seed ?? 104729 + art.layers.length)
-  if (underlay !== null) {
-    const base = artworkPixel(underlay.color)
-    for (let row = 0; row < height; row += 1) {
-      const y = row / Math.max(1, height - 1)
-      const distance = underlay.fade === 'top' ? y : underlay.fade === 'bottom' ? 1 - y
-        : underlay.fade === 'both' ? Math.min(y, 1 - y) : 1
-      const fade = Math.min(1, distance / 0.26)
-      const strength = underlay.strength * fade * fade * (3 - 2 * fade)
-      for (let index = row * width; index < (row + 1) * width; index += 1) {
-        pixels[index] = mixArtworkPixels(base, pixels[index], (pixels[index] >>> 24) / 255 * strength)
-      }
+  return pixels
+}
+
+function readArtworkImage(raster, width, height) {
+  const stride = raster.width * 4
+  const expected = stride * raster.height
+  let bytes
+  try {
+    const compressed = Uint8Array.from(atob(raster.data), value => value.charCodeAt(0))
+    bytes = unzlibSync(compressed, { out: new Uint8Array(expected + 1) })
+  } catch { return null }
+  if (bytes.length !== expected) return null
+  for (let row = 0; row < expected; row += stride) {
+    for (let index = row + 4; index < row + stride; index += 1) bytes[index] += bytes[index - 4]
+  }
+  const pixels = new Uint32Array(width * height)
+  for (let y = 0; y < height; y += 1) {
+    const row = Math.floor(y * raster.height / height) * stride
+    for (let x = 0; x < width; x += 1) {
+      const index = row + 4 * Math.floor(x * raster.width / width)
+      pixels[y * width + x] = packArtworkPixel(bytes[index], bytes[index + 1], bytes[index + 2], bytes[index + 3])
     }
   }
   return pixels
+}
+
+function blendArtworkUnderlay(pixels, width, height, underlay) {
+  const base = artworkPixel(underlay.color)
+  for (let row = 0; row < height; row += 1) {
+    const y = row / Math.max(1, height - 1)
+    const distance = underlay.fade === 'top' ? y : underlay.fade === 'bottom' ? 1 - y
+      : underlay.fade === 'both' ? Math.min(y, 1 - y) : 1
+    const fade = Math.min(1, distance / 0.26)
+    const strength = underlay.strength * fade * fade * (3 - 2 * fade)
+    for (let index = row * width; index < (row + 1) * width; index += 1) {
+      pixels[index] = mixArtworkPixels(base, pixels[index], (pixels[index] >>> 24) / 255 * strength)
+    }
+  }
 }
 
 function artworkChunk(type, payload) {
@@ -1916,14 +2040,17 @@ function renderArtworkPng(artwork, options = {}) {
   if (art === null) return null
   const underlay = typeof options.underlay?.color === 'string' && ARTWORK_HEX.test(options.underlay.color)
     ? { color: options.underlay.color, strength: artworkNumber(options.underlay.strength, 0.25, 0, 1), fade: options.underlay.fade } : null
-  const channels = art.background === 'transparent' && !art.gradient && underlay === null ? 4 : 3
-  const ratio = ARTWORK_RATIOS[art.aspect]
+  const channels = underlay === null && (art.raster || (art.background === 'transparent' && !art.gradient)) ? 4 : 3
+  const ratio = art.raster ? art.raster.width / art.raster.height : ARTWORK_RATIOS[art.aspect]
   // Keep the worst-case scanlines below the draft API's image limit.
-  const width = Math.min(Math.round(artworkNumber(options.width, 640, 64, 640)), Math.floor(Math.sqrt(910000 / channels * ratio)))
-  const height = Math.round(width / ratio)
+  const width = Math.max(1, Math.min(Math.round(artworkNumber(options.width, 640, 64, 640)), art.raster?.width ?? 640,
+    Math.floor(Math.sqrt(910000 / channels * ratio))))
+  const height = Math.max(1, Math.round(width / ratio))
   const key = JSON.stringify([art, width, underlay])
   if (ARTWORK_CACHE.has(key)) return ARTWORK_CACHE.get(key)
-  const pixels = rasterizeArtwork(art, width, height, underlay)
+  const pixels = art.raster ? readArtworkImage(art.raster, width, height) : rasterizeArtwork(art, width, height)
+  if (pixels === null) return null
+  if (underlay !== null) blendArtworkUnderlay(pixels, width, height, underlay)
   const header = new Uint8Array(13)
   const view = new DataView(header.buffer)
   view.setUint32(0, width)
@@ -1944,11 +2071,13 @@ function renderArtworkPng(artwork, options = {}) {
   }
   const chunks = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), artworkChunk('IHDR', header),
     artworkChunk('IDAT', zlibSync(scanlines, { level: 5 })), artworkChunk('IEND', new Uint8Array())]
-  let binary = ''
+  const png = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0))
+  let offset = 0
   for (const chunk of chunks) {
-    for (let offset = 0; offset < chunk.length; offset += 8192) binary += String.fromCharCode(...chunk.subarray(offset, offset + 8192))
+    png.set(chunk, offset)
+    offset += chunk.length
   }
-  const result = { dataUrl: `data:image/png;base64,${btoa(binary)}`, width, height, alt: art.alt }
+  const result = { dataUrl: `data:image/png;base64,${artworkBase64(png)}`, width, height, alt: art.alt }
   if (ARTWORK_CACHE.size >= 28) ARTWORK_CACHE.delete(ARTWORK_CACHE.keys().next().value)
   ARTWORK_CACHE.set(key, result)
   return result
@@ -2013,6 +2142,22 @@ function editorialArtwork(topic, colors) {
 const COMPONENT_LAYOUTS = ['stack', 'columns', 'feature', 'steps']
 const MAX_COMPONENTS = 80
 const MAX_COMPONENT_BLOCKS = 8
+
+/** Inclusive, 1-based section ranges over body blocks. A parent contains its nested sections. */
+function layoutSections(blocks) {
+  const ranges = []
+  const open = []
+  for (const [index, block] of blocks.entries()) {
+    if (block.type !== 'heading') continue
+    const level = block.level ?? 2
+    if (ranges.length === 0 && index > 0) ranges.push({ start: 1, end: index, level: 1, label: '' })
+    while (open.length > 0 && open.at(-1).level >= level) open.pop().end = index
+    const section = { start: index + 1, end: blocks.length, level, label: block.text }
+    ranges.push(section)
+    open.push(section)
+  }
+  return ranges
+}
 
 const COMPONENT_STYLES = {
   align: ['left', 'center', 'right'],
@@ -3175,6 +3320,13 @@ function paletteFromPixels(pixels) {
     dark: sorted.length > 0 ? luminance(sorted[0]) < 0.45 : false,
     palette: sorted.slice(0, 5).map(toHex),
   }
+}
+
+function normalizeStyleReference(raw) {
+  const hex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+  if (!hex(raw?.background)) return null
+  const colors = Array.isArray(raw.palette) ? raw.palette.slice(0, 5).filter(hex) : []
+  return { background: raw.background, accent: hex(raw.accent) ? raw.accent : '', palette: [...new Set(colors)] }
 }
 
 /** Tone ids offered by the house style editor. */
@@ -4825,6 +4977,34 @@ function rewriteImageSources(nodes, mapping) {
 
 /* ===== src/layout-review.mjs ===== */
 const REVIEW_VIEWPORT = 320
+
+function compareLayoutDesigns(left, right, blocks) {
+  const before = composeDesign(left)
+  const after = composeDesign(right)
+  const changed = (group, keys) => keys.filter(key => before[group][key] !== after[group][key])
+    .map(key => ({ key, before: before[group][key], after: after[group][key] }))
+  const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const oldArtwork = before.blueprint?.artwork ?? {}
+  const newArtwork = after.blueprint?.artwork ?? {}
+  const artKeys = [...new Set([...Object.keys(oldArtwork), ...Object.keys(newArtwork)])]
+  const componentMap = design => new Map(resolveComponents(blocks, design.blueprint?.components)
+    .map(({ indexes, component }) => [indexes.length === 1 ? String(indexes[0] + 1) : `${indexes[0] + 1}–${indexes.at(-1) + 1}`, component]))
+  const oldComponents = componentMap(before)
+  const newComponents = componentMap(after)
+  const components = [...new Set([...oldComponents.keys(), ...newComponents.keys()])]
+    .filter(key => !equal(oldComponents.get(key), newComponents.get(key)))
+  return {
+    palette: changed('colors', ['bg', 'card', 'text', 'secondary', 'accent', 'accentSoft', 'border']),
+    typography: changed('type', ['titleFont', 'bodyFont', 'titleSize', 'titleWeight', 'bodySize', 'lineHeight', 'letterSpacing', 'titleTracking', 'paraGap']),
+    spacing: changed('layout', ['paddingX', 'sectionGap', 'titleGap']),
+    decoration: !equal(before.decor, after.decor) || !equal(before.surface, after.surface),
+    cover: !equal(before.blueprint?.cover, after.blueprint?.cover)
+      && (before.blueprint?.cover?.enabled || after.blueprint?.cover?.enabled || false),
+    artwork: artKeys.filter(key => !equal(oldArtwork[key], newArtwork[key])),
+    contents: Boolean(before.blueprint?.contents) !== Boolean(after.blueprint?.contents),
+    components,
+  }
+}
 const layoutFindings = {
   'narrow-text': ['正文栏太窄，长段落会频繁折行', '改用单栏，或缩小侧边插画、增加文字栏宽度。'],
   'dense-table': ['表格在窄屏上会频繁折行', '合并次要列，或改用保留全部文字的逐项对照。'],
@@ -4979,15 +5159,33 @@ function compareDraftParts(source, destination) {
   }
 }
 
+const draftMetaText = (value, maximum) => Array.from(String(value ?? '').trim()).slice(0, maximum).join('').trimEnd().normalize('NFC')
+
+function draftMetadata(article) {
+  return {
+    author: draftMetaText(article.author, 8), digest: draftMetaText(article.digest, 120),
+    source: String(article.contentSourceUrl ?? '').trim(),
+    comments: article.needOpenComment === true ? (article.onlyFansCanComment === true ? 'fans' : 'open') : 'closed',
+  }
+}
+
+/** Compare two reads from WeChat, including markup that the submission comparison ignores. */
+function fingerprintWechatDraft(items) {
+  return items.map(item => hashBlock(JSON.stringify([
+    item.title, item.content, item.thumbMediaId, draftMetadata(item),
+  ]))).join('.')
+}
+
 /** Keep only the fields checked by readback, without the submitted HTML. */
 function createDraftProof(submitted, owner = document) {
   return {
     version: 1,
-    articles: submitted.map(({ title, thumbMediaId, content }) => ({
+    articles: submitted.map(article => ({
       // The same 64 code-point truncation as the draft service.
-      title: Array.from(title.trim()).slice(0, 64).join('').trimEnd(),
-      thumbMediaId: thumbMediaId.trim(),
-      parts: inspectDraftHtml(content, owner),
+      title: draftMetaText(article.title, 64),
+      thumbMediaId: article.thumbMediaId.trim(),
+      parts: inspectDraftHtml(article.content, owner),
+      metadata: draftMetadata(article),
     })),
   }
 }
@@ -5006,6 +5204,10 @@ function compareDraftProof(proof, returned, owner = document) {
     else if (!checks.backgroundPlacementKept) issues.push('placement')
     if (!checks.columnsKept || !checks.tableRowsKept) issues.push('structure')
     if (before.thumbMediaId !== after.thumbMediaId) issues.push('cover')
+    if (before.metadata) {
+      const metadata = draftMetadata(after)
+      for (const key of ['author', 'digest', 'source', 'comments']) if (before.metadata[key] !== metadata[key]) issues.push(key)
+    }
     return { title, issues }
   })
   return { expectedCount: articles.length, returnedCount: returned.length, articles,
@@ -6065,7 +6267,14 @@ async function appendLedgerEvent(event) {
       }, DOC_LEDGER_STORE)
     }
   }
-  return true
+  return entry.id
+}
+
+async function rememberDraftFingerprint(id, fingerprint) {
+  if (typeof id !== 'string' || id === '') return false
+  const event = await withDocStore('readonly', store => store.get(id), DOC_LEDGER_STORE)
+  if (!event?.proof || event.remoteFingerprint) return false
+  return Boolean(await withDocStore('readwrite', store => store.put({ ...event, remoteFingerprint: fingerprint }), DOC_LEDGER_STORE))
 }
 
 /** List recent ledger events for one document, newest first. */
@@ -6459,6 +6668,34 @@ function readFileAsDataUrl(file) {
     reader.onerror = () => reject(new Error('读取文件失败'))
     reader.readAsDataURL(file)
   })
+}
+
+const EDITORIAL_IMAGE_TYPES = 'image/png,image/jpeg,image/webp'
+
+async function readEditorialImage(file) {
+  if (!EDITORIAL_IMAGE_TYPES.split(',').includes(file.type) || file.size > 12 * 1024 * 1024) {
+    throw new Error(t('请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片。'))
+  }
+  return readFileAsDataUrl(file)
+}
+
+async function loadArtworkImage(file) {
+  const source = await loadImage(await readEditorialImage(file))
+  const canvas = document.createElement('canvas')
+  let edge = Math.min(MAX_ARTWORK_IMAGE_EDGE, Math.max(source.width, source.height))
+  const alt = file.name.replace(/\.[^.]+$/, '')
+  while (edge >= 1) {
+    const scale = edge / Math.max(source.width, source.height)
+    canvas.width = Math.max(1, Math.round(source.width * scale))
+    canvas.height = Math.max(1, Math.round(source.height * scale))
+    const context = canvas.getContext('2d')
+    if (context === null) throw new Error(t('当前环境无法处理图片'))
+    context.drawImage(source, 0, 0, canvas.width, canvas.height)
+    const artwork = encodeArtworkImage(context.getImageData(0, 0, canvas.width, canvas.height), alt)
+    if (artwork !== null) return artwork
+    edge = Math.floor(edge * 0.8)
+  }
+  throw new Error(t('装饰图片读取失败'))
 }
 
 /**
@@ -9039,6 +9276,8 @@ const TABS = [
 ]
 
 /* ===== src/ui-design.mjs ===== */
+const ARTICLE_ARTWORK_LABELS = { page: '整页背景', title: '标题区', headings: '章节标题', divider: '分隔插画', end: '文末装饰' }
+
 function DesignPanel(props) {
   const { store, design, doc, analysis, features, hostStatus, setHostStatus, tab, setTab, toast, parsed, article, selectedBlock, showClose, onClose, takeSnapshot, snapshotVersion } = props
   return h('aside', { className: 'ws-right' },
@@ -9252,6 +9491,41 @@ function LayoutReviewCard({ review, busy, onLocate, onRepair }) {
   )
 }
 
+const LAYOUT_CHANGE_LABELS = {
+  bg: '纸色', card: '卡片底色', text: '正文颜色', secondary: '次要文字颜色', accent: '强调色', accentSoft: '浅强调色', border: '边框色',
+  titleFont: '标题字体', bodyFont: '正文字体', titleSize: '标题字号', titleWeight: '标题字重', bodySize: '正文字号', lineHeight: '行高',
+  letterSpacing: '字间距', titleTracking: '标题字距', paraGap: '段间距', paddingX: '左右留白', sectionGap: '章节间距', titleGap: '标题间距',
+}
+
+function LayoutChanges({ current, candidate, other, otherLabel, blocks }) {
+  const [compareOther, setCompareOther] = React.useState(false)
+  const baseline = compareOther && other ? other : current
+  const changes = React.useMemo(() => compareLayoutDesigns(baseline, candidate, blocks), [baseline, candidate, blocks])
+  const font = value => ({ serif: t('衬线'), sans: t('无衬线'), round: t('圆体') })[value] ?? value
+  const visibleChanges = changes.palette.length || changes.typography.length || changes.spacing.length
+    || changes.artwork.length || changes.components.length || changes.decoration || changes.contents || changes.cover
+  return h('details', { className: 'ws-layout-changes' },
+    h('summary', null, t('查看版式差异')),
+    other ? h('label', { className: 'ws-field' },
+      h('span', { className: 'ws-field-label' }, t('对比基准')),
+      h('select', { className: 'ws-input', value: compareOther ? 'other' : 'current', onChange: event => setCompareOther(event.target.value === 'other') },
+        h('option', { value: 'current' }, t('已应用版式')), h('option', { value: 'other' }, otherLabel))) : null,
+    visibleChanges ? h('ul', null,
+      changes.palette.map(({ key, before, after }) => h('li', { key }, t(LAYOUT_CHANGE_LABELS[key]),
+        h('span', { className: 'ws-reference-colors' },
+          h('span', { style: { backgroundColor: before } }), `${before} → `, h('span', { style: { backgroundColor: after } }), after))),
+      [...changes.typography, ...changes.spacing].map(({ key, before, after }) => h('li', { key },
+        t(LAYOUT_CHANGE_LABELS[key]), h('span', null, `${font(before)} → ${font(after)}`))),
+      changes.artwork.length > 0 ? h('li', null, t('插画变化'), h('span', null, changes.artwork.map(key => t(ARTICLE_ARTWORK_LABELS[key])).join(' / '))) : null,
+      changes.components.length > 0 ? h('li', null, t('正文组件'), h('span', null,
+        `${t('{count} 处有变化', { count: changes.components.length })} · ${t('正文块 {ranges}', { ranges: changes.components.slice(0, 4).join(', ') })}`)) : null,
+      changes.decoration ? h('li', null, t('底纹或装饰有变化')) : null,
+      changes.cover ? h('li', null, t('封面有变化')) : null,
+      changes.contents ? h('li', null, t('目录有变化')) : null,
+    ) : h('p', { className: 'ws-hint' }, t('两版的排版设置一致。')),
+  )
+}
+
 function AiSection(props) {
   const { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, visible } = props
   const [messages, setMessages] = React.useState([])
@@ -9269,6 +9543,8 @@ function AiSection(props) {
   const [handoffText, setHandoffText] = React.useState('')
   const [thumbnailConsent, setThumbnailConsent] = React.useState(null)
   const [scopeMode, setScopeMode] = React.useState('selection')
+  const [layoutTarget, setLayoutTarget] = React.useState(null)
+  const [referenceBusy, setReferenceBusy] = React.useState(false)
   const [stylePreset, setStylePreset] = React.useState('')
   const [fresh, setFresh] = React.useState(() => doc.design?.custom?.source !== 'ai')
   const [memoryEvents, setMemoryEvents] = React.useState([])
@@ -9283,6 +9559,7 @@ function AiSection(props) {
   React.useEffect(() => { refreshMemory() }, [refreshMemory])
   const listRef = React.useRef(null)
   const inputRef = React.useRef(null)
+  const referenceInput = React.useRef(null)
 
   React.useEffect(() => {
     live.current = true
@@ -9324,7 +9601,9 @@ function AiSection(props) {
     catch { toast(t('复制失败，请选中文本后手动复制。'), 'error') }
   }
 
-  const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
+  const sourceBlocks = React.useMemo(() => parsed.blocks.filter(block => block.type !== 'title'), [parsed.blocks])
+  const chapters = React.useMemo(() => layoutSections(sourceBlocks), [sourceBlocks])
+  React.useEffect(() => { setLayoutTarget(null) }, [doc.text])
   const selectedEntry = selectedBlock !== null ? sourceBlocks[selectedBlock] : undefined
   const includeThumbnail = selectedEntry?.type === 'image' && thumbnailConsent?.docId === doc.id
     && thumbnailConsent.index === selectedBlock && thumbnailConsent.src === selectedEntry.src
@@ -9339,17 +9618,9 @@ function AiSection(props) {
   React.useEffect(() => {
     if (canScope) setScopeMode('selection')
   }, [selectedBlock, canScope])
-  const sectionRange = (() => {
-    if (selectedEntry === undefined) return [0, -1]
-    let start = selectedBlock
-    if (sourceBlocks[selectedBlock].type !== 'heading') {
-      while (start > 0 && sourceBlocks[start].type !== 'heading') start -= 1
-    }
-    let end = start + 1
-    const level = sourceBlocks[start].level ?? 1
-    while (end < sourceBlocks.length && (sourceBlocks[end].type !== 'heading' || sourceBlocks[end].level > level)) end += 1
-    return [start, end - 1]
-  })()
+  const nearestChapter = selectedEntry && chapters.findLast(({ start, end }) => selectedBlock + 1 >= start && selectedBlock + 1 <= end)
+  const sectionRange = nearestChapter ? [nearestChapter.start - 1, nearestChapter.end - 1]
+    : selectedEntry ? [0, sourceBlocks.length - 1] : [0, -1]
   const effectiveScope = !canScope || scopeMode === 'document'
     ? null
     : scopeMode === 'section' ? sectionRange : [selectedBlock, selectedBlock]
@@ -9379,6 +9650,24 @@ function AiSection(props) {
     && activeSuggestion.baseDesign === doc.design && activeSuggestion.locks === locks
   const candidateReview = canRefinePreview && props.candidateReview?.design === activeSuggestion.design
     ? props.candidateReview.report : null
+  const inheritedScope = canRefinePreview ? activeSuggestion.layoutScope : undefined
+  const layoutChapter = layoutTarget === null
+    ? chapters.find(({ start, end }) => start === inheritedScope?.start && end === inheritedScope?.end)
+    : chapters.find(({ start }) => String(start) === layoutTarget)
+  const styleReference = normalizeStyleReference(doc.meta.designReference)
+  const readReference = async event => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || referenceBusy) return
+    setReferenceBusy(true)
+    try {
+      const palette = normalizeStyleReference(await extractDnaPalette(await readEditorialImage(file)))
+      if (!live.current) return
+      store.updateMeta({ designReference: palette })
+      toast(t('已提取参考配色'), 'success')
+    } catch (error) { if (live.current) toast(error.message || t('参考图读取失败'), 'error') }
+    finally { if (live.current) setReferenceBusy(false) }
+  }
   React.useEffect(() => {
     if (!canRefinePreview) {
       props.onLayoutPreview?.(null)
@@ -9430,9 +9719,15 @@ function AiSection(props) {
       }
     }
     const thisSection = settings.section || (layoutOnly && /本节|这一节|当前(?:小节|章节)|this section/i.test(instruction))
-    const layoutScope = settings.range ?? (refiningPreview ? activeSuggestion.layoutScope : undefined)
-      ?? (thisSection && sectionRange[1] >= sectionRange[0]
-      ? { start: sectionRange[0] + 1, end: sectionRange[1] + 1 } : undefined)
+    const selectedScope = thisSection && sectionRange[1] >= sectionRange[0]
+      ? { start: sectionRange[0] + 1, end: sectionRange[1] + 1 } : undefined
+    const chapterScope = layoutChapter ? { start: layoutChapter.start, end: layoutChapter.end } : undefined
+    const layoutScope = layoutOnly ? settings.range
+      ?? (settings.section ? selectedScope : chapterScope ?? (layoutTarget === null ? inheritedScope ?? selectedScope : undefined)) : undefined
+    if (layoutScope && lockedBlocks.filter(index => index >= layoutScope.start && index <= layoutScope.end).length === layoutScope.end - layoutScope.start + 1) {
+      toast(t('所选章节已锁定，请先解锁版式。'), 'error')
+      return
+    }
     setInput('')
     const sentText = doc.text
     scrollToLatest()
@@ -9495,7 +9790,7 @@ function AiSection(props) {
           styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
           styleMemory: memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction),
           mode: layoutScope || refiningPreview ? 'refine' : fresh ? 'fresh' : 'refine',
-          ...(layoutOnly ? { imageHints, layoutScope, lockedBlocks,
+          ...(layoutOnly ? { imageHints, layoutScope, lockedBlocks, styleReference,
             visual: settings.poster ? 'poster' : describesArtwork(instruction) ? 'illustration' : undefined,
             variation: settings.variation === true } : {}),
         }, { timeoutMs: 150000, onProgress: chars => setProgress(chars), signal: controller?.signal })
@@ -9608,7 +9903,7 @@ function AiSection(props) {
       if (!controller?.signal.aborted && live.current) {
         appendMessage({ role: 'error', content: t(error.message || '修改失败'), code: error.code })
         if (layoutOnly && globalThis.wechatStudioHost?.call && ['zcode-sampling-timeout', 'no-llm', 'invalid-layout-response', 'response-truncated'].includes(error.code)) {
-          setHandoff({ source: doc, instruction, layoutScope, lockedBlocks,
+          setHandoff({ source: doc, instruction, layoutScope, lockedBlocks, styleReference,
             design: refiningPreview ? activeSuggestion.design : doc.design,
             refine: Boolean(layoutScope || refiningPreview || lockedBlocks.length || !fresh), poster: settings.poster === true })
         }
@@ -9624,7 +9919,7 @@ function AiSection(props) {
     }
   }
 
-  const submit = () => canRefinePreview ? send(input, true, { refinePreview: true }) : send()
+  const submit = () => canRefinePreview ? send(input, true, { refinePreview: true }) : send(input, layoutChapter !== undefined)
 
   const applyPending = async () => {
     const pending = activeSuggestion
@@ -9696,7 +9991,8 @@ function AiSection(props) {
       doc.meta.title ? `使用文章标题「${doc.meta.title}」。` : '',
       handoff.layoutScope ? `只调整正文第 ${handoff.layoutScope.start} 至 ${handoff.layoutScope.end} 块。` : '',
       handoff.lockedBlocks.length ? `保留这些锁定正文块的编排：${handoff.lockedBlocks.join('、')}。` : '',
-      handoff.refine ? `沿用当前版式和范围外的组件。当前版式 JSON 为 ${JSON.stringify(handoff.design)}。` : '',
+      handoff.refine ? `沿用当前版式和范围外的组件。当前版式 JSON 为 ${JSON.stringify(designArtworkBrief(handoff.design))}。` : '',
+      handoff.styleReference ? `参考图配色：${[handoff.styleReference.background, handoff.styleReference.accent, ...handoff.styleReference.palette].filter(Boolean).join('、')}。` : '',
       `排版要求\n${handoff.instruction}`,
       `原稿 Markdown\n${doc.text}`,
     ].filter(Boolean).join('\n\n')
@@ -9777,11 +10073,29 @@ function AiSection(props) {
         h(Button, { variant: 'primary', disabled: busy || (pending !== null && !canRefinePreview) || input.trim() === '', onClick: submit },
           busy ? t('修改中…') : canRefinePreview ? t('继续改这版') : t('发送')),
         h(Button, { icon: 'palette', disabled: busy || pending !== null || doc.text.trim() === '', onClick: () => send(input.trim() || t('按内容重新精排'), true) }, t('只排版')),
-        h(Button, { icon: 'image', disabled: busy || pending !== null || hasLockedLayout || doc.text.trim() === '', onClick: () => send(input.trim() || t('做成插画海报，配色和构图贴合文章'), true, { poster: true }) }, t('海报插画')),
+        h(Button, { icon: 'image', disabled: busy || pending !== null || hasLockedLayout || layoutChapter !== undefined || doc.text.trim() === '', onClick: () => send(input.trim() || t('做成插画海报，配色和构图贴合文章'), true, { poster: true }) }, t('海报插画')),
         selectedEntry !== undefined ? h(Button, { disabled: busy || pending !== null, onClick: () => send(input.trim() || t('重排本节，让标题、正文和配图区分清楚'), true, { section: true }) }, t('重排本节')) : null,
         selectedEntry !== undefined ? h(Button, { variant: 'ghost', disabled: busy, onClick: lockLayout }, pinnedSections.includes(activeSectionKey) ? t('解锁本节版式') : t('锁定本节版式')) : null,
         working ? h(Button, { variant: 'ghost', onClick: () => abortRef.current?.abort() }, t('取消')) : null,
         h('span', { className: 'ws-hint' }, t('Enter 发送，Shift+Enter 换行')),
+      ),
+      h('div', { className: 'ws-ai-brief' },
+        chapters.length > 0 ? h('label', { className: 'ws-field' },
+          h('span', { className: 'ws-field-label' }, t('排版范围')),
+          h('select', { className: 'ws-input', value: String(layoutChapter?.start ?? 'all'), disabled: busy,
+            onChange: event => setLayoutTarget(event.target.value) },
+          h('option', { value: 'all' }, t('整篇')),
+          chapters.map(({ start, level, label }) => h('option', { key: start, value: String(start) },
+            label === '' ? t('开头段落') : `${level > 2 ? '↳ ' : ''}${label}`)))) : null,
+        h('input', { type: 'file', ref: referenceInput, accept: EDITORIAL_IMAGE_TYPES, onChange: readReference, hidden: true }),
+        h(Button, { icon: 'image', disabled: busy || referenceBusy, onClick: () => referenceInput.current?.click() },
+          t(referenceBusy ? '读取中…' : styleReference ? '替换风格参考图' : '上传风格参考图')),
+        styleReference ? h('div', { className: 'ws-reference', role: 'status' },
+          h('div', { className: 'ws-reference-colors' }, [...new Set([styleReference.background, styleReference.accent, ...styleReference.palette].filter(Boolean))]
+            .map(color => h('span', { key: color, style: { backgroundColor: color }, title: color, 'aria-label': color }))),
+          h('span', { className: 'ws-hint' }, t('模型仅接收配色')),
+          h('button', { type: 'button', className: 'ws-link', disabled: busy, onClick: () => store.updateMeta({ designReference: null }) }, t('移除参考')),
+        ) : null,
       ),
     ),
     handoffReady ? h('div', { className: 'ws-card ws-zcode-handoff' },
@@ -9804,6 +10118,9 @@ function AiSection(props) {
           activeSuggestion.skippedComponents ? h('p', { className: 'ws-hint' }, t('{count} 个组件范围无效或触及锁定内容，已略过', { count: activeSuggestion.skippedComponents })) : null,
           activeSuggestion.usedThumbnails === false ? h('p', { className: 'ws-hint' }, t('当前模型使用了图片尺寸和图注')) : null,
         ),
+        layoutChoice === 'current' ? null : h(LayoutChanges, { key: `changes-${layoutChoice}`, current: doc.design, candidate: activeSuggestion.design,
+          other: alternate ? (layoutChoice === 'first' ? alternate.design : pending.design) : null,
+          otherLabel: t(layoutChoice === 'first' ? '方案 B' : '方案 A'), blocks: sourceBlocks }),
         candidateReview === null ? null : h(LayoutReviewCard, {
           key: layoutChoice, review: candidateReview, busy, onLocate: props.onLocateReviewBlock,
           onRepair: () => {
@@ -10465,6 +10782,9 @@ function ArtworkPlacementControls({ item, positions, onChange, page = false, bac
 
 function DecorSection(props) {
   const { store, design, toast } = props
+  const [artworkSlot, setArtworkSlot] = React.useState('page')
+  const [uploadingArtwork, setUploadingArtwork] = React.useState(false)
+  const artworkInput = React.useRef(null)
   const set = (patch) => store.updateDesign(current => ({ ...current, overrides: { ...(current.overrides ?? {}), ...patch } }))
   const resetDecor = () => {
     store.updateDesign(current => withoutOverrideKeys(current, DECOR_OVERRIDE_KEYS))
@@ -10473,10 +10793,8 @@ function DecorSection(props) {
   const surface = design.surface ?? { bg: design.themeBg, pattern: 'none', ornament: 'none' }
   const bgValue = surface.bg === design.themeBg ? '' : surface.bg
   const blueprint = design.blueprint
-  const drawingSlots = [
-    ['page', t('整页背景')], ['title', t('标题区')], ['headings', t('章节标题')],
-    ['divider', t('分隔插画')], ['end', t('文末装饰')],
-  ].flatMap(([key, label]) => blueprint?.artwork?.[key] ? [{ key, label, ...blueprint.artwork[key] }] : [])
+  const drawingSlots = ARTICLE_ARTWORK_SLOTS.flatMap(key => blueprint?.artwork?.[key]
+    ? [{ key, label: t(ARTICLE_ARTWORK_LABELS[key]), ...blueprint.artwork[key] }] : [])
   const hasDrawnBackground = drawingSlots.some(item => item.position === 'background')
     || blueprint?.components?.some(item => item.artworkPlacement === 'background')
   const updateDrawing = (slot, key, value) => store.updateDesign(current => {
@@ -10487,6 +10805,27 @@ function DecorSection(props) {
       ...artwork, [slot]: { ...artwork[slot], [key]: value },
     } } } }
   })
+  const changeArtwork = (slot, artwork) => store.updateDesign(current => {
+    const custom = normalizeCustomDesign(customDesignFromLegacy(current))
+    const placements = { ...custom.blueprint.artwork }
+    if (artwork === null) delete placements[slot]
+    else placements[slot] = normalizeArtworkPlacement({ ...placements[slot], artwork }, slot === 'page')
+    return { ...current, custom: { ...custom, blueprint: { ...custom.blueprint, artwork: placements } } }
+  })
+  const uploadArtwork = async event => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || uploadingArtwork) return
+    const draftId = store.doc.id
+    setUploadingArtwork(true)
+    try {
+      const artwork = await loadArtworkImage(file)
+      if (store.getDoc().id !== draftId) return
+      changeArtwork(artworkSlot, artwork)
+      toast(t('已添加装饰图片'), 'success')
+    } catch (error) { toast(error.message || t('装饰图片读取失败'), 'error') }
+    finally { setUploadingArtwork(false) }
+  }
   return h('div', { className: 'ws-sections' },
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('背景与图形'))),
@@ -10512,8 +10851,15 @@ function DecorSection(props) {
       ),
       h('div', { className: 'ws-hint' }, t('底纹与角标都会写进复制/发布的 HTML；深色背景会自动换成浅色文字。')),
     ),
-    drawingSlots.length > 0 || hasDrawnBackground ? h('div', { className: 'ws-group' },
+    h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('文章插画'))),
+      h('label', { className: 'ws-field' },
+        h('span', { className: 'ws-field-label' }, t('装饰图片位置')),
+        h('select', { className: 'ws-input', value: artworkSlot, disabled: uploadingArtwork, onChange: event => setArtworkSlot(event.target.value) },
+          ARTICLE_ARTWORK_SLOTS.map(key => h('option', { key, value: key }, t(ARTICLE_ARTWORK_LABELS[key]))))),
+      h('input', { ref: artworkInput, type: 'file', accept: EDITORIAL_IMAGE_TYPES, hidden: true, onChange: uploadArtwork }),
+      h(Button, { icon: 'image', disabled: uploadingArtwork, onClick: () => artworkInput.current?.click() },
+        t(uploadingArtwork ? '读取中…' : blueprint?.artwork?.[artworkSlot] ? '替换装饰图片' : '上传装饰图片')),
       drawingSlots.map(item => {
         const { key, label, artwork } = item
         const positions = key === 'page' ? [['background', '整页背景'], ['before', '页首插图'], ['after', '页尾插图']]
@@ -10528,11 +10874,12 @@ function DecorSection(props) {
             const image = renderArtworkPng(artwork)
             if (image) downloadPng(`wechat-${key}.png`, image.dataUrl)
           } }, t('下载「{name}」', { name: label })),
+          h(Button, { variant: 'ghost', onClick: () => changeArtwork(key, null) }, t('移除「{name}」', { name: label })),
         )
       }),
       hasDrawnBackground ? h(Toggle, { label: t('把背景图转成普通插图'), checked: design.decor.artworkAsImages,
         onChange: value => set({ artworkAsImages: value }) }) : null,
-    ) : null,
+    ),
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('形状与装饰')), h('button', { type: 'button', className: 'ws-link', onClick: resetDecor }, t('恢复默认'))),
       Object.entries(DECOR_OPTIONS).map(([key, options]) => h('label', { key, className: 'ws-field' },
@@ -10594,16 +10941,32 @@ function DecorSection(props) {
 const DRAFT_PROOF_LABELS = {
   missing: '微信少返回了这一篇', title: '标题有变化', text: '正文文字有变化', images: '配图有变化',
   backgrounds: '背景图有变化', placement: '背景图的位置、尺寸或平铺有变化', structure: '分栏或表格有变化', cover: '封面素材有变化',
+  author: '作者有变化', digest: '摘要有变化', source: '原文链接有变化', comments: '评论设置有变化',
 }
 
-function DraftProofPanel({ result, canRead, busy }) {
+async function readWechatDraftForProof(mediaId) {
+  const value = await callHost('getDraft', { mediaId }, { timeoutMs: 60000 })
+  if (!Array.isArray(value?.items)) throw new Error(t('草稿回读结果格式异常'))
+  return value.items
+}
+
+function DraftProofDifferences({ report }) {
+  return h(React.Fragment, null,
+    report.expectedCount !== report.returnedCount ? h('p', null, t('保存 {expected} 篇，读回 {actual} 篇。', { expected: report.expectedCount, actual: report.returnedCount })) : null,
+    h('ul', null, report.articles.map((item, index) => item.issues.length === 0 ? null :
+      h('li', { key: index }, `${item.title} · ${item.issues.map(issue => t(DRAFT_PROOF_LABELS[issue])).join(uiLanguage() === 'en' ? ', ' : '、')}`))),
+  )
+}
+
+function DraftProofPanel({ result, canRead, busy, onMatched }) {
   const [state, setState] = React.useState({ phase: 'idle' })
   const read = async () => {
     setState({ phase: 'reading' })
     try {
-      const value = await callHost('getDraft', { mediaId: result.mediaId }, { timeoutMs: 60000 })
-      if (!Array.isArray(value?.items)) throw new Error(t('草稿回读结果格式异常'))
-      setState({ phase: 'done', report: compareDraftProof(result.proof, value.items) })
+      const items = await readWechatDraftForProof(result.mediaId)
+      const report = compareDraftProof(result.proof, items)
+      setState({ phase: 'done', report })
+      if (report.ok && !result.remoteFingerprint) onMatched(fingerprintWechatDraft(items))
     } catch (failure) {
       setState({ phase: 'error', message: localizeError(failure.code, failure.message || t('校样读取失败')) })
     }
@@ -10619,9 +10982,7 @@ function DraftProofPanel({ result, canRead, busy }) {
       report?.ok ? h('p', null, t('{count} 篇校样与保存时一致。', { count: report.expectedCount })) : null,
       report && !report.ok ? h('div', null,
         h('p', { className: 'ws-error-text' }, t('微信草稿与保存时有差异')),
-        report.expectedCount !== report.returnedCount ? h('p', null, t('保存 {expected} 篇，读回 {actual} 篇。', { expected: report.expectedCount, actual: report.returnedCount })) : null,
-        h('ul', null, report.articles.map((item, index) => item.issues.length === 0 ? null :
-          h('li', { key: index }, `${item.title} · ${item.issues.map(issue => t(DRAFT_PROOF_LABELS[issue])).join(uiLanguage() === 'en' ? ', ' : '、')}`))),
+        h(DraftProofDifferences, { report }),
       ) : null,
     ) : h('p', { className: 'ws-hint' }, t('切回保存时使用的公众号，再回读校样。')),
   )
@@ -10641,6 +11002,7 @@ function PublishSection(props) {
   const [operationDocId, setOperationDocId] = React.useState('')
   const [error, setError] = React.useState(null)
   const [confirmPublish, setConfirmPublish] = React.useState('')
+  const [overwriteCheck, setOverwriteCheck] = React.useState(null)
   const [coverBusy, setCoverBusy] = React.useState(false)
   const [bundleIds, setBundleIds] = React.useState([])
   const [draftBox, setDraftBox] = React.useState({ phase: 'idle', items: [], total: 0, offset: 0, error: '' })
@@ -10693,6 +11055,8 @@ function PublishSection(props) {
     && event.mediaId === savedMediaId && event.proof?.version === 1 && Array.isArray(event.proof.articles))
   const result = (operationDocId === doc.id ? lastResult : null) ?? (savedProof && { ...savedProof, kind: 'archived' })
   const targetAccount = JSON.stringify([hostStatus.activeId ?? '', hostStatus.appIdPreview ?? ''])
+  const overwriteWarning = overwriteCheck?.docId === doc.id && overwriteCheck.mediaId === savedMediaId && overwriteCheck.targetAccount === targetAccount
+    ? overwriteCheck : null
   const accountBusy = configBusy || busy
   const saveDisabled = accountBusy || hostStatus.phase === 'error' || activePreview != null
 
@@ -10730,6 +11094,13 @@ function PublishSection(props) {
     })
     if (saved) setLedgerVersion(value => value + 1)
     return saved
+  }
+  const keepRemoteBaseline = async fingerprint => {
+    const id = result?.ledgerId ?? result?.id
+    if (await rememberDraftFingerprint(id, fingerprint)) {
+      setResult(previous => previous?.ledgerId === id ? { ...previous, remoteFingerprint: fingerprint } : previous)
+      setLedgerVersion(value => value + 1)
+    }
   }
   const saveManualSnapshot = async () => {
     if (typeof takeSnapshot !== 'function') return
@@ -11085,13 +11456,14 @@ function PublishSection(props) {
     }
   }
 
-  const runPublish = async (mode) => {
+  const runPublish = async (mode, confirmedFingerprint = null) => {
     if (saveDisabled) return
     if (hasUnresolvedImageRefs(doc.text)) { toast('正文图片还在从本地图库读取，等一秒再发布。', 'error'); return }
     if (title === '') { toast('先填文章标题', 'error'); return }
     setBusy(true)
     setOperationDocId(doc.id)
     setConfirmPublish('')
+    setOverwriteCheck(null)
     setResult(null)
     setError(null)
     setSteps([])
@@ -11114,6 +11486,28 @@ function PublishSection(props) {
       if (mode === 'update' && savedMediaId === '') throw new Error(t('当前草稿还没有关联公众号草稿，请先另存为新草稿'))
       if (mode === 'update' && savedArticleCount > 0 && savedArticleCount !== entries.length) {
         throw new Error(t('合集篇数从 {old} 篇变成 {next} 篇，无法覆盖更新；请另存为新草稿', { old: savedArticleCount, next: entries.length }))
+      }
+      if (mode === 'update') {
+        const baseline = result?.mediaId === savedMediaId && result.proof ? result : savedProof
+        if (baseline && baseline.targetAccount !== targetAccount) throw new Error(t('切回保存草稿时使用的公众号再更新。'))
+        push(t('核对微信后台草稿'), 'running')
+        let items
+        try { items = await readWechatDraftForProof(savedMediaId) }
+        catch (failure) {
+          if (failure?.code !== 'invalid-media') throw failure
+          store.linkWechatDraft(doc.id, savedMediaId, '', 0)
+          throw new Error(t('关联的公众号草稿已失效，已解除关联；请点「保存到草稿箱」重新建立。'))
+        }
+        const fingerprint = fingerprintWechatDraft(items)
+        const report = baseline?.proof ? compareDraftProof(baseline.proof, items) : null
+        const otherEdits = Boolean(baseline?.remoteFingerprint && baseline.remoteFingerprint !== fingerprint)
+        const canOverwrite = items.length === entries.length
+        markLastDone()
+        if (!canOverwrite || (confirmedFingerprint !== fingerprint && (!report?.ok || otherEdits))) {
+          setOverwriteCheck({ docId: doc.id, mediaId: savedMediaId, targetAccount, fingerprint, report, otherEdits, canOverwrite,
+            expected: entries.length, actual: items.length })
+          return
+        }
       }
       const drafts = entries.map((entry, index) => {
         const prefix = entries.length > 1 ? `第 ${index + 1} 篇：` : ''
@@ -11209,7 +11603,7 @@ function PublishSection(props) {
         const saved = await recordLedger(type, { mediaId, count: preparedArticles.length,
           ...(mode === 'publish' ? {} : { targetAccount, proof }),
         }).catch(() => false)
-        setResult({ kind: 'draft', mediaId, at, warnings, count: preparedArticles.length, proof, targetAccount, saved })
+        setResult({ kind: 'draft', mediaId, at, warnings, count: preparedArticles.length, proof, targetAccount, saved: !!saved, ledgerId: saved || '' })
       }
 
       if (mode === 'update') {
@@ -11288,6 +11682,18 @@ function PublishSection(props) {
       savedMediaId !== ''
         ? h('p', { className: 'ws-hint' }, savedArticleCount > 0 ? t('已关联公众号草稿（{count} 篇）；更新会覆盖后台对应文章。', { count: savedArticleCount }) : t('这篇已关联公众号草稿；更新会覆盖后台那一篇。'))
         : null,
+      overwriteWarning ? h('div', { className: 'ws-confirm ws-overwrite-check', role: 'status' },
+        h('strong', null, t(overwriteWarning.report === null ? '这篇草稿缺少保存时的校样' : '微信后台草稿已有改动')),
+        overwriteWarning.report && !overwriteWarning.report.ok ? h(DraftProofDifferences, { report: overwriteWarning.report }) : null,
+        overwriteWarning.otherEdits && overwriteWarning.report?.ok ? h('p', null, t('后台正文样式或 HTML 有变化。')) : null,
+        !overwriteWarning.canOverwrite ? h('p', null, t('本机准备 {expected} 篇，后台有 {actual} 篇。请另存新草稿。', overwriteWarning)) : null,
+        h('div', { className: 'ws-row' },
+          overwriteWarning.canOverwrite ? h(Button, { variant: 'danger', disabled: quickSaveDisabled, onClick: () => runPublish('update', overwriteWarning.fingerprint) },
+            t('确认覆盖微信草稿')) : null,
+          h(Button, { disabled: quickSaveDisabled, onClick: () => runPublish('draft') }, t('保留后台稿并另存')),
+          h(Button, { variant: 'ghost', onClick: () => setOverwriteCheck(null) }, t('取消')),
+        ),
+      ) : null,
       operationDocId === doc.id && steps.length > 0
         ? h('div', { className: 'ws-steps' }, steps.map((step, index) => h('div', { key: index, className: 'ws-step ' + step.state },
           h('span', { className: 'ws-step-dot' }),
@@ -11313,7 +11719,7 @@ function PublishSection(props) {
             ? h('p', null, t('发布状态：{status}', { status: result.status?.statusText ?? t('发布中，稍后可在后台查看') }))
             : null,
           result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
-          result.proof ? h(DraftProofPanel, { key: `${result.mediaId}:${result.at}`, result,
+          result.proof ? h(DraftProofPanel, { key: `${result.mediaId}:${result.at}`, result, onMatched: keepRemoteBaseline,
             canRead: hostStatus.configured && targetAccount === result.targetAccount, busy: accountBusy }) : null,
           h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
         )
@@ -12397,6 +12803,18 @@ const STUDIO_CSS = `
 .ws-typing-dot:nth-child(3){animation-delay:.3s}
 .ws-chat-compose-option{padding:8px 0 0;display:flex;flex-direction:column;gap:4px}
 .ws-chat-compose{display:flex;flex-direction:column;gap:6px}
+.ws-ai-brief{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px}
+.ws-ai-brief .ws-field{flex:1;min-width:125px}
+.ws-ai-brief .ws-input{width:100%;min-width:0}
+.ws-reference{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%}
+.ws-reference-colors{display:inline-flex;align-items:center;gap:4px}
+.ws-reference-colors>span{width:12px;height:12px;border:1px solid var(--ws-border);border-radius:3px;flex:none}
+.ws-layout-changes{border:1px solid var(--ws-border);border-radius:8px;padding:7px 9px;font-size:12px}
+.ws-layout-changes summary{cursor:pointer}
+.ws-layout-changes .ws-field{margin-top:7px}
+.ws-layout-changes ul{margin:7px 0 0;padding:0;list-style:none}
+.ws-layout-changes li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;padding:5px 0;border-top:1px solid var(--ws-border)}
+.ws-overwrite-check ul{margin:0;padding-inline-start:18px;overflow-wrap:anywhere}
 .ws-refining{position:absolute;left:16px;bottom:16px;z-index:55;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;border:1px solid var(--ws-border);background:var(--dsw-alias-bg-overlay);color:var(--ws-muted);font-size:11.5px;box-shadow:0 8px 22px rgba(0,0,0,.14)}
 .ws-toasts{position:absolute;right:16px;top:64px;z-index:60;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:min(420px,80%)}
 .ws-toast{padding:9px 13px;border-radius:9px;background:#212226;color:#f0f0f0;font-size:12.5px;line-height:1.5;box-shadow:0 12px 30px rgba(0,0,0,.3);animation:ws-in .18s ease-out}

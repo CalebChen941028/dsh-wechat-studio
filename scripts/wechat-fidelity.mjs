@@ -134,9 +134,11 @@ export async function runWechatFidelity({
       }
       const compareDraft = async (name, content, compare) => {
         const title = `排版回读 ${stamp} ${drafts.length + 1}`
+        const author = 'DSH'
+        const digest = '版式回读用的临时测试草稿。'
         stage = `保存 ${name}`
         const { mediaId } = await client.createDraft({ accessToken, article: {
-          title, author: 'DSH', digest: '版式回读用的临时测试草稿。',
+          title, author, digest,
           content, thumb_media_id: coverId, need_open_comment: 0, only_fans_can_comment: 0,
         } })
         drafts.push({ title, mediaId })
@@ -144,7 +146,7 @@ export async function runWechatFidelity({
         stage = `回读 ${name}`
         const { items } = await client.getDraft({ accessToken, mediaId })
         const comparison = compare(name, content, items[0]?.content ?? '')
-        const proof = compareSavedDraft([{ title, content, thumbMediaId: coverId }], items, proofView.document)
+        const proof = compareSavedDraft([{ title, author, digest, content, thumbMediaId: coverId }], items, proofView.document)
         report.push({ ...comparison, proof, ok: comparison.ok && proof.ok })
       }
 

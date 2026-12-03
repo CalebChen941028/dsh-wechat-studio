@@ -1,10 +1,41 @@
-import { zlibSync } from 'fflate'
+import { unzlibSync, zlibSync } from 'fflate'
 
 /** Shared raster output for model-designed illustrations. Coordinates are on a 0–100 canvas. */
 const ARTWORK_HEX = /^#[0-9a-f]{6}$/i
 const ARTWORK_RATIOS = { strip: 6, wide: 2.35, landscape: 1.6, square: 1, portrait: 0.8 }
 const ARTWORK_TEXTURES = ['paper', 'grain', 'fibers', 'halftone', 'wash']
 const ARTWORK_CACHE = new Map()
+export const MAX_ARTWORK_IMAGE_EDGE = 480
+const MAX_ARTWORK_IMAGE_BYTES = 144000
+
+function artworkBase64(bytes) {
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
+  return btoa(binary)
+}
+
+function validArtworkImageSize(width, height) {
+  return [width, height].every(edge => Number.isInteger(edge) && edge >= 1 && edge <= MAX_ARTWORK_IMAGE_EDGE)
+}
+
+export function encodeArtworkImage({ width, height, data }, alt = '') {
+  if (!validArtworkImageSize(width, height) || data.length !== width * height * 4) return null
+  const deltas = new Uint8Array(data.length)
+  const stride = width * 4
+  for (let index = 0; index < deltas.length; index += 1) {
+    deltas[index] = index % stride < 4 ? data[index] : data[index] - data[index - 4]
+  }
+  const compressed = zlibSync(deltas, { level: 6 })
+  return compressed.length <= MAX_ARTWORK_IMAGE_BYTES
+    ? { raster: { width, height, data: artworkBase64(compressed) }, alt } : null
+}
+
+function normalizeArtworkImage(raster) {
+  if (!validArtworkImageSize(raster?.width, raster?.height)) return null
+  const { width, height, data } = raster
+  return typeof data === 'string' && data.length <= MAX_ARTWORK_IMAGE_BYTES * 4 / 3 && /^[A-Za-z0-9+/]+={0,2}$/.test(data)
+    ? { width, height, data } : null
+}
 
 function artworkNumber(value, fallback, min, max) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback
@@ -18,6 +49,9 @@ function artworkPoints(value, min, max) {
 
 export function normalizeArtwork(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const alt = typeof raw.alt === 'string' ? raw.alt.replace(/\s+/g, ' ').trim().slice(0, 88) : ''
+  const raster = normalizeArtworkImage(raw.raster)
+  if (raster !== null) return { raster, alt }
   const gradient = normalizeArtworkGradient(raw.gradient)
   const textureInput = typeof raw.texture === 'string' ? { kind: raw.texture } : raw.texture
   const texture = ARTWORK_TEXTURES.includes(textureInput?.kind)
@@ -54,7 +88,7 @@ export function normalizeArtwork(raw) {
     ...(gradient ? { gradient } : {}),
     ...(texture ? { texture } : {}),
     ...(Number.isFinite(raw.seed) ? { seed: Math.round(artworkNumber(raw.seed, 104729, 1, 2147483647)) } : {}),
-    alt: typeof raw.alt === 'string' ? raw.alt.replace(/\s+/g, ' ').trim().slice(0, 88) : '',
+    alt,
     layers,
   }
 }
@@ -101,6 +135,19 @@ export function normalizeArticleArtwork(raw) {
     if (placement !== null) placements[key] = placement
   }
   return placements
+}
+
+/** Keep positions in the brief and leave uploaded pixels and filenames in the studio. */
+export function designArtworkBrief(design) {
+  const custom = design?.custom
+  if (!custom?.blueprint) return design
+  const art = artwork => artwork?.raster ? { uploaded: true } : artwork
+  const placement = item => ({ ...item, artwork: art(item.artwork) })
+  const blueprint = { ...custom.blueprint }
+  if (blueprint.cover?.artwork) blueprint.cover = placement(blueprint.cover)
+  if (blueprint.artwork) blueprint.artwork = Object.fromEntries(Object.entries(blueprint.artwork).map(([key, item]) => [key, item ? placement(item) : item]))
+  if (Array.isArray(blueprint.components)) blueprint.components = blueprint.components.map(item => item?.artwork ? placement(item) : item)
+  return { ...design, custom: { ...custom, blueprint } }
 }
 
 export function describesArtwork(instruction) {
@@ -283,7 +330,7 @@ function textureArtworkPixels(pixels, width, kind, amount, seed) {
   }
 }
 
-function rasterizeArtwork(art, width, height, underlay) {
+function rasterizeArtwork(art, width, height) {
   const pixels = new Uint32Array(width * height)
   if (art.gradient) paintArtworkGradient(pixels, width, height, art.gradient)
   else if (art.background !== 'transparent') pixels.fill(artworkPixel(art.background))
@@ -304,20 +351,44 @@ function rasterizeArtwork(art, width, height, underlay) {
   }
   const texture = art.texture ?? (art.grain ? { kind: 'paper', amount: 0.34 } : null)
   if (texture !== null) textureArtworkPixels(pixels, width, texture.kind, texture.amount, art.seed ?? 104729 + art.layers.length)
-  if (underlay !== null) {
-    const base = artworkPixel(underlay.color)
-    for (let row = 0; row < height; row += 1) {
-      const y = row / Math.max(1, height - 1)
-      const distance = underlay.fade === 'top' ? y : underlay.fade === 'bottom' ? 1 - y
-        : underlay.fade === 'both' ? Math.min(y, 1 - y) : 1
-      const fade = Math.min(1, distance / 0.26)
-      const strength = underlay.strength * fade * fade * (3 - 2 * fade)
-      for (let index = row * width; index < (row + 1) * width; index += 1) {
-        pixels[index] = mixArtworkPixels(base, pixels[index], (pixels[index] >>> 24) / 255 * strength)
-      }
+  return pixels
+}
+
+function readArtworkImage(raster, width, height) {
+  const stride = raster.width * 4
+  const expected = stride * raster.height
+  let bytes
+  try {
+    const compressed = Uint8Array.from(atob(raster.data), value => value.charCodeAt(0))
+    bytes = unzlibSync(compressed, { out: new Uint8Array(expected + 1) })
+  } catch { return null }
+  if (bytes.length !== expected) return null
+  for (let row = 0; row < expected; row += stride) {
+    for (let index = row + 4; index < row + stride; index += 1) bytes[index] += bytes[index - 4]
+  }
+  const pixels = new Uint32Array(width * height)
+  for (let y = 0; y < height; y += 1) {
+    const row = Math.floor(y * raster.height / height) * stride
+    for (let x = 0; x < width; x += 1) {
+      const index = row + 4 * Math.floor(x * raster.width / width)
+      pixels[y * width + x] = packArtworkPixel(bytes[index], bytes[index + 1], bytes[index + 2], bytes[index + 3])
     }
   }
   return pixels
+}
+
+function blendArtworkUnderlay(pixels, width, height, underlay) {
+  const base = artworkPixel(underlay.color)
+  for (let row = 0; row < height; row += 1) {
+    const y = row / Math.max(1, height - 1)
+    const distance = underlay.fade === 'top' ? y : underlay.fade === 'bottom' ? 1 - y
+      : underlay.fade === 'both' ? Math.min(y, 1 - y) : 1
+    const fade = Math.min(1, distance / 0.26)
+    const strength = underlay.strength * fade * fade * (3 - 2 * fade)
+    for (let index = row * width; index < (row + 1) * width; index += 1) {
+      pixels[index] = mixArtworkPixels(base, pixels[index], (pixels[index] >>> 24) / 255 * strength)
+    }
+  }
 }
 
 function artworkChunk(type, payload) {
@@ -340,14 +411,17 @@ export function renderArtworkPng(artwork, options = {}) {
   if (art === null) return null
   const underlay = typeof options.underlay?.color === 'string' && ARTWORK_HEX.test(options.underlay.color)
     ? { color: options.underlay.color, strength: artworkNumber(options.underlay.strength, 0.25, 0, 1), fade: options.underlay.fade } : null
-  const channels = art.background === 'transparent' && !art.gradient && underlay === null ? 4 : 3
-  const ratio = ARTWORK_RATIOS[art.aspect]
+  const channels = underlay === null && (art.raster || (art.background === 'transparent' && !art.gradient)) ? 4 : 3
+  const ratio = art.raster ? art.raster.width / art.raster.height : ARTWORK_RATIOS[art.aspect]
   // Keep the worst-case scanlines below the draft API's image limit.
-  const width = Math.min(Math.round(artworkNumber(options.width, 640, 64, 640)), Math.floor(Math.sqrt(910000 / channels * ratio)))
-  const height = Math.round(width / ratio)
+  const width = Math.max(1, Math.min(Math.round(artworkNumber(options.width, 640, 64, 640)), art.raster?.width ?? 640,
+    Math.floor(Math.sqrt(910000 / channels * ratio))))
+  const height = Math.max(1, Math.round(width / ratio))
   const key = JSON.stringify([art, width, underlay])
   if (ARTWORK_CACHE.has(key)) return ARTWORK_CACHE.get(key)
-  const pixels = rasterizeArtwork(art, width, height, underlay)
+  const pixels = art.raster ? readArtworkImage(art.raster, width, height) : rasterizeArtwork(art, width, height)
+  if (pixels === null) return null
+  if (underlay !== null) blendArtworkUnderlay(pixels, width, height, underlay)
   const header = new Uint8Array(13)
   const view = new DataView(header.buffer)
   view.setUint32(0, width)
@@ -368,11 +442,13 @@ export function renderArtworkPng(artwork, options = {}) {
   }
   const chunks = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), artworkChunk('IHDR', header),
     artworkChunk('IDAT', zlibSync(scanlines, { level: 5 })), artworkChunk('IEND', new Uint8Array())]
-  let binary = ''
+  const png = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0))
+  let offset = 0
   for (const chunk of chunks) {
-    for (let offset = 0; offset < chunk.length; offset += 8192) binary += String.fromCharCode(...chunk.subarray(offset, offset + 8192))
+    png.set(chunk, offset)
+    offset += chunk.length
   }
-  const result = { dataUrl: `data:image/png;base64,${btoa(binary)}`, width, height, alt: art.alt }
+  const result = { dataUrl: `data:image/png;base64,${artworkBase64(png)}`, width, height, alt: art.alt }
   if (ARTWORK_CACHE.size >= 28) ARTWORK_CACHE.delete(ARTWORK_CACHE.keys().next().value)
   ARTWORK_CACHE.set(key, result)
   return result

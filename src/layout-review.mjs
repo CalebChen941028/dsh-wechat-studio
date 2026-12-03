@@ -1,8 +1,37 @@
 import { composeDesign, parseArticle } from './engine.mjs'
 import { buildArticle, estimateWechatDraft } from './render.mjs'
 import { requestsOpeningArtwork } from './artwork.mjs'
+import { resolveComponents } from './composition.mjs'
 
 const REVIEW_VIEWPORT = 320
+
+export function compareLayoutDesigns(left, right, blocks) {
+  const before = composeDesign(left)
+  const after = composeDesign(right)
+  const changed = (group, keys) => keys.filter(key => before[group][key] !== after[group][key])
+    .map(key => ({ key, before: before[group][key], after: after[group][key] }))
+  const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const oldArtwork = before.blueprint?.artwork ?? {}
+  const newArtwork = after.blueprint?.artwork ?? {}
+  const artKeys = [...new Set([...Object.keys(oldArtwork), ...Object.keys(newArtwork)])]
+  const componentMap = design => new Map(resolveComponents(blocks, design.blueprint?.components)
+    .map(({ indexes, component }) => [indexes.length === 1 ? String(indexes[0] + 1) : `${indexes[0] + 1}–${indexes.at(-1) + 1}`, component]))
+  const oldComponents = componentMap(before)
+  const newComponents = componentMap(after)
+  const components = [...new Set([...oldComponents.keys(), ...newComponents.keys()])]
+    .filter(key => !equal(oldComponents.get(key), newComponents.get(key)))
+  return {
+    palette: changed('colors', ['bg', 'card', 'text', 'secondary', 'accent', 'accentSoft', 'border']),
+    typography: changed('type', ['titleFont', 'bodyFont', 'titleSize', 'titleWeight', 'bodySize', 'lineHeight', 'letterSpacing', 'titleTracking', 'paraGap']),
+    spacing: changed('layout', ['paddingX', 'sectionGap', 'titleGap']),
+    decoration: !equal(before.decor, after.decor) || !equal(before.surface, after.surface),
+    cover: !equal(before.blueprint?.cover, after.blueprint?.cover)
+      && (before.blueprint?.cover?.enabled || after.blueprint?.cover?.enabled || false),
+    artwork: artKeys.filter(key => !equal(oldArtwork[key], newArtwork[key])),
+    contents: Boolean(before.blueprint?.contents) !== Boolean(after.blueprint?.contents),
+    components,
+  }
+}
 const layoutFindings = {
   'narrow-text': ['正文栏太窄，长段落会频繁折行', '改用单栏，或缩小侧边插画、增加文字栏宽度。'],
   'dense-table': ['表格在窄屏上会频繁折行', '合并次要列，或改用保留全部文字的逐项对照。'],

@@ -15,7 +15,7 @@ import { build } from 'esbuild'
 const root = dirname(fileURLToPath(import.meta.url))
 const PACKAGE_ID = '@local/dsh-wechat-studio'
 const compression = await build({
-  stdin: { contents: "export { zlibSync } from 'fflate'", resolveDir: root },
+  stdin: { contents: "export { unzlibSync, zlibSync } from 'fflate'", resolveDir: root },
   platform: 'browser',
   format: 'iife',
   globalName: 'studioPngCompression',
@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     ${compression.outputFiles[0].text}
-    const { zlibSync } = studioPngCompression
+    const { unzlibSync, zlibSync } = studioPngCompression
 
 ${sources}
 /* ===== plugin entry ===== */

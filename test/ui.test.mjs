@@ -891,7 +891,7 @@ test('关联草稿失效时自动解除关联并提示重新保存', async () =>
       uploads += 1
       return { ok: true, status: 200, async json() { return { ok: true, value: { mediaId: 'COVER-1' } } } }
     }
-    if (body.action === 'updateDraft') {
+    if (body.action === 'getDraft') {
       return { ok: true, status: 200, async json() { return { ok: false, code: 'invalid-media', message: '草稿不存在' } } }
     }
     return { ok: true, status: 200, async json() { return { ok: true, value: { configured: true } } } }
@@ -917,7 +917,7 @@ test('关联草稿失效时自动解除关联并提示重新保存', async () =>
     assert.ok(update, 'update button appears for linked draft')
     update.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await new Promise(resolve => setTimeout(resolve, 450))
-    assert.equal(uploads, 1)
+    assert.equal(uploads, 0, '失效草稿应在上传封面前发现')
     assert.ok([...container.querySelectorAll('button')].some(button => button.textContent.trim() === '保存到草稿箱'), 'association cleared')
     assert.ok(container.textContent.includes('失效') || container.textContent.includes('解除'))
   } finally {
@@ -930,6 +930,9 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
   const write = Promise.withResolvers()
   let submitted
   let reads = 0
+  let remoteEdit = null
+  let updates = 0
+  let coverUploads = 0
   const fetchImpl = async (_url, init) => {
     const body = JSON.parse(init.body)
     const ok = value => Response.json({ ok: true, value })
@@ -939,7 +942,12 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
       return new Response(`data: ${JSON.stringify({ type: 'done', value: { design: { custom } } })}\n\n`,
         { headers: { 'content-type': 'text/event-stream' } })
     }
-    if (body.action === 'uploadCover') return ok({ mediaId: 'COVER-1' })
+    if (body.action === 'uploadCover') { coverUploads += 1; return ok({ mediaId: 'COVER-1' }) }
+    if (body.action === 'updateDraft') {
+      updates += 1
+      submitted = body.articles
+      return ok({ mediaId: 'DRAFT-1' })
+    }
     if (body.action === 'createDraft') {
       submitted = body.articles
       await write.promise
@@ -950,6 +958,7 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
       reads += 1
       if (reads === 1) return Response.json({ ok: false, message: '接口暂忙' })
       if (reads === 2) return ok({ items: submitted.map(entry => ({ ...entry, content: entry.content.replace('初稿文字', '后台删改') })) })
+      if (remoteEdit) return ok({ items: submitted.map(remoteEdit) })
       return ok({ items: submitted })
     }
     return ok({})
@@ -1063,6 +1072,18 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
     await click('回读微信校样')
     await waitFor(() => container.querySelector('.ws-draft-proof').textContent.includes('1 篇校样与保存时一致'), '存档校样不能回读')
     assert.equal(reads, 4)
+    remoteEdit = item => ({ ...item, content: item.content.replace(/font-size:\d+px/, 'font-size:42px') })
+    await click('更新当前草稿')
+    await waitFor(() => container.querySelector('.ws-overwrite-check')?.textContent.includes('后台正文样式或 HTML 有变化'), '重开后丢失后台样式基准')
+    assert.equal(coverUploads, 1)
+    assert.equal(updates, 0)
+    remoteEdit = item => ({ ...item, author: '后台编辑' })
+    await click('确认覆盖微信草稿')
+    await waitFor(() => container.querySelector('.ws-overwrite-check')?.textContent.includes('作者有变化'), '确认后没有重新检查后台版本')
+    assert.equal(coverUploads, 1)
+    await click('确认覆盖微信草稿')
+    await waitFor(() => updates === 1, '后台版本未变时确认没有提交')
+    assert.equal(coverUploads, 2)
   } finally {
     write.resolve()
     root.unmount()
@@ -1143,6 +1164,8 @@ test('AI 能翻看、复制和恢复稿件对话及候选，ZCode 超时后可�
     list.dispatchEvent(new panel.window.Event('scroll'))
     secondReply.resolve()
     await waitFor(() => button('方案 B'), '方案 B 没有生成')
+    assert.equal(panel.container.querySelectorAll('.ws-layout-changes').length, 1, '切换候选后只保留一处差异入口')
+    assert.deepEqual([...panel.container.querySelector('.ws-layout-changes select').options].map(option => option.textContent), ['已应用版式', '方案 A'])
     assert.equal(list.scrollTop, 36)
     const switchChatTab = async (name) => {
       await click(name, '.ws-tab')
