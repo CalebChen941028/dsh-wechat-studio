@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createAiEditor } from '../host/ai.js'
+import { createAiEditor, prepareAiEdit, readAiEditResult } from '../host/ai.js'
 import { createStudioService } from '../host/service.js'
 import { encodeArtworkImage } from '../src/artwork.mjs'
 
@@ -46,7 +46,7 @@ function fakeContext({ selection = { provider: 'deepseek-official', model: 'deep
 
 const ARTICLE = '# 旧标题\n\n第一段内容。\n\n## 小节\n\n正文。'
 
-test('参考图只发送配色，局部排版保留上传背景和范围外组件', async () => {
+test('参考图可只发送配色，局部排版保留上传背景和范围外组件', async () => {
   const art = encodeArtworkImage({ width: 2, height: 1, data: new Uint8Array([14, 91, 103, 255, 250, 240, 215, 255]) }, '仅供本机的文件名')
   const custom = { palette: { bg: '#F8F0DD' }, blueprint: { artwork: { page: { artwork: art } }, components: [
     { layout: 'stack', start: 1, style: { fill: 'soft' } },
@@ -58,15 +58,81 @@ test('参考图只发送配色，局部排版保留上传背景和范围外组�
   } } }) })
   const result = await createAiEditor({ctx}).edit({ purpose: 'layout', mode: 'refine', instruction: '小节末尾改成浅青卡片',
     text: ARTICLE, layoutScope: { start: 2, end: 3 }, design: { custom },
-    styleReference: { background: '#F2E8D5', accent: '#285C54', palette: ['#B26347', '私有文件内容'] } })
+    styleReference: { background: '#F2E8D5', accent: '#285C54', palette: ['#B26347', '私有文件内容'], layout: { opening: 'hero' }, layoutEnabled: false } })
   const prompt = calls[0].messages[0].content[0].text
   assert.match(prompt, /底色 #F2E8D5.*#285C54.*#B26347/)
-  assert.doesNotMatch(prompt, /私有文件|仅供本机|"raster"/)
+  assert.doesNotMatch(prompt, /私有文件|仅供本机|"raster"|识别出的版式结构/)
   assert.equal(result.design.custom.palette.bg, '#F8F0DD')
   assert.deepEqual(result.design.custom.blueprint.artwork.page.artwork, art)
   assert.equal(result.skippedComponents, 1)
   assert.deepEqual(result.design.custom.blueprint.components.map(({ style }) => style.fill), ['soft', 'card'])
   assert.equal(result.text, undefined)
+})
+
+test('全新排版按参考结构设计，保留开篇图、装饰图和正文组件插画', () => {
+  const artwork = encodeArtworkImage({ width: 2, height: 1, data: new Uint8Array([14, 91, 103, 255, 250, 240, 215, 255]) }, '仅供本机的文件名')
+  const request = prepareAiEdit({ purpose: 'layout', mode: 'fresh', instruction: '按参考图重新设计', text: ARTICLE,
+    styleReference: { background: '#F2E8D5', layout: { opening: 'hero', flow: 'cards', spacing: 'airy', margin: 'wide' } },
+    design: { custom: { blueprint: { cover: { enabled: true, artwork }, artwork: { end: { artwork } }, components: [
+      { layout: 'stack', start: 1, end: 2, artwork, artworkPlacement: 'after', artworkWidth: 50 },
+      { layout: 'stack', start: 3, style: { fill: 'soft' } },
+    ] } } },
+  })
+  assert.match(request.prompt, /图片先行的开篇、重复的章节卡片、宽松的段间留白、较宽的两侧留白/)
+  assert.match(request.prompt, /正文这些组件含本机插画：1–2/)
+  assert.doesNotMatch(request.prompt, /仅供本机|"raster"/)
+  const replyWith = components => readAiEditResult(JSON.stringify({ reply: '版式已生成', text: '此处不能替换原稿', design: { custom: {
+    blueprint: { cover: { enabled: false, align: 'center', artwork: null }, artwork: { end: null }, components },
+  } } }), request, null)
+  for (const components of [undefined, [], [{ layout: 'columns', start: 1, end: 3 }]]) {
+    const result = replyWith(components)
+    const { blueprint } = result.design.custom
+    assert.equal(result.text, undefined)
+    assert.equal(blueprint.cover.enabled, true)
+    assert.equal(blueprint.cover.align, 'center')
+    assert.deepEqual(blueprint.cover.artwork, artwork)
+    assert.deepEqual(blueprint.artwork.end.artwork, artwork)
+    assert.equal(blueprint.components.length, 1)
+    assert.deepEqual(blueprint.components[0].artwork, artwork)
+    assert.equal(blueprint.components[0].artworkPlacement, 'after')
+  }
+  const edited = replyWith([{ layout: 'stack', start: 1, end: 2, style: { fill: 'card' }, artwork: null, artworkPlacement: 'before', artworkWidth: 100 }])
+  const [component] = edited.design.custom.blueprint.components
+  assert.equal(component.style.fill, 'card')
+  assert.equal(component.artworkWidth, 50)
+  assert.equal(component.artworkPlacement, 'after')
+  assert.deepEqual(component.artwork, artwork)
+  const revised = readAiEditResult(JSON.stringify({ design: { custom: { blueprint: { components: [
+    { layout: 'stack', start: 1, end: 2, artwork: null, artworkPlacement: 'before', artworkWidth: 70 },
+  ] } } } }), { ...request, adjustArtworkPlacement: true }, null)
+  assert.equal(revised.design.custom.blueprint.components[0].artworkPlacement, 'before')
+  assert.equal(revised.design.custom.blueprint.components[0].artworkWidth, 70)
+  assert.deepEqual(revised.design.custom.blueprint.components[0].artwork, artwork)
+})
+
+test('AI 按用户指令隐藏或恢复开篇封面，保留用户上传的原图', () => {
+  const artwork = encodeArtworkImage({ width: 1, height: 1, data: new Uint8Array([14, 91, 103, 255]) }, '开篇铜铃')
+  const stored = { custom: { blueprint: { cover: { enabled: true, artwork } } } }
+  const output = JSON.stringify({ design: { custom: { blueprint: { cover: { enabled: true }, components: [] } } } })
+  const fresh = prepareAiEdit({ mode: 'fresh', instruction: '隐藏开篇封面', text: ARTICLE, design: stored })
+  assert.equal(fresh.layoutOnly, true)
+  assert.match(fresh.prompt, /blueprint\.cover\.enabled=false/)
+  assert.doesNotMatch(fresh.prompt, /开篇铜铃|"raster"/)
+  const hidden = readAiEditResult(output, fresh, null).design
+  assert.equal(hidden.custom.blueprint.cover.enabled, false)
+  assert.deepEqual(hidden.custom.blueprint.cover.artwork, artwork)
+
+  const update = (instruction) => readAiEditResult(output, prepareAiEdit({
+    purpose: 'layout', mode: 'refine', instruction, text: ARTICLE, design: hidden,
+  }), null).design.custom.blueprint.cover
+  assert.equal(update('调整正文字号').enabled, false)
+  assert.deepEqual(update('恢复显示开篇封面').artwork, artwork)
+  assert.equal(update('恢复显示开篇封面').enabled, true)
+
+  const scope = prepareAiEdit({ purpose: 'layout', instruction: '关闭额外海报封面（blueprint.cover.enabled=false）',
+    text: ARTICLE, layoutScope: { start: 2, end: 3 }, design: stored })
+  assert.equal(scope.coverEnabled, null)
+  assert.equal(readAiEditResult(output, scope, null).design.custom.blueprint.cover.enabled, true)
 })
 
 function jsonReply(value) {

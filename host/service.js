@@ -394,7 +394,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
     return account
   }
 
-  /** 读取网络设置；读不到时按跟随系统处理。 */
+  /** 读取网络设置。尚未配置时走系统出口。 */
   async function readNetworkSettings() {
     const service = typeof ctx.get === 'function' ? ctx.get('credentials') : undefined
     if (service === undefined || service === null || typeof service.readRecord !== 'function') {
@@ -414,7 +414,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
         { mode: 'system', proxyUrl: '' },
       )
     } catch {
-      return { mode: 'system', proxyUrl: '' }
+      throw new StudioError('proxy-invalid', '已保存的固定出口配置无效，请检查 HTTP 或 HTTPS 代理地址。')
     }
   }
 
@@ -454,7 +454,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
         const seconds = Number.isFinite(result.expiresIn) && result.expiresIn > 0 ? result.expiresIn : FALLBACK_TOKEN_TTL_SECONDS
         const ttlSeconds = Math.max(60, seconds - 300)
         const entry = { token: result.accessToken, expiresAt: Date.now() + ttlSeconds * 1000, expiresIn: ttlSeconds }
-        tokenCache.set(appId, entry)
+        if (tokenPending.get(appId) === promise) tokenCache.set(appId, entry)
         return entry
       })
       .finally(() => {
@@ -717,7 +717,10 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 保存出站网络设置；只写本机凭据库，不写浏览器存储。 */
     async saveNetwork(payload = {}) {
-      const current = await readNetworkSettings()
+      const current = await readNetworkSettings().catch(error => {
+        if (error.code === 'proxy-invalid') return { mode: 'system', proxyUrl: '' }
+        throw error
+      })
       let settings
       try {
         settings = normalizeNetworkSettings(payload, current)
@@ -730,7 +733,11 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
       } catch (error) {
         throw new StudioError('credentials-unavailable', `保存代理设置失败：${error instanceof Error ? error.message : String(error)}`)
       }
-      networkFetchCache.clear()
+      if (settings.mode !== current.mode || settings.proxyUrl !== current.proxyUrl) {
+        networkFetchCache.clear()
+        tokenCache.clear()
+        tokenPending.clear()
+      }
       return { mode: settings.mode, proxyUrl: redactProxyUrl(settings.proxyUrl), configured: settings.mode === 'proxy' }
     },
 

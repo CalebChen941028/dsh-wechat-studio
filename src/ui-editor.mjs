@@ -530,6 +530,9 @@ function DocRail(props) {
         }
         const pasted = event.clipboardData?.getData('text') ?? ''
         const pastedHtml = event.clipboardData?.getData('text/html') ?? ''
+        const element = event.currentTarget
+        const replacingAll = element.selectionStart === 0 && element.selectionEnd === element.value.length
+        const startsDraft = element.value.trim() === '' || replacingAll
         const clipboard = markdownFromClipboard(pastedHtml, pasted)
         if (clipboard.converted) {
           event.preventDefault()
@@ -537,7 +540,7 @@ function DocRail(props) {
             insertText(text)
             if (typeof onImagesChanged === 'function') onImagesChanged()
             toast(t('已把富文本转换为 Markdown'), 'success')
-            if (text.trim().length >= 240) onContentPasted()
+            if (startsDraft && text.trim() !== '') onContentPasted()
           }).catch(error => toast(error.message || t('富文本转换失败'), 'error'))
           return
         }
@@ -546,14 +549,11 @@ function DocRail(props) {
           materializeInlineImages(pasted, { kind: 'paste' }).then(text => {
             insertText(text)
             if (typeof onImagesChanged === 'function') onImagesChanged()
-            if (text.trim().length >= 240) onContentPasted()
+            if (startsDraft && text.trim() !== '') onContentPasted()
           }).catch(error => toast(error.message || t('图片处理失败'), 'error'))
           return
         }
-        const element = event.currentTarget
-        const replacingAll = element.selectionStart === 0 && element.selectionEnd === element.value.length
-        const before = element.value.trim().length
-        if (pasted.trim().length >= 240 && (before < 80 || replacingAll)) onContentPasted()
+        if (startsDraft && pasted.trim() !== '') onContentPasted()
       },
       onKeyDown: event => {
         if (!(event.metaKey || event.ctrlKey)) return

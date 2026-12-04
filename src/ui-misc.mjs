@@ -1,8 +1,9 @@
-function Toggle({ label, checked, onChange }) {
+function Toggle({ label, checked, disabled, onChange }) {
   return h('button', {
     type: 'button',
     className: 'ws-toggle',
     role: 'switch',
+    disabled,
     'aria-checked': checked ? 'true' : 'false',
     onClick: () => onChange(!checked),
   },
@@ -510,6 +511,16 @@ const STUDIO_CSS = `
 .ws-ai-brief .ws-field{flex:1;min-width:125px}
 .ws-ai-brief .ws-input{width:100%;min-width:0}
 .ws-reference{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%}
+.ws-reference-layout{width:100%;min-width:0}
+.ws-reference-layout>.ws-hint{margin:3px 0 0}
+.ws-visual-audit{display:grid;gap:6px;padding:10px;border:1px solid var(--ws-border);border-radius:8px;background:var(--ws-surface)}
+.ws-visual-reviews{list-style:none;padding:0;margin:0;display:grid;gap:7px;min-width:0}
+.ws-visual-reviews>li{padding:7px;border-radius:6px;background:var(--ws-surface2);overflow-wrap:anywhere}
+.ws-visual-reviews>li>div{display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.ws-visual-reviews p{margin:4px 0}.ws-visual-reviews ul{margin:3px 0 0;padding-inline-start:1.2em;font-size:12px}
+.ws-initial-design{gap:10px}.ws-initial-direction{margin:0;line-height:1.55;overflow-wrap:anywhere}
+.ws-initial-question{display:grid;gap:6px;min-width:0}.ws-initial-question label{font-weight:600}
+.ws-initial-question input{width:100%;min-width:0;box-sizing:border-box}
 .ws-reference-colors{display:inline-flex;align-items:center;gap:4px}
 .ws-reference-colors>span{width:12px;height:12px;border:1px solid var(--ws-border);border-radius:3px;flex:none}
 .ws-layout-changes{border:1px solid var(--ws-border);border-radius:8px;padding:7px 9px;font-size:12px}

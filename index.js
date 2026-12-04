@@ -50,6 +50,8 @@ const KNOWN_ACTIONS = new Set([
   'publishStatus',
   'aiEdit',
   'aiEditStream',
+  'visualAudit',
+  'initialDesignBrief',
 ])
 
 /** 读单个请求头。 */
@@ -98,7 +100,7 @@ export function apply(ctx, config) {
    * AI 流式进度：先把响应切到 SSE，再按生成字数推事件，最后给最终结果。
    * 只用于面板的对话/精排；工具调用仍走普通 aiEdit。
    */
-  const handleAiStream = async (res, payload) => {
+  const handleAiStream = async (res, payload, generate) => {
     const controller = new AbortController()
     const disconnect = () => controller.abort()
     res.once?.('close', disconnect)
@@ -118,7 +120,7 @@ export function apply(ctx, config) {
     }
     let lastReported = 0
     try {
-      const value = await ai.edit(payload, {
+      const value = await generate(payload, {
         signal: controller.signal,
         onDelta: (chars) => {
           if (chars - lastReported >= 240) {
@@ -163,8 +165,9 @@ export function apply(ctx, config) {
       return
     }
 
-    if (action === 'aiEditStream') {
-      await handleAiStream(res, payload)
+    const generate = { aiEditStream: ai.edit, visualAudit: ai.audit, initialDesignBrief: ai.initialBrief }[action]
+    if (generate) {
+      await handleAiStream(res, payload, generate)
       return
     }
 

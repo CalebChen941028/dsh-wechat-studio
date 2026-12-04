@@ -18,7 +18,10 @@ const TIMEOUT_MS = 120000
 /** 主题目录。直接从浏览器端 themes.mjs 生成，保持单一数据源。 */
 import { customDesignFromLegacy, defaultDesign, detectTopic, measure, normalizeCustomDesign, normalizeStyleGuide, normalizeStyleReference, parseArticle } from '../src/engine.mjs'
 import { MAX_COMPONENTS, resolveComponents } from '../src/composition.mjs'
-import { ARTICLE_ARTWORK_SLOTS, describesArtwork, designArtworkBrief, editorialArtwork, isLayoutInstruction, normalizeArtworkPlacement, requestsOpeningArtwork } from '../src/artwork.mjs'
+import { ARTICLE_ARTWORK_SLOTS, describesArtwork, designArtworkBrief, editorialArtwork, isLayoutInstruction, normalizeArtworkPlacement, openingCoverVisibility, requestsOpeningArtwork } from '../src/artwork.mjs'
+import { referenceLayoutLabels } from '../src/reference-layout.mjs'
+import { createVisualAuditRequest, runVisualReviewers } from '../src/visual-audit.mjs'
+import { parseInitialDesignBrief, prepareInitialDesignBrief } from '../src/initial-design.mjs'
 
 /** 装饰选项。与浏览器端 render/decor 选项一致。 */
 const DECOR_OPTIONS = {
@@ -42,6 +45,7 @@ const SYSTEM_PROMPT = `你是「公众号排版工作台」的编辑助手。用
 二、改版式。你是独立美术指导。先依据题材、读者、内容层次和已有配图，决定读者在首屏和各节该先看到什么。不同小节可以采用不同的结构与配色。长段保持通栏，分栏适合图片、短说明和短对照。短文不必加目录。
 - 原创优先。系统没有主题库供模型选择，请结合这篇文章直接设计。
 - 只改版式时，逐字保留正文、图注和摘要，使用已有素材。圈出原文关键段落，避免自编摘要、数字、署名、引语、图注或图片网址。使用封面时，保留首图所在段落的语境，只有正文开头的图片适合作为封面首图。
+- 开篇只突出一次主标题。小眉题、封面摘句和文末引导各有用途，章标题或导语已在紧邻正文出现时，省掉重复的装饰文字。相邻章节保留一致的标题左缘和层级，插图大小体现它在文章中的作用。
 - design.custom 结构：
   * name / tagline：版式名与一句话气质，可省略。
   * palette：bg、card、text、secondary、accent、accentSoft、border，均为 #RRGGBB；accent 和 secondary 对 bg 至少 4.5:1。
@@ -174,7 +178,10 @@ function buildUserPrompt(payload, sourceText, options) {
   const memory = Array.isArray(payload?.styleMemory) ? payload.styleMemory.filter(item => typeof item === 'string' && item.trim() !== '').slice(0, 3) : []
   const toneLabel = style.tone === 'spoken' ? '口语' : style.tone === 'professional' ? '专业' : style.tone === 'story' ? '故事' : '克制'
   const reference = payload.purpose === 'layout' ? normalizeStyleReference(payload.styleReference) : null
-  if (reference) lines.push(`用户给出的参考图配色：底色 ${reference.background}；强调色 ${reference.accent || '未指定'}；参考色 ${reference.palette.join('、') || reference.background}。结合正文选色，优先保证阅读对比度。`)
+  if (reference) {
+    lines.push(`用户给出的参考图配色：底色 ${reference.background}；强调色 ${reference.accent || '未指定'}；参考色 ${reference.palette.join('、') || reference.background}。结合正文选色，优先保证阅读对比度。`)
+    if (reference.layoutEnabled) lines.push(`参考图识别出的版式结构：${referenceLayoutLabels(reference.layout).join('、')}。按这些线索重排原稿，把适用的结构写进 cover、type 和 components。分栏限短块和配图，长正文用单栏。遵守用户选定的范围，原稿文字和图片顺序照旧。`)
+  }
   lines.push(`写作规范：语气 ${toneLabel}；段落不超过 ${style.maxParagraphChars} 字${style.requireCaptions ? '；正文图片必须带图注' : ''}`)
   if (style.bannedWords.length > 0) lines.push(`禁用词（不要出现）：${style.bannedWords.join('、')}`)
   if (style.preferredWords.length > 0) lines.push(`偏好词（优先使用）：${style.preferredWords.join('、')}`)
@@ -200,6 +207,15 @@ function buildUserPrompt(payload, sourceText, options) {
   }
   if (mode !== 'fresh') lines.push(`当前手动微调：${JSON.stringify(design.overrides ?? {})}`)
   if (Object.keys(options.uploadedArtwork).length > 0) lines.push(`已上传的本机装饰图片版位：${Object.keys(options.uploadedArtwork).join('、')}。沿用原图，可按要求调整其位置或浓淡。`)
+  if (options.coverEnabled === false) lines.push('用户要求隐藏正文开篇封面。设 blueprint.cover.enabled=false，保留原文中的图片。')
+  else if (options.coverEnabled === true) lines.push('用户要求显示正文开篇封面。设 blueprint.cover.enabled=true，沿用已上传的封面图。')
+  else if (options.uploadedCover?.enabled) lines.push('开篇已有本机上传的封面图。沿用这张图，可以调整标题、构图和版式。')
+  else if (options.uploadedCover) lines.push('本机上传的正文开篇封面已隐藏。用户要求显示时再启用，并沿用原图。')
+  if (options.uploadedComponents.length > 0) {
+    const originalBlocks = parseArticle(sourceText).blocks.filter(block => block.type !== 'title')
+    const ranges = resolveComponents(originalBlocks, options.uploadedComponents).map(({ indexes }) => `${indexes[0] + 1}–${indexes.at(-1) + 1}`)
+    if (ranges.length > 0) lines.push(`正文这些组件含本机插画：${ranges.join('、')}。使用相同的起止索引并保留原图。${options.adjustArtworkPlacement ? '可按评审意见调整图宽、对齐或图文先后。' : '保留插画摆放位置。'}`)
+  }
   if (options.scope) lines.push(`这次只重排正文索引 ${options.scope.start}–${options.scope.end}（含两端）。返回范围内的 components，封面、其他章节和全局样式沿用原稿。`)
   if (options.locked.length > 0) lines.push(`已锁定正文索引 ${options.locked.join('、')}。新组件避开这些块，保留全局版式。`)
   if (options.poster) lines.push('视觉方向是带原创插画的海报。启用 blueprint.cover，优先 style=poster。用符合文章主题的图形构图写 blueprint.cover.artwork，并把高对比标题、主视觉与正文节奏协调起来。')
@@ -270,11 +286,14 @@ function layoutOptions(payload, blocks) {
     }
     images.push(hint)
   }
+  const wholeArticle = payload.purpose === 'layout' && range === null && locked.length === 0
+  const coverEnabled = wholeArticle ? openingCoverVisibility(payload.instruction) : null
   return {
     scope: range, locked, images,
-    poster: payload.purpose === 'layout' && payload.visual === 'poster' && !range && locked.length === 0,
+    coverEnabled,
+    poster: wholeArticle && coverEnabled !== false && payload.visual === 'poster',
     illustrated: payload.purpose === 'layout' && (payload.visual === 'illustration' || describesArtwork(payload.instruction ?? '')),
-    openingArtwork: payload.purpose === 'layout' && !range && locked.length === 0 && requestsOpeningArtwork(payload.instruction),
+    openingArtwork: wholeArticle && coverEnabled !== false && requestsOpeningArtwork(payload.instruction),
   }
 }
 
@@ -298,6 +317,10 @@ export function prepareAiEdit(payload) {
   const options = layoutOptions(payload, parsed.blocks.filter(block => block.type !== 'title'))
   const storedCustom = normalizeCustomDesign(payload.design?.custom)
   options.uploadedArtwork = Object.fromEntries(Object.entries(storedCustom?.blueprint.artwork ?? {}).filter(([, placement]) => placement.artwork?.raster))
+  const cover = storedCustom?.blueprint.cover
+  options.uploadedCover = cover?.artwork?.raster ? cover : null
+  options.uploadedComponents = (storedCustom?.blueprint.components ?? []).filter(component => component.artwork?.raster)
+  options.adjustArtworkPlacement = payload.purpose === 'layout' && payload.adjustArtworkPlacement === true
   const partial = options.scope !== null || options.locked.length > 0
   const mode = partial ? 'refine' : payload.mode
   const priorCustom = mode === 'fresh' ? null : storedCustom
@@ -386,15 +409,28 @@ function mergeAiDesign(prior, update) {
   return { ...next, blueprint }
 }
 
-function refineAiComponents(requested, previous) {
+function refineAiComponents(requested, previous, adjustArtworkPlacement) {
+  const illustrated = previous.filter(entry => entry.component.artwork?.raster)
   return requested.slice(0, MAX_COMPONENTS).map(entry => {
-    const same = previous.find(({ indexes }) => entry?.start === indexes[0] + 1
-      && (entry.end === undefined || entry.end === indexes.at(-1) + 1))
-    if (!same) return entry
+    const { targets: _targets, ...proposal } = asAiRecord(entry)
+    const same = previous.find(({ indexes }) => proposal.start === indexes[0] + 1
+      && (proposal.end === undefined || proposal.end === indexes.at(-1) + 1))
+    if (!same) {
+      const end = proposal.end ?? proposal.start
+      const overlaps = illustrated.some(({ indexes }) => proposal.start <= indexes.at(-1) + 1 && end >= indexes[0] + 1)
+      return overlaps ? null : proposal
+    }
     const { targets, ...component } = same.component
-    return { ...component, end: same.indexes.at(-1) + 1, ...entry,
-      style: { ...component.style, ...asAiRecord(entry.style) } }
-  })
+    const merged = { ...component, end: same.indexes.at(-1) + 1, ...proposal,
+      style: { ...component.style, ...asAiRecord(proposal.style) } }
+    if (component.artwork?.raster) {
+      merged.artwork = component.artwork
+      if (!adjustArtworkPlacement) {
+        for (const key of ['artworkPlacement', 'artworkAlign', 'artworkWidth', 'artworkStrength', 'artworkEdge']) merged[key] = component[key]
+      }
+    }
+    return merged
+  }).filter(Boolean)
 }
 
 function readAiDesign(design, request, result) {
@@ -411,18 +447,28 @@ function readAiDesign(design, request, result) {
   const options = request.originalDesign
   const allowed = index => (request.scope === null || (index + 1 >= request.scope.start && index + 1 <= request.scope.end))
     && !request.locked.includes(index + 1)
-  const existing = resolveComponents(blocks, options?.custom.blueprint?.components ?? previous?.components)
+  const existing = resolveComponents(blocks, options?.custom.blueprint?.components ?? previous?.components ?? request.uploadedComponents)
   if (options !== null && requested === null) return
   let placements = existing
   if (requested !== null) {
     const protectedPlaces = existing.filter(entry => !entry.indexes.every(allowed))
     const reserved = new Set(protectedPlaces.flatMap(entry => entry.indexes))
-    const accepted = resolveComponents(blocks, refineAiComponents(requested, existing), index => allowed(index) && !reserved.has(index))
+    const unoccupied = resolveComponents(blocks, refineAiComponents(requested, existing, request.adjustArtworkPlacement), index => allowed(index) && !reserved.has(index))
+    const fixed = existing.filter(entry => !entry.indexes.every(allowed) || entry.component.artwork?.raster)
+    const fixedStarts = new Set(fixed.map(entry => entry.indexes[0]))
+    let available = MAX_COMPONENTS - fixed.length
+    const accepted = unoccupied.filter(entry => {
+      if (fixedStarts.has(entry.indexes[0])) return true
+      if (available === 0) return false
+      available--
+      return true
+    })
     if (requested.length > accepted.length) result.skippedComponents = requested.length - accepted.length
     if (options !== null && requested.length > 0 && accepted.length === 0) return
     const occupied = new Set(accepted.flatMap(entry => entry.indexes))
-    const untouched = requested.length === 0 ? protectedPlaces : existing.filter(entry => entry.indexes.every(index => !occupied.has(index)))
-    placements = [...untouched, ...accepted].sort((a, b) => a.indexes[0] - b.indexes[0])
+    const preserved = fixed.filter(entry => !occupied.has(entry.indexes[0]))
+    const untouched = requested.length === 0 ? [] : existing.filter(entry => !fixed.includes(entry) && entry.indexes.every(index => !occupied.has(index)))
+    placements = [...preserved, ...accepted, ...untouched].slice(0, MAX_COMPONENTS).sort((a, b) => a.indexes[0] - b.indexes[0])
   }
   if (options !== null) {
     result.design = { ...options, custom: { ...options.custom, blueprint: {
@@ -438,6 +484,12 @@ function readAiDesign(design, request, result) {
     blueprint.artwork ??= {}
     blueprint.artwork[key] = normalizeArtworkPlacement({ ...placement, ...asAiRecord(raw?.artwork?.[key]), artwork: placement.artwork }, key === 'page')
   }
+  if (request.uploadedCover) {
+    const cover = raw?.cover
+    blueprint.cover = { ...request.uploadedCover, ...(cover && typeof cover === 'object' ? blueprint.cover : {}),
+      enabled: request.uploadedCover.enabled || (request.openingArtwork && cover?.enabled === true),
+      image: 'none', artwork: request.uploadedCover.artwork }
+  }
   if (request.poster) {
     blueprint.cover ??= normalizeCustomDesign({ blueprint: {} }).blueprint.cover
     const artwork = blueprint.cover.artwork ?? editorialArtwork(detectTopic(request.sourceText).topic, custom.palette)
@@ -445,6 +497,7 @@ function readAiDesign(design, request, result) {
     const style = ['poster', 'magazine', 'split', 'minimal'].includes(raw?.cover?.style) ? raw.cover.style : 'poster'
     blueprint.cover = { ...blueprint.cover, enabled: true, style, image: 'none', artwork }
   }
+  if (typeof request.coverEnabled === 'boolean') blueprint.cover = { ...blueprint.cover, enabled: request.coverEnabled }
   if (blueprint.components.length === 0) delete blueprint.components
   const update = asAiRecord(design.custom)
   const directStyles = ['titleStyle', 'sectionStyle', 'dividerStyle', 'quoteStyle', 'listStyle', 'imageStyle'].filter(key => Object.hasOwn(update, key))
@@ -501,7 +554,56 @@ function didModelTimeOut(failure) {
  */
 export function createAiEditor({ ctx }) {
   const studioSessionId = `wechat-studio-${globalThis.crypto.randomUUID()}`
+  const isolatedText = async (llm, model, request, hooks, content) => {
+    let output = ''
+    const timeout = AbortSignal.timeout(TIMEOUT_MS)
+    const signal = hooks.signal ? AbortSignal.any([timeout, hooks.signal]) : timeout
+    for await (const chunk of llm.stream({
+      provider: model.provider, model: model.model, system: request.system, signal, maxTokens: 3000,
+      ...(model.reasoningEffort === undefined ? {} : { reasoningEffort: model.reasoningEffort }),
+      sessionId: `${studioSessionId}-request-${globalThis.crypto.randomUUID()}`,
+      messages: [{ role: 'user', content: [{ type: 'text', text: request.prompt }, ...content] }],
+    })) {
+      if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') output += chunk.text
+      else if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') {
+        const failure = chunk.reason.failure
+        if (didModelTimeOut(failure)) throw new AiError('ai-timeout', '模型响应超时，请重试。')
+        throw new AiError('model-failed', '模型调用失败，请重试。')
+      }
+    }
+    return { output, model: model.model }
+  }
   return {
+    async initialBrief(payload, hooks = {}) {
+      const llm = ctx.get('llm')
+      if (typeof llm?.stream !== 'function') throw new AiError('no-llm', '当前运行环境没有可用的模型服务。')
+      const request = prepareInitialDesignBrief(payload)
+      const model = await resolveModel(ctx, llm)
+      const { output } = await isolatedText(llm, model, request, hooks, [])
+      const brief = parseInitialDesignBrief(output)
+      if (!brief) throw new AiError('invalid-design-brief', '模型没有返回完整提案，请重新拟方案。')
+      return brief
+    },
+    async audit(payload, hooks = {}) {
+      const llm = ctx.get('llm')
+      const attachments = ctx.get('attachments')
+      if (typeof llm?.stream !== 'function' || typeof attachments?.saveImages !== 'function') {
+        throw new AiError('visual-audit-unavailable', '当前宿主无法把预览图发送给评审模型。')
+      }
+      const { image, code, reviewerIds } = createVisualAuditRequest(payload)
+      const selected = await resolveModel(ctx, llm)
+      const catalog = typeof llm.listModels === 'function' ? await llm.listModels(selected.provider) : []
+      const selectedModel = catalog?.find(entry => entry.id === selected.model)
+      const canSee = entry => entry?.inputModalities?.includes('image')
+      const visual = canSee(selectedModel) ? selectedModel : catalog?.find(canSee)
+      if (!visual && Array.isArray(selectedModel?.inputModalities)) {
+        throw new AiError('visual-audit-model', '当前模型提供方没有可用的图片输入模型。请选择支持图片输入的模型后重试。')
+      }
+      const model = visual && visual.id !== selected.model ? { provider: selected.provider, model: visual.id } : selected
+      const [attachment] = await attachments.saveImages([{ data: Buffer.from(image, 'base64'), mediaType: 'image/jpeg' }])
+      if (!attachment) throw new AiError('visual-audit-unavailable', '预览图未能加载到评审模型。')
+      return runVisualReviewers(request => isolatedText(llm, model, request, hooks, [{ type: 'image', attachment }]), code, { reviewerIds, signal: hooks.signal })
+    },
     /**
      * 执行一次对话修改。
      * @param {{ instruction: string, text: string, design?: object, meta?: object, history?: object[] }} payload

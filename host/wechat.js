@@ -461,6 +461,7 @@ export function createWechatClient({ fetchImpl = fetch, timeoutMs = DEFAULT_TIME
           content: typeof item?.content === 'string' ? item.content : '',
           contentSourceUrl: typeof item?.content_source_url === 'string' ? item.content_source_url : '',
           thumbMediaId: typeof item?.thumb_media_id === 'string' ? item.thumb_media_id : '',
+          ...(typeof item?.thumb_url === 'string' && item.thumb_url !== '' ? { thumbUrl: item.thumb_url } : {}),
           needOpenComment: item?.need_open_comment === 1,
           onlyFansCanComment: item?.only_fans_can_comment === 1,
         })),
