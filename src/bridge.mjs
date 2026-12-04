@@ -1,5 +1,5 @@
 import { encodeArtworkImage, MAX_ARTWORK_IMAGE_EDGE } from './artwork.mjs'
-import { t } from './i18n.mjs'
+import { localizeError, t } from './i18n.mjs'
 
 /**
  * Browser to Host bridge.
@@ -42,7 +42,10 @@ export async function callHost(action, payload = {}, options = {}) {
 
   if (response.status === 404) throw bridgeError('host-missing', '排版服务的接口没有注册，插件可能未启用或需要刷新页面')
   if (!response.ok) throw bridgeError('host-http', `排版服务返回 HTTP ${response.status}`)
+  return readHostEnvelope(response)
+}
 
+async function readHostEnvelope(response) {
   let envelope
   try {
     envelope = await response.json()
@@ -88,6 +91,13 @@ export async function callHostStream(action, payload = {}, options = {}) {
     throw bridgeError('host-unreachable', '连不上公众号排版服务，确认插件已启用后刷新页面再试')
   }
 
+  if (/^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {
+    try {
+      return await readHostEnvelope(response)
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
+  }
   if (!response.ok) {
     if (timer !== undefined) clearTimeout(timer)
     throw bridgeError('host-http', `排版服务返回 HTTP ${response.status}`)
@@ -142,6 +152,7 @@ export async function callHostStream(action, payload = {}, options = {}) {
 }
 
 function bridgeError(code, message) {
+  if (code === 'unknown-action') message = '排版服务不支持此操作。升级后请重启 DeepSeek Harness，再打开工作台。'
   const error = new Error(localizeError(code, message))
   error.code = code
   return error

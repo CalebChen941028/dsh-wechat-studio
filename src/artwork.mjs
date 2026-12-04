@@ -164,10 +164,19 @@ export function requestsOpeningArtwork(instruction = '') {
   return false
 }
 
+export function openingCoverVisibility(instruction) {
+  const field = /\b(?:blueprint\.)?cover\.enabled\s*[:=]\s*(true|false)\b/i.exec(instruction)
+  if (field) return field[1].toLowerCase() === 'true'
+  const chinese = /(?:^|[，。！？；、：,.!?;:\n])\s*(?:请\s*)?(关闭|隐藏|取消|移除|去掉|启用|显示|恢复(?:显示)?)\s*(?:额外(?:的)?\s*)?(?:文章开篇|开篇|正文(?:开篇)?|海报)封面/.exec(instruction)
+  if (chinese) return /^(?:启用|显示|恢复)/.test(chinese[1])
+  const english = /(?:^|[,.!?;:\n])\s*(?:please\s+)?(disable|hide|remove|enable|show|restore)\s+(?:the\s+)?(?:opening|hero|poster)\s+cover\b/i.exec(instruction)
+  return english ? /^(?:enable|show|restore)$/i.test(english[1]) : null
+}
+
 export function isLayoutInstruction(instruction) {
   const request = instruction.replace(/(?:不(?:要|用|必)?|别|无需)(?:再)?(?:改写|改动|修改|更改|重写|改)(?:正文|文案|内容)|保留(?:原文|正文|文案)|keep (?:the )?(?:copy|text) unchanged/gi, '')
   const editsCopy = /改写|润色|重写|扩写|精简|缩写|摘要改|删(?:掉|减|除)(?:正文|文案|段落|小节)|改(?:一下|短|长)(?:标题|文案|正文)|标题改(?:短|长|为|成)|rewrite|shorten|summari[sz]e/i.test(request)
-  return !editsCopy && (describesArtwork(request) || /排版|版式|版面|装饰|字号|配色|字体|行距|留白|海报|画册|杂志(?:感|风|版式)|layout|typography|decorat/i.test(request))
+  return !editsCopy && (openingCoverVisibility(request) !== null || describesArtwork(request) || /排版|版式|版面|装饰|字号|配色|字体|行距|留白|海报|画册|杂志(?:感|风|版式)|layout|typography|decorat/i.test(request))
 }
 
 function artworkShape(layer) {

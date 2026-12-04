@@ -15,7 +15,7 @@ function DesignPanel(props) {
     h('div', { className: 'ws-panel' },
       h('div', { className: 'ws-pane' + (tab === 'ai' ? '' : ' ws-pane-hidden') },
         h(AiSection, { key: doc.id, store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, onLayoutPreview: props.onLayoutPreview,
-          visible: props.visible && tab === 'ai',
+          visible: props.visible && tab === 'ai', initialDesignRequest: props.initialDesignRequest,
           onShowPreview: props.onShowPreview, candidateReview: props.candidateReview, onLocateReviewBlock: props.onLocateReviewBlock })),
       h('div', { className: 'ws-pane' + (tab === 'theme' ? '' : ' ws-pane-hidden') },
         h(ThemeSection, { store, design, analysis, doc, toast, activePreview: props.activePreview })),
@@ -90,6 +90,19 @@ function ComponentSection({ store, design, doc, selectedBlock, markedBlocks, toa
     toast(t('已应用「{name}」', { name: t(recipe.label) }), 'success')
   }
   const styleChange = patch => active && update({ ...active.component, style: { ...activeStyle, ...patch } }, active.indexes)
+  const insertArtwork = artwork => {
+    const current = store.getDoc()
+    if (current.id !== doc.id || current.text !== doc.text || current.design !== doc.design) {
+      throw new Error(t('草稿已改动，请重新选择插画'))
+    }
+    const indexes = active?.indexes ?? blocks.slice(start, start + (count || 1)).map((_, index) => start + index)
+    const component = active?.component ?? { start: start + 1, end: indexes.at(-1) + 1, layout: 'stack', style: {} }
+    if (!active && placements.length >= MAX_COMPONENTS && !placements.some(place => place.indexes.some(index => indexes.includes(index)))) {
+      throw new Error(t('组件已满，请先移除一个组件'))
+    }
+    update({ ...component, artwork, artworkPlacement: component.artworkPlacement ?? 'before' }, indexes)
+    toast(t('已添加组件插画'), 'success')
+  }
   const saveComponents = items => {
     try { localStorage.setItem(SAVED_COMPONENTS_KEY, JSON.stringify(items)); setSaved(items) }
     catch { toast(t('组件保存失败'), 'error') }
@@ -114,6 +127,7 @@ function ComponentSection({ store, design, doc, selectedBlock, markedBlocks, toa
           h('option', { value: 0 }, t('跟随组件')),
           Array.from({ length: Math.min(MAX_COMPONENT_BLOCKS, blocks.length - start) }, (_, index) => h('option', { key: index, value: index + 1 }, t('{count} 个内容块', { count: index + 1 }))))),
       ),
+      h(LocalArtworkUpload, { label: active?.component.artwork ? '替换组件插画' : '上传组件插画', onLoad: insertArtwork, toast }),
       h('div', { className: 'ws-component-cards' }, COMPONENT_RECIPES.map(recipe => h('button', {
         key: recipe.id, className: 'ws-component-card' + (active?.component.recipe === recipe.id ? ' on' : ''),
         type: 'button', disabled: !available(recipe), onClick: () => apply(recipe),
@@ -135,7 +149,7 @@ function ComponentSection({ store, design, doc, selectedBlock, markedBlocks, toa
           h('label', null, t('内边距'), h('input', { className: 'ws-input', type: 'number', min: 0, max: 28, value: activeStyle.padding ?? 0, onChange: event => styleChange({ padding: Number(event.target.value) }) })),
         ),
         active.component.artwork ? h('details', { className: 'ws-artwork-editor' },
-          h('summary', null, t('组件插画')),
+          h('summary', { className: 'ws-artwork-row' }, h('img', { src: renderArtworkPng(active.component.artwork, { width: 128 })?.dataUrl, alt: '' }), t('组件插画位置')),
           h(ArtworkPlacementControls, {
             item: { position: active.component.artworkPlacement, width: active.component.artworkWidth,
               align: active.component.artworkAlign, edge: active.component.artworkEdge, strength: active.component.artworkStrength },
@@ -146,6 +160,7 @@ function ComponentSection({ store, design, doc, selectedBlock, markedBlocks, toa
               update({ ...active.component, [field]: value }, active.indexes)
             },
           }),
+          h(Button, { variant: 'ghost', onClick: () => update({ ...active.component, artwork: null }, active.indexes) }, t('移除组件插画')),
         ) : null,
         saveName === null ? h(Button, { variant: 'ghost', onClick: () => setSaveName(t(COMPONENT_RECIPES.find(recipe => recipe.id === active.component.recipe)?.label || '我的组件')) }, t('收藏组件'))
           : h('div', { className: 'ws-row' }, h('input', { className: 'ws-input', 'aria-label': t('组件名称'), maxLength: 30, value: saveName, onChange: event => setSaveName(event.target.value) }),
@@ -270,11 +285,18 @@ function AiSection(props) {
   const [stylePreset, setStylePreset] = React.useState('')
   const [fresh, setFresh] = React.useState(() => doc.design?.custom?.source !== 'ai')
   const [memoryEvents, setMemoryEvents] = React.useState([])
+  const [visualProgress, setVisualProgress] = React.useState(null)
+  const [visualSheet, setVisualSheet] = React.useState(null)
+  const [briefRunning, setBriefRunning] = React.useState(false)
+  const [briefOpen, setBriefOpen] = React.useState(false)
   const live = React.useRef(false)
   const follow = React.useRef(true)
   const lastScrollTop = React.useRef(0)
   const abortRef = React.useRef(null)
-  const busy = working || historyLoading
+  const visualAbort = React.useRef(null)
+  const briefAbort = React.useRef(null)
+  const handledBriefRequest = React.useRef(null)
+  const busy = working || historyLoading || briefRunning || visualProgress !== null
   const refreshMemory = React.useCallback(() => {
     listStyleEvents(30).then(items => setMemoryEvents(items)).catch(() => setMemoryEvents([]))
   }, [])
@@ -291,7 +313,7 @@ function AiSection(props) {
       else setMessages(items)
       setHistoryLoading(false)
     })
-    return () => { live.current = false; abortRef.current?.abort() }
+    return () => { live.current = false; abortRef.current?.abort(); visualAbort.current?.abort(); briefAbort.current?.abort() }
   }, [doc.id])
 
   const appendMessage = ({ canUndo, ...message }) => {
@@ -377,16 +399,17 @@ function AiSection(props) {
     ? chapters.find(({ start, end }) => start === inheritedScope?.start && end === inheritedScope?.end)
     : chapters.find(({ start }) => String(start) === layoutTarget)
   const styleReference = normalizeStyleReference(doc.meta.designReference)
+  const referenceCues = referenceLayoutLabels(styleReference?.layout)
   const readReference = async event => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file || referenceBusy) return
     setReferenceBusy(true)
     try {
-      const palette = normalizeStyleReference(await extractDnaPalette(await readEditorialImage(file)))
-      if (!live.current) return
-      store.updateMeta({ designReference: palette })
-      toast(t('已提取参考配色'), 'success')
+      const reference = await extractDnaPalette(await readEditorialImage(file), true)
+      if (!live.current || store.getDoc().id !== doc.id) return
+      store.updateMeta({ designReference: normalizeStyleReference(reference) })
+      toast(t(reference.layout ? '已识别参考版式和配色' : '已提取参考配色'), 'success')
     } catch (error) { if (live.current) toast(error.message || t('参考图读取失败'), 'error') }
     finally { if (live.current) setReferenceBusy(false) }
   }
@@ -409,6 +432,51 @@ function AiSection(props) {
     : stylePreset === 'spoken' ? '语气更口语，像在跟朋友说话。'
       : stylePreset === 'shorter' ? '尽量压缩篇幅，保留信息，不删事实。' : ''
 
+  const initialBriefKey = hashBlock(`${doc.meta.title}\n${doc.text}`)
+  const savedBrief = doc.meta.initialDesignBrief?.source === initialBriefKey ? normalizeInitialDesignBrief(doc.meta.initialDesignBrief.data) : null
+  const startInitialBrief = async () => {
+    if (working || historyLoading || briefAbort.current || pending || doc.text.trim() === '') return
+    setBriefOpen(true)
+    if (savedBrief) return
+    const controller = new AbortController()
+    briefAbort.current = controller
+    setBriefRunning(true)
+    try {
+      const value = await callHostStream('initialDesignBrief', { title: doc.meta.title, text: doc.text }, { timeoutMs: 145000, signal: controller.signal })
+      if (!live.current || controller.signal.aborted) return
+      const current = store.getDoc()
+      if (current.id !== doc.id || current.text !== doc.text || current.meta.title !== doc.meta.title) throw new Error(t('草稿在生成期间有改动，请重新生成'))
+      const brief = normalizeInitialDesignBrief(value)
+      if (!brief) throw new Error(t('模型没有返回完整提案，请重新拟方案。'))
+      store.updateMeta({ initialDesignBrief: { source: initialBriefKey, data: brief } }, { history: false })
+    } catch (error) {
+      if (!controller.signal.aborted && live.current) toast(t(error.message || '初始设计提案失败'), 'error')
+    } finally {
+      briefAbort.current = null
+      if (live.current) setBriefRunning(false)
+    }
+  }
+  React.useEffect(() => {
+    const request = props.initialDesignRequest
+    if (!visible || historyLoading || request?.id !== doc.id || request === handledBriefRequest.current) return
+    handledBriefRequest.current = request
+    startInitialBrief()
+  }, [props.initialDesignRequest, doc.id, historyLoading, visible])
+
+  const lockedLayoutIndexes = () => {
+    const locked = []
+    const sections = []
+    sourceBlocks.forEach((block, index) => {
+      if (block.type === 'heading') {
+        const level = block.level ?? 2
+        while (sections.at(-1)?.level >= level) sections.pop()
+        sections.push({ level, pinned: pinnedSections.includes(sectionKey(block)) })
+      }
+      if (isLockedBlock(block) || (sections.length === 0 ? pinnedSections.includes('intro') : sections.some(item => item.pinned))) locked.push(index + 1)
+    })
+    return locked
+  }
+
   const send = async (override, layoutRequested = false, settings = {}) => {
     const instruction = String(override ?? input).trim()
     if (instruction === '' || busy) return
@@ -428,23 +496,12 @@ function AiSection(props) {
     if (!layoutOnly && scopeLocked) { toast(t('改写范围里有锁定段落，先在预览里解锁')); return }
     if (!layoutOnly && effectiveScope === null && documentLocked) { toast(t('全文里有锁定段落，先解锁或只改选中段/本节')); return }
     const selectionLines = layoutOnly ? null : scopeLines
-    const lockedBlocks = []
-    if (layoutOnly) {
-      const sections = []
-      for (const [index, block] of sourceBlocks.entries()) {
-        if (block.type === 'heading') {
-          const level = block.level ?? 2
-          while (sections.at(-1)?.level >= level) sections.pop()
-          sections.push({ level, pinned: pinnedSections.includes(sectionKey(block)) })
-        }
-        if (isLockedBlock(block) || (sections.length === 0 ? pinnedSections.includes('intro') : sections.some(item => item.pinned))) lockedBlocks.push(index + 1)
-      }
-    }
+    const lockedBlocks = layoutOnly ? lockedLayoutIndexes() : []
     const thisSection = settings.section || (layoutOnly && /本节|这一节|当前(?:小节|章节)|this section/i.test(instruction))
     const selectedScope = thisSection && sectionRange[1] >= sectionRange[0]
       ? { start: sectionRange[0] + 1, end: sectionRange[1] + 1 } : undefined
     const chapterScope = layoutChapter ? { start: layoutChapter.start, end: layoutChapter.end } : undefined
-    const layoutScope = layoutOnly ? settings.range
+    const layoutScope = layoutOnly && settings.initial !== true ? settings.range
       ?? (settings.section ? selectedScope : chapterScope ?? (layoutTarget === null ? inheritedScope ?? selectedScope : undefined)) : undefined
     if (layoutScope && lockedBlocks.filter(index => index >= layoutScope.start && index <= layoutScope.end).length === layoutScope.end - layoutScope.start + 1) {
       toast(t('所选章节已锁定，请先解锁版式。'), 'error')
@@ -511,7 +568,7 @@ function AiSection(props) {
             .slice(-6).map(({ role, content }) => ({ role, content })),
           styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
           styleMemory: memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction),
-          mode: layoutScope || refiningPreview ? 'refine' : fresh ? 'fresh' : 'refine',
+          mode: layoutScope || refiningPreview ? 'refine' : fresh || settings.initial ? 'fresh' : 'refine',
           ...(layoutOnly ? { imageHints, layoutScope, lockedBlocks, styleReference,
             visual: settings.poster ? 'poster' : describesArtwork(instruction) ? 'illustration' : undefined,
             variation: settings.variation === true } : {}),
@@ -553,41 +610,20 @@ function AiSection(props) {
 
       // Design-only changes are reversible and are the point of the AI flow:
       // apply them immediately instead of hiding the result behind a confirm card.
-      if (!layoutOnly && selectionLines === null && nextDesign !== undefined && nextText === undefined && nextMeta === undefined) {
-        if (typeof takeSnapshot === 'function') {
-          try { await takeSnapshot('before-ai') } catch { /* snapshot is best-effort; never block the design */ }
-        }
-        const latest = store.getDoc()
-        if (latest.id !== current.id || latest.text !== sentText || latest.design !== current.design) throw new Error(t('草稿在生成期间有改动，请重新生成'))
-        store.updateDoc(state => ({ ...state, design: nextDesign }))
-        setFresh(false)
-        appendStyleEvent({ docId: current.id, type: 'accepted', instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
-        const appliedName = composeDesign(nextDesign).themeName
-        appendMessage({
-          role: 'assistant',
-          content: value.reply || t('已重新设计版式'),
-          applied: [t('版式')],
-          canUndo: true,
-          model: value.model?.model ?? '',
-          parseError: value.parseError === true,
-        })
-        toast(t('已应用 AI 版式：{name}', { name: t(appliedName) }), 'success')
-        return
-      }
-
       const changes = []
       if (nextText !== undefined) changes.push(t('正文'))
       if (nextDesign !== undefined) changes.push(t('版式'))
       if (nextMeta !== undefined) changes.push(t('标题/摘要'))
 
       if (nextText !== undefined || nextDesign !== undefined || nextMeta !== undefined) {
+        const layoutProposal = nextDesign !== undefined && (layoutOnly || (nextText === undefined && nextMeta === undefined))
         const proposal = {
           instruction,
           design: nextDesign,
           reply: selectionLines === null ? (value.reply || t('已修改')) : (value.reply ? `${scopeMode === 'section' ? t('已改写本节') : t('已改写选中段落')}。${value.reply}` : (scopeMode === 'section' ? t('已改写本节') : t('已改写选中段落'))),
           model: value.model?.model ?? '',
           parseError: value.parseError === true,
-          layoutOnly,
+          layoutOnly: layoutProposal,
           layoutScope,
           poster: settings.poster === true,
           skippedComponents: value.skippedComponents ?? 0,
@@ -596,7 +632,7 @@ function AiSection(props) {
           usedThumbnails: value.usedThumbnails,
           changes,
         }
-        if (layoutOnly && nextDesign !== undefined) {
+        if (layoutProposal) {
           store.setAiLayouts(current, revising && doc.aiLayouts?.first
             ? { first: doc.aiLayouts.first, second: proposal }
             : { first: proposal })
@@ -606,6 +642,7 @@ function AiSection(props) {
             text: nextText, meta: nextMeta, diff: nextText === undefined ? [] : diffTextLines(sentText, nextText) })
         }
         appendMessage({ role: 'assistant', content: proposal.reply, model: proposal.model, parseError: proposal.parseError })
+        return true
       } else {
         const designRequest = layoutOnly || /设计|版式|排版|风格|海报|画册|杂志|创意|审美|模板|好看|丑/.test(instruction)
         appendMessage({
@@ -642,10 +679,105 @@ function AiSection(props) {
   }
 
   const submit = () => canRefinePreview ? send(input, true, { refinePreview: true }) : send(input, layoutChapter !== undefined)
+  const confirmInitialBrief = async answers => {
+    if (!savedBrief || busy) return
+    const details = savedBrief.questions.flatMap(({ question }, index) => answers[index]?.trim() ? [`${question} ${answers[index].trim()}`] : [])
+    const instruction = ['按用户确认的初始方案只做排版，保留原文与已有图片。', savedBrief.direction, ...details].join('\n')
+    if (await send(instruction, true, { initial: true })) {
+      if (store.getDoc().id !== doc.id) return
+      store.updateMeta({ initialDesignOffer: false, initialDesignClosed: true }, { history: false })
+      setBriefOpen(false)
+    }
+  }
+
+  const runAudit = async () => {
+    if (!activeSuggestion?.design || busy || visualAbort.current || (activeSuggestion.layoutOnly && layoutChoice === 'current')) return
+    const base = store.getDoc()
+    const controller = new AbortController()
+    visualAbort.current = controller
+    const { signal } = controller
+    let candidate = activeSuggestion
+    let layouts = base.aiLayouts
+    let selected = layoutChoice
+    let round = Number.isInteger(candidate.visualRound) ? candidate.visualRound : 0
+    const lockedBlocks = lockedLayoutIndexes()
+    const checkSource = () => {
+      signal.throwIfAborted()
+      const current = store.getDoc()
+      if (!live.current || current.id !== base.id || !sameLayoutSource(base, current)) throw new Error(t('草稿在生成期间有改动，请重新生成'))
+    }
+    const keepCandidate = revision => {
+      if (!candidate.layoutOnly) { setRewrite(candidate); return }
+      if (revision) selected = 'second'
+      layouts = { ...layouts, [selected]: candidate }
+      store.setAiLayouts(base, layouts)
+      if (revision) setLayoutChoice(selected)
+    }
+    try {
+      for (let count = 0; count < 3; count++) {
+        checkSource()
+        const previous = normalizeVisualAudit(candidate.visualAudit)
+        const needsRevision = visualAuditNeedsRevision(previous)
+        if (needsRevision) {
+          setVisualProgress({ phase: 'revision', round: round + 1 })
+          const fixes = normalizeVisualAudit(candidate.visualAudit).flatMap(review => review?.fixes ?? []).map(text => `- ${text}`).join('\n')
+          const revised = await callHostStream('aiEditStream', {
+            draftId: base.id, text: candidate.text ?? base.text, purpose: 'layout', mode: 'refine',
+            instruction: `按以下视觉评审意见修订本版。保留标题、原文、已上传图片和锁定范围。先解决影响阅读的问题。只修改与意见直接相关的字段，原有同级标题统一处理。\n${fixes}`,
+            design: candidate.design, meta: { title: candidate.meta?.title ?? base.meta.title, author: base.meta.author, digest: candidate.meta?.digest ?? base.meta.digest },
+            layoutScope: candidate.layoutScope, lockedBlocks, styleReference, styleGuide: base.meta.styleGuide, adjustArtworkPlacement: true,
+          }, { timeoutMs: 150000, signal })
+          checkSource()
+          if (!revised?.design?.custom || JSON.stringify(revised.design) === JSON.stringify(candidate.design)) {
+            throw new Error(t('模型没有交付新版式，当前方案仍待通过审计。'))
+          }
+          candidate = { ...candidate, design: { custom: revised.design.custom, overrides: revised.design.overrides ?? {} },
+            reply: revised.reply || candidate.reply, model: revised.model?.model ?? candidate.model, visualAudit: undefined }
+          keepCandidate(true)
+        }
+        const sameSheet = count === 0 && !needsRevision && previous.some(Boolean) && previous.includes(null)
+          && visualSheet?.design === candidate.design && visualSheet.docId === base.id && visualSheet.source === (candidate.text ?? base.text)
+        const reviewerIds = sameSheet ? VISUAL_AUDIT_REVIEWERS.filter((_, index) => previous[index] === null).map(({ id }) => id) : undefined
+        if (!sameSheet) round++
+        setVisualProgress({ phase: 'review', round, missing: reviewerIds?.length })
+        if (!sameSheet) setVisualSheet(null)
+        const sheet = sameSheet ? visualSheet : await makeVisualAuditSheet(base, candidate, expandImageRefs, { date: formatDate(base.updatedAt), signal })
+        checkSource()
+        if (!sameSheet) setVisualSheet({ ...sheet, design: candidate.design, docId: base.id, source: candidate.text ?? base.text })
+        const result = await callHostStream('visualAudit', { code: sheet.code, image: sheet.dataUrl.split(',')[1], reviewerIds }, { timeoutMs: 145000, signal })
+        checkSource()
+        const returned = Array.isArray(result?.reviews) ? result.reviews : []
+        const reviews = normalizeVisualAudit([...(sameSheet ? previous.filter(Boolean) : []), ...returned]).filter(Boolean)
+        candidate = { ...candidate, visualAudit: reviews, visualRound: round }
+        keepCandidate(false)
+        if (reviews.length < VISUAL_AUDIT_REVIEWERS.length && !visualAuditNeedsRevision(reviews)) {
+          toast(t('评审结果不齐。请用支持图片输入的模型重试审美审计。'), 'error')
+          break
+        }
+        const scores = reviews.map(review => review.score).join(' / ')
+        appendMessage({ role: 'assistant', notice: true,
+          content: t('审美审计第 {round} 轮 · {scores}', { round, scores }) })
+        if (visualAuditPassed(reviews)) { toast(t('三位评审均高于 8 分，可以应用版式。'), 'success'); break }
+      }
+    } catch (error) {
+      if (!signal.aborted && live.current) toast(t(error.message || '审美审计失败'), 'error')
+    } finally {
+      visualAbort.current = null
+      if (live.current) setVisualProgress(null)
+    }
+  }
+
+  const reviewCard = activeSuggestion?.design && (!activeSuggestion.layoutOnly || layoutChoice !== 'current')
+    ? h(VisualAuditCard, { proposal: activeSuggestion, busy, progress: visualProgress, onReview: runAudit,
+      onCancel: () => visualAbort.current?.abort(), onDownload: visualSheet?.design === activeSuggestion.design ? () => {
+        const bytes = Uint8Array.from(atob(visualSheet.dataUrl.split(',')[1]), char => char.charCodeAt(0))
+        downloadFile('wechat-visual-audit.jpg', bytes, 'image/jpeg')
+      } : null }) : null
 
   const applyPending = async () => {
     const pending = activeSuggestion
     if (pending === null || (pending.layoutOnly && layoutChoice === 'current')) return
+    if (pending.design && !visualAuditPassed(pending.visualAudit)) return
     if (typeof takeSnapshot === 'function') {
       try { await takeSnapshot('before-ai') } catch { /* snapshot is best-effort */ }
     }
@@ -715,6 +847,7 @@ function AiSection(props) {
       handoff.lockedBlocks.length ? `保留这些锁定正文块的编排：${handoff.lockedBlocks.join('、')}。` : '',
       handoff.refine ? `沿用当前版式和范围外的组件。当前版式 JSON 为 ${JSON.stringify(designArtworkBrief(handoff.design))}。` : '',
       handoff.styleReference ? `参考图配色：${[handoff.styleReference.background, handoff.styleReference.accent, ...handoff.styleReference.palette].filter(Boolean).join('、')}。` : '',
+      handoff.styleReference?.layoutEnabled ? `参考图版式：${referenceLayoutLabels(handoff.styleReference.layout).join('、')}。按原稿的篇幅和内容选择适用的版式。` : '',
       `排版要求\n${handoff.instruction}`,
       `原稿 Markdown\n${doc.text}`,
     ].filter(Boolean).join('\n\n')
@@ -730,6 +863,12 @@ function AiSection(props) {
       h('span', null, t('AI 对话修改')),
       h('span', { className: 'ws-badge' }, working ? t('修改中') : t('走当前默认模型')),
     ),
+    pending === null && doc.text.trim() !== '' && !doc.meta.initialDesignClosed ? (
+      briefOpen ? h(InitialDesignCard, { key: initialBriefKey, brief: savedBrief, working: briefRunning, busy,
+        onStart: startInitialBrief, onConfirm: confirmInitialBrief,
+        onSkip: () => { briefAbort.current?.abort(); setBriefOpen(false); store.updateMeta({ initialDesignClosed: true }, { history: false }) } })
+        : h(Button, { icon: 'sparkles', variant: 'ghost', disabled: busy, onClick: startInitialBrief }, t('拟初始方案'))
+    ) : null,
     historyError ? h('p', { className: 'ws-hint danger', role: 'status' }, t('对话记录未能写入或读取，可先复制当前消息。')) : null,
     historyLoading ? h('p', { className: 'ws-hint', role: 'status' }, t('正在读取对话记录…'))
       : messages.length === 0
@@ -794,7 +933,8 @@ function AiSection(props) {
       h('div', { className: 'ws-row' },
         h(Button, { variant: 'primary', disabled: busy || (pending !== null && !canRefinePreview) || input.trim() === '', onClick: submit },
           busy ? t('修改中…') : canRefinePreview ? t('继续改这版') : t('发送')),
-        h(Button, { icon: 'palette', disabled: busy || pending !== null || doc.text.trim() === '', onClick: () => send(input.trim() || t('按内容重新精排'), true) }, t('只排版')),
+        h(Button, { icon: 'palette', disabled: busy || referenceBusy || pending !== null || doc.text.trim() === '',
+          onClick: () => send(input.trim() || t(styleReference?.layoutEnabled ? '按参考图的结构和配色排版，保留原稿文字' : '按内容重新精排'), true) }, t('只排版')),
         h(Button, { icon: 'image', disabled: busy || pending !== null || hasLockedLayout || layoutChapter !== undefined || doc.text.trim() === '', onClick: () => send(input.trim() || t('做成插画海报，配色和构图贴合文章'), true, { poster: true }) }, t('海报插画')),
         selectedEntry !== undefined ? h(Button, { disabled: busy || pending !== null, onClick: () => send(input.trim() || t('重排本节，让标题、正文和配图区分清楚'), true, { section: true }) }, t('重排本节')) : null,
         selectedEntry !== undefined ? h(Button, { variant: 'ghost', disabled: busy, onClick: lockLayout }, pinnedSections.includes(activeSectionKey) ? t('解锁本节版式') : t('锁定本节版式')) : null,
@@ -812,11 +952,16 @@ function AiSection(props) {
         h('input', { type: 'file', ref: referenceInput, accept: EDITORIAL_IMAGE_TYPES, onChange: readReference, hidden: true }),
         h(Button, { icon: 'image', disabled: busy || referenceBusy, onClick: () => referenceInput.current?.click() },
           t(referenceBusy ? '读取中…' : styleReference ? '替换风格参考图' : '上传风格参考图')),
-        styleReference ? h('div', { className: 'ws-reference', role: 'status' },
+        styleReference ? h('div', { className: 'ws-reference' },
           h('div', { className: 'ws-reference-colors' }, [...new Set([styleReference.background, styleReference.accent, ...styleReference.palette].filter(Boolean))]
             .map(color => h('span', { key: color, style: { backgroundColor: color }, title: color, 'aria-label': color }))),
-          h('span', { className: 'ws-hint' }, t('模型仅接收配色')),
+          h('span', { className: 'ws-hint' }, t('参考图在本机分析')),
           h('button', { type: 'button', className: 'ws-link', disabled: busy, onClick: () => store.updateMeta({ designReference: null }) }, t('移除参考')),
+          referenceCues.length > 0 ? h('div', { className: 'ws-reference-layout' },
+            h(Toggle, { label: t('参考版式结构'), checked: styleReference.layoutEnabled, disabled: busy || referenceBusy,
+              onChange: layoutEnabled => store.updateMeta({ designReference: { ...styleReference, layoutEnabled } }) }),
+            h('p', { className: 'ws-hint' }, referenceCues.map(label => t(label)).join(' · ')),
+          ) : h('p', { className: 'ws-hint ws-reference-layout' }, t('已提取配色。带标题和正文的整页截图能提供更多版式线索。')),
         ) : null,
       ),
     ),
@@ -832,6 +977,7 @@ function AiSection(props) {
         h('div', { className: 'ws-row', role: 'group', 'aria-label': t('对比版式') },
           [['current', t('当前')], ['first', t('方案 A')], ...(alternate ? [['second', t('方案 B')]] : [])].map(([key, label]) => h('button', {
             key, type: 'button', className: 'ws-chip' + (layoutChoice === key ? ' on' : ''), 'aria-pressed': layoutChoice === key,
+            disabled: visualProgress !== null,
             onClick: () => setLayoutChoice(key),
           }, label))),
         layoutChoice === 'current' ? null : h('div', { className: 'ws-layout-description' },
@@ -851,8 +997,9 @@ function AiSection(props) {
             send(`在当前方案上修整以下版式。保留标题、正文、图片及锁定范围。\n${notes.join('\n')}`, true, { refinePreview: true })
           },
         }),
+        reviewCard,
         h('div', { className: 'ws-row' },
-          h(Button, { variant: 'primary', disabled: busy || layoutChoice === 'current', onClick: applyPending }, t('应用所选版式')),
+          h(Button, { variant: 'primary', disabled: busy || layoutChoice === 'current' || !visualAuditPassed(activeSuggestion.visualAudit), onClick: applyPending }, t('应用所选版式')),
           h(Button, { variant: 'ghost', disabled: busy, onClick: () => send(pending.instruction, true, {
             variation: true, range: pending.layoutScope, poster: pending.poster,
           }) }, t('再生成一版')),
@@ -885,9 +1032,10 @@ function AiSection(props) {
             return t(pending.design.custom?.name || 'AI 自定义')
           })() }))
           : null,
+        reviewCard,
         h('div', { className: 'ws-row' },
-          h(Button, { variant: 'primary', onClick: applyPending }, t('应用修改')),
-          h(Button, { variant: 'ghost', onClick: discardPending }, t('放弃')),
+          h(Button, { variant: 'primary', disabled: busy || (pending.design && !visualAuditPassed(pending.visualAudit)), onClick: applyPending }, t('应用修改')),
+          h(Button, { variant: 'ghost', disabled: busy, onClick: discardPending }, t('放弃')),
         ),
       )
       : null,
@@ -968,17 +1116,70 @@ function loadDnaPresets() {
   }
 }
 
-/** Extract a background/accent palette from a reference screenshot. */
-function extractDnaPalette(dataUrl) {
+function InitialDesignCard({ brief, working, busy, onStart, onConfirm, onSkip }) {
+  const [answers, setAnswers] = React.useState({})
+  const setAnswer = (index, value) => setAnswers(current => ({ ...current, [index]: value }))
+  return h('section', { className: 'ws-visual-audit ws-initial-design', 'aria-label': t('初始排版提案') },
+    h('div', { className: 'ws-card-head' }, h(Icon, { name: 'sparkles', size: 14 }), h('strong', null, t('初始排版提案'))),
+    working ? h('p', { className: 'ws-hint', role: 'status' }, t('AI 正在读稿并拟定方案…')) : null,
+    brief ? h(React.Fragment, null,
+      h('p', { className: 'ws-initial-direction' }, brief.direction),
+      ...brief.questions.map(({ question, options }, index) => h('div', { key: question, className: 'ws-initial-question' },
+        h('label', { htmlFor: `ws-initial-answer-${index}` }, question),
+        h('div', { className: 'ws-chips' }, options.map(option => h('button', { type: 'button', key: option,
+          className: 'ws-chip' + (answers[index] === option ? ' on' : ''), 'aria-pressed': answers[index] === option, disabled: busy,
+          onClick: () => setAnswer(index, answers[index] === option ? '' : option) }, option))),
+        h('input', { className: 'ws-input', id: `ws-initial-answer-${index}`, value: answers[index] ?? '', maxLength: 220, disabled: busy,
+          placeholder: t('也可填写自己的要求'), onChange: event => setAnswer(index, event.target.value) }),
+      )),
+    ) : null,
+    h('div', { className: 'ws-row' },
+      brief ? h(Button, { variant: 'primary', disabled: busy, onClick: () => onConfirm(answers) }, t('确认方案并排版'))
+        : !working ? h(Button, { variant: 'primary', disabled: busy, onClick: onStart }, t('重新拟方案')) : null,
+      h(Button, { variant: 'ghost', onClick: onSkip, disabled: busy && !working }, t('跳过提案')),
+    ),
+  )
+}
+
+function VisualAuditCard({ proposal, busy, progress, onReview, onCancel, onDownload }) {
+  const reviews = normalizeVisualAudit(proposal.visualAudit)
+  const passed = visualAuditPassed(reviews)
+  const begun = proposal.visualRound > 0
+  return h('section', { className: 'ws-visual-audit', 'aria-label': t('视觉审美审计') },
+    h('div', { className: 'ws-card-head' }, h(Icon, { name: 'sparkles', size: 14 }),
+      h('strong', null, t('视觉审美审计')),
+      begun ? h('span', { className: 'ws-badge' + (passed ? ' ok' : '') }, t(passed ? '已通过' : '待通过')) : null),
+    progress ? h('p', { className: 'ws-hint', role: 'status' }, t(progress.phase === 'revision' ? '按评审意见修订第 {round} 版…'
+      : progress.missing ? '第 {round} 轮 · 补齐 {missing} 位评审…' : '第 {round} 轮 · 三位评审查看手机预览…', progress)) : null,
+    begun ? h('ul', { className: 'ws-visual-reviews' }, VISUAL_AUDIT_REVIEWERS.map(({ id, title }, index) => {
+      const review = reviews[index]
+      return h('li', { key: id },
+        h('div', null, h('strong', null, t(title)), h('span', null, review ? `${review.score} / 10` : t('评审未返回'))),
+        review ? h('p', null, review.summary) : null,
+        review?.fixes.length ? h('ul', null, review.fixes.map((fix, index) => h('li', { key: index }, fix))) : null,
+      )
+    })) : h('p', { className: 'ws-hint' }, t('审计会把手机预览图发给评审模型。三位独立评审都高于 8 分，才可应用版式。')),
+    h('div', { className: 'ws-row' },
+      progress ? h(Button, { onClick: onCancel }, t('停止审计'))
+        : !passed ? h(Button, { variant: 'primary', disabled: busy, onClick: onReview }, t(begun ? '继续修订与审计' : '开始审美审计')) : null,
+      onDownload ? h(Button, { variant: 'ghost', onClick: onDownload }, t('保存审计图')) : null,
+    ),
+  )
+}
+
+/** Sample the palette and, for layout references, the visible page geometry. */
+function extractDnaPalette(dataUrl, includeLayout = false) {
   return loadImage(dataUrl).then(image => {
     const canvas = document.createElement('canvas')
-    const size = 96
-    canvas.width = size
-    canvas.height = size
+    const scale = Math.min(1, 160 / image.width, 640 / image.height)
+    canvas.width = includeLayout ? Math.max(1, Math.round(image.width * scale)) : 96
+    canvas.height = includeLayout ? Math.max(1, Math.round(image.height * scale)) : 96
     const context = canvas.getContext('2d', { willReadFrequently: true })
     if (context === null) throw new Error(t('当前环境无法读取参考图'))
-    context.drawImage(image, 0, 0, size, size)
-    return paletteFromPixels(context.getImageData(0, 0, size, size).data)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+    const colors = paletteFromPixels(pixels)
+    return includeLayout ? { ...colors, layout: analyzeReferenceLayout(pixels, canvas.width, canvas.height, colors.background) } : colors
   })
 }
 
@@ -1502,11 +1703,27 @@ function ArtworkPlacementControls({ item, positions, onChange, page = false, bac
   )
 }
 
+function LocalArtworkUpload({ label, onLoad, toast }) {
+  const input = React.useRef(null)
+  const [busy, setBusy] = React.useState(false)
+  const read = async event => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || busy) return
+    setBusy(true)
+    try { onLoad(await loadArtworkImage(file)) }
+    catch (error) { toast(error.message || t('装饰图片读取失败'), 'error') }
+    finally { setBusy(false) }
+  }
+  return h(React.Fragment, null,
+    h('input', { ref: input, type: 'file', accept: EDITORIAL_IMAGE_TYPES, hidden: true, onChange: read }),
+    h(Button, { icon: 'image', disabled: busy, onClick: () => input.current?.click() }, t(busy ? '读取中…' : label)),
+  )
+}
+
 function DecorSection(props) {
   const { store, design, toast } = props
   const [artworkSlot, setArtworkSlot] = React.useState('page')
-  const [uploadingArtwork, setUploadingArtwork] = React.useState(false)
-  const artworkInput = React.useRef(null)
   const set = (patch) => store.updateDesign(current => ({ ...current, overrides: { ...(current.overrides ?? {}), ...patch } }))
   const resetDecor = () => {
     store.updateDesign(current => withoutOverrideKeys(current, DECOR_OVERRIDE_KEYS))
@@ -1515,6 +1732,7 @@ function DecorSection(props) {
   const surface = design.surface ?? { bg: design.themeBg, pattern: 'none', ornament: 'none' }
   const bgValue = surface.bg === design.themeBg ? '' : surface.bg
   const blueprint = design.blueprint
+  const openingArtwork = blueprint?.cover?.enabled ? blueprint.cover.artwork : null
   const drawingSlots = ARTICLE_ARTWORK_SLOTS.flatMap(key => blueprint?.artwork?.[key]
     ? [{ key, label: t(ARTICLE_ARTWORK_LABELS[key]), ...blueprint.artwork[key] }] : [])
   const hasDrawnBackground = drawingSlots.some(item => item.position === 'background')
@@ -1534,21 +1752,27 @@ function DecorSection(props) {
     else placements[slot] = normalizeArtworkPlacement({ ...placements[slot], artwork }, slot === 'page')
     return { ...current, custom: { ...custom, blueprint: { ...custom.blueprint, artwork: placements } } }
   })
-  const uploadArtwork = async event => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file || uploadingArtwork) return
-    const draftId = store.doc.id
-    setUploadingArtwork(true)
-    try {
-      const artwork = await loadArtworkImage(file)
-      if (store.getDoc().id !== draftId) return
-      changeArtwork(artworkSlot, artwork)
-      toast(t('已添加装饰图片'), 'success')
-    } catch (error) { toast(error.message || t('装饰图片读取失败'), 'error') }
-    finally { setUploadingArtwork(false) }
+  const changeOpeningArtwork = artwork => {
+    if (store.getDoc().id !== store.doc.id) return
+    store.updateDesign(current => {
+      const custom = normalizeCustomDesign(customDesignFromLegacy(current))
+      const { artwork: oldArtwork, ...cover } = custom.blueprint.cover
+      const next = artwork === null ? cover : { ...cover, enabled: true, style: cover.enabled ? cover.style : 'magazine', image: 'none', artwork }
+      return { ...current, custom: { ...custom, blueprint: { ...custom.blueprint, cover: next } } }
+    })
+    toast(t(artwork ? '已换成你上传的开篇封面' : '已移除开篇图片'), 'success')
   }
   return h('div', { className: 'ws-sections' },
+    h('div', { className: 'ws-group' },
+      h('div', { className: 'ws-group-head' }, h('span', null, t('文章开篇封面'))),
+      h('p', { className: 'ws-hint' }, t('放在正文开头，标题仍可选中与复制。')),
+      openingArtwork ? h('div', { className: 'ws-artwork-row' },
+        h('img', { src: renderArtworkPng(openingArtwork, { width: 128 })?.dataUrl, alt: t('开篇图片预览') })) : null,
+      h('div', { className: 'ws-row' },
+        h(LocalArtworkUpload, { label: openingArtwork ? '替换开篇封面' : '上传开篇封面', onLoad: changeOpeningArtwork, toast }),
+        openingArtwork ? h(Button, { variant: 'ghost', onClick: () => changeOpeningArtwork(null) }, t('移除开篇图片')) : null,
+      ),
+    ),
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('背景与图形'))),
       h('div', { className: 'ws-bg-row' },
@@ -1577,11 +1801,13 @@ function DecorSection(props) {
       h('div', { className: 'ws-group-head' }, h('span', null, t('文章插画'))),
       h('label', { className: 'ws-field' },
         h('span', { className: 'ws-field-label' }, t('装饰图片位置')),
-        h('select', { className: 'ws-input', value: artworkSlot, disabled: uploadingArtwork, onChange: event => setArtworkSlot(event.target.value) },
+        h('select', { className: 'ws-input', value: artworkSlot, onChange: event => setArtworkSlot(event.target.value) },
           ARTICLE_ARTWORK_SLOTS.map(key => h('option', { key, value: key }, t(ARTICLE_ARTWORK_LABELS[key]))))),
-      h('input', { ref: artworkInput, type: 'file', accept: EDITORIAL_IMAGE_TYPES, hidden: true, onChange: uploadArtwork }),
-      h(Button, { icon: 'image', disabled: uploadingArtwork, onClick: () => artworkInput.current?.click() },
-        t(uploadingArtwork ? '读取中…' : blueprint?.artwork?.[artworkSlot] ? '替换装饰图片' : '上传装饰图片')),
+      h(LocalArtworkUpload, { label: blueprint?.artwork?.[artworkSlot] ? '替换装饰图片' : '上传装饰图片', toast, onLoad: artwork => {
+        if (store.getDoc().id !== store.doc.id) return
+        changeArtwork(artworkSlot, artwork)
+        toast(t('已添加装饰图片'), 'success')
+      } }),
       drawingSlots.map(item => {
         const { key, label, artwork } = item
         const positions = key === 'page' ? [['background', '整页背景'], ['before', '页首插图'], ['after', '页尾插图']]
@@ -1663,13 +1889,36 @@ function DecorSection(props) {
 const DRAFT_PROOF_LABELS = {
   missing: '微信少返回了这一篇', title: '标题有变化', text: '正文文字有变化', images: '配图有变化',
   backgrounds: '背景图有变化', placement: '背景图的位置、尺寸或平铺有变化', structure: '分栏或表格有变化', cover: '封面素材有变化',
+  'cover-unverified': '微信封面暂未核对成功',
   author: '作者有变化', digest: '摘要有变化', source: '原文链接有变化', comments: '评论设置有变化',
 }
 
-async function readWechatDraftForProof(mediaId) {
+async function draftCoverSample(dataUrl) {
+  try {
+    const image = await loadImage(dataUrl)
+    const canvas = document.createElement('canvas')
+    canvas.width = DRAFT_COVER_SAMPLE_WIDTH
+    canvas.height = DRAFT_COVER_SAMPLE_HEIGHT
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (ctx === null) return undefined
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return encodeDraftCoverSample(ctx.getImageData(0, 0, canvas.width, canvas.height).data)
+  } catch { return undefined }
+}
+
+async function readWechatDraftForProof(mediaId, proof) {
   const value = await callHost('getDraft', { mediaId }, { timeoutMs: 60000 })
   if (!Array.isArray(value?.items)) throw new Error(t('草稿回读结果格式异常'))
-  return value.items
+  return Promise.all(value.items.map(async (item, index) => {
+    const expected = proof?.articles[index]
+    if (item.thumbMediaId || !expected?.thumbSample || !isWechatImage(item.thumbUrl) || item.thumbUrl === expected.thumbUrl) return item
+    try {
+      const { dataUrl } = await callHost('fetchRemoteImage', { url: item.thumbUrl }, { timeoutMs: 20000 })
+      return { ...item, thumbSample: await draftCoverSample(dataUrl) }
+    } catch { return item }
+  }))
 }
 
 function DraftProofDifferences({ report }) {
@@ -1685,7 +1934,7 @@ function DraftProofPanel({ result, canRead, busy, onMatched }) {
   const read = async () => {
     setState({ phase: 'reading' })
     try {
-      const items = await readWechatDraftForProof(result.mediaId)
+      const items = await readWechatDraftForProof(result.mediaId, result.proof)
       const report = compareDraftProof(result.proof, items)
       setState({ phase: 'done', report })
       if (report.ok && !result.remoteFingerprint) onMatched(fingerprintWechatDraft(items))
@@ -1748,6 +1997,7 @@ function PublishSection(props) {
   const [networkAdvanced, setNetworkAdvanced] = React.useState(false)
   const [wechatProbe, setWechatProbe] = React.useState(null)
   const [wechatBusy, setWechatBusy] = React.useState(false)
+  const networkSettingsRef = React.useRef(null)
   React.useEffect(() => {
     let cancelled = false
     callHost('networkStatus')
@@ -1772,6 +2022,10 @@ function PublishSection(props) {
   const author = doc.meta.author.trim()
   const digest = doc.meta.digest.trim() || deriveDigest(parsed.blocks)
   const coverDataUrl = doc.meta.coverDataUrl || ''
+  const hasCustomCover = doc.meta.coverCustom === true
+  const coverSource = hasCustomCover ? doc.meta.coverSource : null
+  const coverAnchor = doc.meta.coverAnchor === 0 || doc.meta.coverAnchor === 1 ? doc.meta.coverAnchor : 0.5
+  const cropChoices = doc.meta.coverCropAxis === 'x' ? ['左侧', '居中', '右侧'] : doc.meta.coverCropAxis === 'y' ? ['顶部', '居中', '底部'] : null
   const coverLayout = typeof doc.meta.coverLayout === 'string' ? doc.meta.coverLayout : 'left'
   const savedProof = savedMediaId === '' ? null : ledger.find(event => event.docId === doc.id
     && event.mediaId === savedMediaId && event.proof?.version === 1 && Array.isArray(event.proof.articles))
@@ -1780,7 +2034,8 @@ function PublishSection(props) {
   const overwriteWarning = overwriteCheck?.docId === doc.id && overwriteCheck.mediaId === savedMediaId && overwriteCheck.targetAccount === targetAccount
     ? overwriteCheck : null
   const accountBusy = configBusy || busy
-  const saveDisabled = accountBusy || hostStatus.phase === 'error' || activePreview != null
+  const networkControlsBusy = accountBusy || networkBusy || wechatBusy
+  const saveDisabled = networkControlsBusy || coverBusy || hostStatus.phase === 'error' || activePreview != null
 
   const refreshSnapshots = React.useCallback(async () => {
     try { setSnapshots(await listSnapshots(doc.id, 8)) } catch { setSnapshots([]) }
@@ -1925,27 +2180,30 @@ function PublishSection(props) {
   }, [title, design, doc.id, doc.meta.coverCustom, coverLayout])
 
   const regenerateCover = async () => {
+    setCoverBusy(true)
     try {
       const generated = await renderCover({ title, design, layout: coverLayout })
       const active = store.getDoc()
       if (active.id !== doc.id || active.design !== doc.design) return
-      store.updateMeta({ coverDataUrl: generated, coverCustom: false })
+      store.updateMeta({ coverDataUrl: generated, coverCustom: false, coverSource: null, coverAnchor: null, coverCropAxis: null })
       toast('已按新版式重绘封面')
     } catch (failure) {
       toast(failure.message || t('封面生成失败'), 'error')
+    } finally {
+      setCoverBusy(false)
     }
   }
 
-  const uploadCoverFile = async (event) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
+  const updateCoverCrop = async (file, anchor = 0.5) => {
+    if (coverBusy || accountBusy) return
     setCoverBusy(true)
     try {
-      const dataUrl = await readFileAsDataUrl(file)
-      const cropped = await cropToCover(dataUrl)
-      store.updateMeta({ coverDataUrl: cropped, coverCustom: true })
-      toast(t('已换成你上传的封面'), 'success')
+      const source = file ? (await compressImage(await readEditorialImage(file), 1280)).dataUrl : coverSource
+      const crop = await cropToCover(source, anchor)
+      const active = store.getDoc()
+      if (active.id !== doc.id || (file === null && active.meta.coverSource !== coverSource)) return
+      store.updateMeta({ coverDataUrl: crop.dataUrl, coverCustom: true, coverSource: source, coverAnchor: anchor, coverCropAxis: crop.axis })
+      toast(t(file ? '已换成你上传的封面' : '已调整封面取景'), 'success')
     } catch (failure) {
       toast(failure.message || t('封面处理失败'), 'error')
     } finally {
@@ -1981,6 +2239,7 @@ function PublishSection(props) {
     try {
       const value = await callHost('switchAccount', { id })
       makeActive(value)
+      setWechatProbe(null)
       toast(t('已切换公众号账号'), 'success')
     } catch (failure) {
       toast(failure.message || t('切换账号失败'), 'error')
@@ -2007,6 +2266,7 @@ function PublishSection(props) {
     try {
       const value = await callHost('saveAccount', { name: accountName.trim(), appId: appId.trim(), appSecret: appSecret.trim(), activate: true })
       makeActive(value)
+      setWechatProbe(null)
       setConfigOpen(false)
       setAccountName('')
       setAppId('')
@@ -2019,17 +2279,12 @@ function PublishSection(props) {
     }
   }
 
-  const testConnection = async () => {
-    setConfigBusy(true)
-    try {
-      const value = await callHost('testConnection')
-      toast(`连接成功，access_token 有效 ${Math.round((value.expiresIn ?? 7200) / 60)} 分钟`, 'success')
-    } catch (failure) {
-      if (failure?.detail?.ip) setEgress({ ip: failure.detail.ip, ms: 0 })
-      toast(localizeError(failure.code, failure.message || t('连接失败')), 'error')
-    } finally {
-      setConfigBusy(false)
-    }
+  const showNetworkSettings = () => {
+    const details = networkSettingsRef.current
+    if (!details) return
+    details.open = true
+    if (!hostStatus.externalCredentials) setNetworkAdvanced(true)
+    details.scrollIntoView?.({ block: 'nearest' })
   }
 
   const saveNetworkSettings = async () => {
@@ -2040,7 +2295,10 @@ function PublishSection(props) {
       setNetworkState({ phase: 'ready', mode, proxyUrl: typeof value?.proxyUrl === 'string' ? value.proxyUrl : '', error: '' })
       setNetworkMode(mode)
       setNetworkProxy('')
+      setEgress(null)
+      setWechatProbe(null)
       toast(t('代理设置已保存'), 'success')
+      if (hostStatus.configured) await probeWechatEgress(1)
     } catch (failure) {
       toast(localizeError(failure.code, failure.message || t('代理设置保存失败')), 'error')
     } finally {
@@ -2048,37 +2306,27 @@ function PublishSection(props) {
     }
   }
 
-  const probeWechatEgress = async () => {
+  const probeWechatEgress = async (samples = 3) => {
     setWechatBusy(true)
     try {
-      const value = await callHost('probeWechatEgress', { samples: 3 }, { timeoutMs: 60000 })
+      const value = await callHost('probeWechatEgress', { samples }, { timeoutMs: 65000 })
       setWechatProbe(value)
       if (value?.changing === true) toast(t('微信出口 IP 在变化，白名单会一直失效'), 'error')
       else if (value?.whitelisted === true) toast(t('微信接口连接正常，当前出口已在白名单'), 'success')
-      else if (Array.isArray(value?.ips) && value.ips.length > 0) toast(t('微信看到的出口 IP：{ips}', { ips: value.ips.join(' / ') }), 'success')
+      else toast(t('微信连接验证未通过，见网络与出口。'), 'error')
     } catch (failure) {
+      setWechatProbe(null)
       toast(localizeError(failure.code, failure.message || t('检测微信出口失败')), 'error')
     } finally {
       setWechatBusy(false)
     }
   }
 
-  const copyEgressIp = async () => {
-    const ip = egress?.ip
-    if (typeof ip !== 'string' || ip === '') return
-    try {
-      await navigator.clipboard.writeText(ip)
-      toast(t('已复制出口 IP'), 'success')
-    } catch {
-      toast(t('复制失败，请手动选中 IP'), 'error')
-    }
-  }
-
   const copyWechatIp = async () => {
-    const ip = Array.isArray(wechatProbe?.ips) ? wechatProbe.ips[0] : ''
-    if (typeof ip !== 'string' || ip === '') return
+    const ips = (wechatProbe?.ips ?? []).join('\n')
+    if (ips === '') return
     try {
-      await navigator.clipboard.writeText(ip)
+      await copyPlainText(ips)
       toast(t('已复制出口 IP'), 'success')
     } catch {
       toast(t('复制失败，请手动选中 IP'), 'error')
@@ -2089,7 +2337,7 @@ function PublishSection(props) {
     setNetworkBusy(true)
     setEgress(null)
     try {
-      const value = await callHost('probeNetwork', { mode: networkMode, proxyUrl: networkProxy })
+      const value = await callHost('probeNetwork')
       setEgress(value)
     } catch (failure) {
       toast(localizeError(failure.code, failure.message || t('出口检测失败')), 'error')
@@ -2104,6 +2352,7 @@ function PublishSection(props) {
       await callHost('clearConfig')
       setAccounts({ items: [], activeId: '' })
       setHostStatus({ phase: 'ready', configured: false, appIdPreview: null, message: '' })
+      setWechatProbe(null)
       toast('已清除本机保存的公众号密钥')
     } catch (failure) {
       toast(failure.message || t('清除失败'), 'error')
@@ -2214,7 +2463,7 @@ function PublishSection(props) {
         if (baseline && baseline.targetAccount !== targetAccount) throw new Error(t('切回保存草稿时使用的公众号再更新。'))
         push(t('核对微信后台草稿'), 'running')
         let items
-        try { items = await readWechatDraftForProof(savedMediaId) }
+        try { items = await readWechatDraftForProof(savedMediaId, baseline?.proof) }
         catch (failure) {
           if (failure?.code !== 'invalid-media') throw failure
           store.linkWechatDraft(doc.id, savedMediaId, '', 0)
@@ -2254,6 +2503,7 @@ function PublishSection(props) {
       push(t('检查正文与合集长度'), 'done')
 
       const transferredImages = new Map()
+      const coverProof = []
       for (const [index, { entry, prefix, designEntry, entryTitle, entryAuthor, entryDigest, tree }] of drafts.entries()) {
         rewriteImageSources(tree.nodes, transferredImages)
         const dataImages = collectDataImages(tree.nodes)
@@ -2301,6 +2551,8 @@ function PublishSection(props) {
           ? entry.meta.coverDataUrl
           : await renderCover({ title: entryTitle, design: designEntry, layout: entry.meta.coverLayout })
         const coverValue = await callHost('uploadCover', { dataUrl: cover, name: 'cover.png' }, { timeoutMs: 120000 })
+        const thumbSample = entry.meta.coverCustom === true ? await draftCoverSample(cover) : undefined
+        coverProof.push({ thumbUrl: coverValue.url, thumbSample })
         markLastDone()
 
         preparedArticles.push({
@@ -2315,7 +2567,7 @@ function PublishSection(props) {
         })
       }
 
-      const proof = createDraftProof(preparedArticles)
+      const proof = createDraftProof(preparedArticles.map((article, index) => ({ ...article, ...coverProof[index] })))
       const confirmDraftSaved = async (value, type) => {
         const { mediaId } = value
         const warnings = Array.isArray(value.warnings) ? value.warnings : []
@@ -2371,6 +2623,9 @@ function PublishSection(props) {
       toast(mode === 'publish' ? t('已提交发布，结果见下方状态') : t('已保存到公众号草稿箱'), 'success')
     } catch (failure) {
       setError({ message: failure.message || t('发布失败'), code: failure.code })
+      if (failure.code === 'ip-not-allowed') {
+        setWechatProbe({ whitelisted: false, ips: failure.detail?.ip ? [failure.detail.ip] : [] })
+      }
       toast(failure.message || t('发布失败'), 'error')
       setSteps(list => list.map((step, index) => (index === list.length - 1 && step.state === 'running' ? { ...step, state: 'error' } : step)))
     } finally {
@@ -2407,7 +2662,7 @@ function PublishSection(props) {
       overwriteWarning ? h('div', { className: 'ws-confirm ws-overwrite-check', role: 'status' },
         h('strong', null, t(overwriteWarning.report === null ? '这篇草稿缺少保存时的校样' : '微信后台草稿已有改动')),
         overwriteWarning.report && !overwriteWarning.report.ok ? h(DraftProofDifferences, { report: overwriteWarning.report }) : null,
-        overwriteWarning.otherEdits && overwriteWarning.report?.ok ? h('p', null, t('后台正文样式或 HTML 有变化。')) : null,
+        overwriteWarning.otherEdits && overwriteWarning.report?.ok ? h('p', null, t('后台正文样式、HTML 或封面链接有变化。')) : null,
         !overwriteWarning.canOverwrite ? h('p', null, t('本机准备 {expected} 篇，后台有 {actual} 篇。请另存新草稿。', overwriteWarning)) : null,
         h('div', { className: 'ws-row' },
           overwriteWarning.canOverwrite ? h(Button, { variant: 'danger', disabled: quickSaveDisabled, onClick: () => runPublish('update', overwriteWarning.fingerprint) },
@@ -2426,7 +2681,7 @@ function PublishSection(props) {
       operationDocId === doc.id && error
         ? h('div', { className: 'ws-error' },
           h('strong', null, error.message),
-          error.code === 'ip-not-allowed' ? h('p', null, t('打开公众号后台 → 设置与开发 → 基本配置 → IP白名单，加入提示里的 IP 后重试。')) : null,
+          error.code === 'ip-not-allowed' ? h(Button, { onClick: showNetworkSettings }, t('检查出口或设置固定代理')) : null,
           error.code === 'api-unauthorized' ? h('p', null, t('未认证的订阅号通常没有发布接口，改用「保存到草稿箱」或「复制 HTML」。')) : null,
           error.code === 'not-configured' ? h('p', null, t('打开「公众号与网络」完成配置。')) : null,
         )
@@ -2447,14 +2702,43 @@ function PublishSection(props) {
         )
         : null,
     ),
-    h('details', { className: 'ws-publish-settings', open: hostStatus.phase !== 'loading' && !hostStatus.configured },
+    h('section', { className: 'ws-group', 'aria-label': t('微信列表封面') },
+      h('div', { className: 'ws-group-head' }, h('span', null, t('微信列表封面')), h('span', { className: 'ws-group-note' }, '2.35:1')),
+      coverDataUrl !== ''
+        ? h('img', { className: 'ws-cover', src: coverDataUrl, alt: t('封面预览') })
+        : h('div', { className: 'ws-cover ws-cover-empty' }, t('封面生成中…')),
+      h('div', { className: 'ws-row' },
+        h(Button, { icon: 'image', onClick: () => coverInputRef.current?.click(), disabled: coverBusy || accountBusy },
+          t(coverBusy ? '处理中…' : hasCustomCover ? '替换列表封面' : '上传列表封面')),
+        h('input', { ref: coverInputRef, type: 'file', accept: EDITORIAL_IMAGE_TYPES, hidden: true, onChange: event => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) updateCoverCrop(file)
+        } }),
+        h(Button, { onClick: regenerateCover, disabled: coverBusy || accountBusy }, t('按版式重绘')),
+        coverDataUrl.startsWith('data:image/png;base64,') ? h(Button, { onClick: () => downloadPng('wechat-cover.png', coverDataUrl) }, t('下载封面'))
+          : coverDataUrl.startsWith('data:image/jpeg;base64,') ? h(Button, { onClick: () => downloadFile('wechat-cover.jpg',
+            Uint8Array.from(atob(coverDataUrl.split(',')[1]), character => character.charCodeAt(0)), 'image/jpeg') }, t('下载封面')) : null,
+      ),
+      hasCustomCover ? (coverSource && cropChoices ? h('div', { className: 'ws-chips ws-cover-layouts', role: 'group', 'aria-label': t('封面取景位置') },
+        cropChoices.map((label, index) => h('button', { key: label, type: 'button', disabled: coverBusy || accountBusy,
+          className: 'ws-chip' + (coverAnchor === index / 2 ? ' on' : ''), 'aria-pressed': coverAnchor === index / 2,
+          onClick: () => updateCoverCrop(null, index / 2),
+        }, t(label)))) : null)
+        : h('div', { className: 'ws-chips ws-cover-layouts', role: 'group', 'aria-label': t('自动封面版式') },
+          [['left', '左对齐'], ['center', '居中'], ['bottom', '底部'], ['minimal', '极简']].map(([value, label]) => h('button', {
+            key: value, type: 'button', disabled: coverBusy || accountBusy, 'aria-pressed': coverLayout === value,
+            className: 'ws-chip' + (coverLayout === value ? ' on' : ''), onClick: () => store.updateMeta({ coverLayout: value }),
+          }, t(label)))),
+    ),
+    h('details', { className: 'ws-publish-settings', ref: networkSettingsRef, open: hostStatus.phase !== 'loading' && !hostStatus.configured },
       h('summary', null, t('公众号与网络')),
       h('div', { className: 'ws-sections' },
         h('div', { className: 'ws-card' },
           h('div', { className: 'ws-card-head' },
             h(Icon, { name: 'key', size: 14 }),
             h('span', null, t('公众号配置')),
-            h('span', { className: 'ws-badge ' + (hostStatus.configured ? 'ok' : '') }, hostStatus.configured ? t('已连接') : hostStatus.phase === 'error' ? t('服务未响应') : t('未配置')),
+            h('span', { className: 'ws-badge ' + (hostStatus.configured ? 'ok' : '') }, hostStatus.configured ? t('已配置') : hostStatus.phase === 'error' ? t('服务未响应') : t('未配置')),
           ),
           hostStatus.phase === 'error'
             ? h('p', { className: 'ws-hint danger' }, hostStatus.message)
@@ -2471,9 +2755,9 @@ function PublishSection(props) {
                 h('span', { className: 'ws-account-id' }, item.appIdPreview),
                 item.active
                   ? h('span', { className: 'ws-badge ok' }, t('当前'))
-                  : h('button', { type: 'button', className: 'ws-link', disabled: accountBusy, onClick: () => switchAccount(item.id) }, t('切换')),
+                  : h('button', { type: 'button', className: 'ws-link', disabled: networkControlsBusy, onClick: () => switchAccount(item.id) }, t('切换')),
                 accounts.items.length > 1 && !item.active
-                  ? h('button', { type: 'button', className: 'ws-link danger', disabled: accountBusy, onClick: () => removeAccount(item.id) }, t('删除'))
+                  ? h('button', { type: 'button', className: 'ws-link danger', disabled: networkControlsBusy, onClick: () => removeAccount(item.id) }, t('删除'))
                   : null,
               )),
             )
@@ -2484,14 +2768,14 @@ function PublishSection(props) {
               h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppID'), h('input', { className: 'ws-input', value: appId, placeholder: t('wx 开头的一串字符'), onChange: event => setAppId(event.target.value) })),
               h('label', { className: 'ws-field' }, h('span', { className: 'ws-field-label' }, 'AppSecret'), h('input', { className: 'ws-input', type: 'password', value: appSecret, placeholder: t('32 位密钥，保存后不再显示'), onChange: event => setAppSecret(event.target.value) })),
               h('div', { className: 'ws-row' },
-                h(Button, { variant: 'primary', disabled: accountBusy || appId.trim() === '' || appSecret.trim() === '', onClick: saveConfig }, configBusy ? t('保存中…') : t('保存')),
+                h(Button, { variant: 'primary', disabled: networkControlsBusy || appId.trim() === '' || appSecret.trim() === '', onClick: saveConfig }, configBusy ? t('保存中…') : t('保存')),
                 h(Button, { onClick: () => setConfigOpen(false) }, t('取消')),
               ),
             )
             : h('div', { className: 'ws-row' },
               !hostStatus.externalCredentials ? h(Button, { variant: hostStatus.configured ? 'ghost' : 'primary', onClick: () => { setConfigOpen(true); setAccountName(''); setAppId(''); setAppSecret('') }, disabled: hostStatus.phase === 'error' }, hostStatus.configured ? t('新增账号') : t('填写密钥')) : null,
-              hostStatus.configured ? h(Button, { onClick: testConnection, disabled: configBusy }, configBusy ? t('测试中…') : t('测试连接')) : null,
-              hostStatus.configured && !hostStatus.externalCredentials ? h(Button, { onClick: clearConfig, disabled: accountBusy, variant: 'ghost' }, t('清除全部')) : null,
+              hostStatus.configured ? h(Button, { onClick: () => probeWechatEgress(1), disabled: networkControlsBusy }, wechatBusy ? t('测试中…') : t('测试连接')) : null,
+              hostStatus.configured && !hostStatus.externalCredentials ? h(Button, { onClick: clearConfig, disabled: networkControlsBusy, variant: 'ghost' }, t('清除全部')) : null,
             ),
         ),
         h('div', { className: 'ws-card' },
@@ -2500,25 +2784,25 @@ function PublishSection(props) {
             h('span', null, t('网络与出口')),
             h('span', { className: 'ws-badge ' + (networkState.mode === 'proxy' ? 'ok' : '') }, networkState.mode === 'proxy' ? t('固定代理') : t('跟随系统')),
           ),
-          h('p', { className: 'ws-hint' }, t('先获取出口 IP，加到公众号白名单，再测试连接。')),
+          h('p', { className: 'ws-hint' }, t('经常换网时，请使用有固定公网 IP 的代理。在公众号白名单中添加代理的出口 IP。')),
           networkState.phase === 'error' ? h('p', { className: 'ws-hint danger' }, networkState.error) : null,
           h('div', { className: 'ws-egress-row' },
-            h('span', { className: 'ws-egress-label' }, t('出口 IP')),
+            h('span', { className: 'ws-egress-label' }, t('普通出口 IP')),
             h('strong', { className: 'ws-egress-ip' }, egress?.ip ?? t('未检测')),
-            h(Button, { disabled: networkBusy, onClick: probeNetworkEgress }, networkBusy ? t('检测中…') : (egress === null ? t('获取出口 IP') : t('重新检测'))),
-            egress !== null ? h(Button, { onClick: copyEgressIp }, t('复制 IP')) : null,
-            egress !== null ? h(Button, { disabled: configBusy, onClick: testConnection }, configBusy ? t('测试中…') : t('测试微信连接')) : null,
+            h(Button, { disabled: networkControlsBusy, onClick: probeNetworkEgress }, egress === null ? t('获取出口 IP') : t('重新检测')),
           ),
-          h('p', { className: 'ws-hint' }, t('把出口 IP 加到公众号后台 → 设置与开发 → 基本配置 → IP白名单，然后点「测试微信连接」。')),
           h('div', { className: 'ws-row' },
-            h(Button, { disabled: wechatBusy || !hostStatus.configured, onClick: probeWechatEgress }, wechatBusy ? t('检测中…') : t('检测微信出口')),
-            wechatProbe !== null && Array.isArray(wechatProbe.ips) && wechatProbe.ips.length === 1 ? h(Button, { onClick: copyWechatIp }, t('复制微信 IP')) : null,
+            h(Button, { disabled: networkControlsBusy || !hostStatus.configured, onClick: () => probeWechatEgress() }, wechatBusy ? t('检测中…') : t('检测微信出口')),
+            wechatProbe?.ips?.length > 0 ? h(Button, { onClick: copyWechatIp }, t('复制微信 IP')) : null,
           ),
           wechatProbe !== null && Array.isArray(wechatProbe.ips) && wechatProbe.ips.length > 0
-            ? h('p', { className: 'ws-hint' }, `${t('微信看到的出口 IP')}：${wechatProbe.ips.join(' / ')}`)
+            ? h('p', { className: 'ws-hint danger' }, t('微信拒绝了出口 {ips}。把固定出口 IP 加到公众号白名单后重试。', { ips: wechatProbe.ips.join(' / ') }))
             : null,
           wechatProbe !== null && wechatProbe.changing === true
-            ? h('p', { className: 'ws-hint danger' }, t('微信出口 IP 在变化，白名单会一直失效。先把代理固定到一个出口，或在 Shadowrocket 里给微信域名指定固定节点。'))
+            ? h('p', { className: 'ws-hint danger' }, t('多次请求的出口 IP 不同，请切换到固定出口代理。'))
+            : null,
+          wechatProbe?.samples?.length > 0 && !wechatProbe.whitelisted && wechatProbe.ips?.length === 0
+            ? h('p', { className: 'ws-hint danger' }, wechatProbe.samples.find(sample => !sample.ok)?.message || t('检测微信出口失败'))
             : null,
           wechatProbe !== null && egress !== null && Array.isArray(wechatProbe.ips) && wechatProbe.ips.length > 0 && wechatProbe.ips[0] !== egress.ip
             ? h('p', { className: 'ws-hint danger' }, t('微信走的出口和普通流量不同：微信是 {wechat}，普通流量是 {general}。IP 白名单必须填微信那个。', { wechat: wechatProbe.ips[0], general: egress.ip }))
@@ -2526,18 +2810,23 @@ function PublishSection(props) {
           wechatProbe !== null && wechatProbe.whitelisted === true
             ? h('p', { className: 'ws-hint' }, t('微信接口已能正常调用，当前出口已在白名单。'))
             : null,
-          !hostStatus.externalCredentials ? h('button', {
-            type: 'button',
-            className: 'ws-link',
-            onClick: () => setNetworkAdvanced(value => !value),
-          }, networkAdvanced ? t('收起高级设置') : t('网络高级设置（自定义代理）')) : null,
+          hostStatus.externalCredentials
+            ? h('p', { className: 'ws-hint' }, t('在 ZCode「插件市场 → 个人 → 公众号排版 → 配置」填写「微信固定出口代理」，再重新打开工作台。'))
+            : h('button', {
+              type: 'button',
+              className: 'ws-link',
+              'aria-expanded': networkAdvanced,
+              onClick: () => setNetworkAdvanced(value => !value),
+            }, networkAdvanced ? t('收起固定出口设置') : t('设置固定出口代理')),
           networkAdvanced
             ? h('div', { className: 'ws-advanced' },
               h('div', { className: 'ws-device-switch' },
-                [['system', t('跟随系统')], ['proxy', t('自定义代理')]].map(([value, label]) => h('button', {
+                [['system', t('跟随系统')], ['proxy', t('固定代理')]].map(([value, label]) => h('button', {
                   key: value,
                   type: 'button',
                   className: 'ws-device-btn' + (networkMode === value ? ' on' : ''),
+                  disabled: networkControlsBusy,
+                  'aria-pressed': networkMode === value,
                   onClick: () => setNetworkMode(value),
                 }, label)),
               ),
@@ -2546,6 +2835,8 @@ function PublishSection(props) {
                   h('span', { className: 'ws-field-label' }, t('代理地址')),
                   h('input', {
                     className: 'ws-input',
+                    type: 'password',
+                    autoComplete: 'off',
                     value: networkProxy,
                     placeholder: networkState.proxyUrl || 'http://127.0.0.1:7890',
                     onChange: event => setNetworkProxy(event.target.value),
@@ -2554,7 +2845,7 @@ function PublishSection(props) {
                 )
                 : null,
               h('div', { className: 'ws-row' },
-                h(Button, { variant: 'primary', disabled: networkBusy, onClick: saveNetworkSettings }, networkBusy ? t('保存中…') : t('保存代理设置')),
+                h(Button, { variant: 'primary', disabled: networkControlsBusy, onClick: saveNetworkSettings }, networkBusy ? t('保存中…') : t('保存代理设置')),
               ),
               networkState.mode === 'proxy' && networkState.proxyUrl !== ''
                 ? h('p', { className: 'ws-hint' }, `${t('当前代理')}：${networkState.proxyUrl}`)
@@ -2615,26 +2906,6 @@ function PublishSection(props) {
               }),
             )
           })(),
-        ),
-        h('div', { className: 'ws-group' },
-          h('div', { className: 'ws-group-head' }, h('span', null, t('封面（2.35:1）')), h('span', { className: 'ws-group-note' }, doc.meta.coverCustom === true ? t('当前是自定义封面') : t('自动按版式生成'))),
-          coverDataUrl !== ''
-            ? h('img', { className: 'ws-cover', src: coverDataUrl, alt: t('封面预览') })
-            : h('div', { className: 'ws-cover ws-cover-empty' }, t('封面生成中…')),
-          h('div', { className: 'ws-chips ws-cover-layouts' },
-            [['left', t('左对齐')], ['center', t('居中')], ['bottom', t('底部')], ['minimal', t('极简')]].map(([value, label]) => h('button', {
-              key: value,
-              type: 'button',
-              className: 'ws-chip' + (doc.meta.coverCustom !== true && coverLayout === value ? ' on' : ''),
-              onClick: () => store.updateMeta({ coverLayout: value, coverCustom: false }),
-            }, label)),
-          ),
-          h('div', { className: 'ws-row' },
-            h(Button, { onClick: regenerateCover, disabled: coverBusy }, t('按版式重绘')),
-            coverDataUrl.startsWith('data:image/png;base64,') ? h(Button, { onClick: () => downloadPng('wechat-cover.png', coverDataUrl) }, t('下载封面')) : null,
-            h(Button, { onClick: () => coverInputRef.current?.click(), disabled: coverBusy }, coverBusy ? t('处理中…') : t('上传图片')),
-            h('input', { ref: coverInputRef, type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: uploadCoverFile }),
-          ),
         ),
         h('div', { className: 'ws-group' },
           h('div', { className: 'ws-group-head' }, h('span', null, t('发布计划'))),
@@ -2972,8 +3243,8 @@ async function renderCover({ title, design, layout = 'left' }) {
   return canvas.toDataURL('image/png')
 }
 
-/** Crop any image into the 900x383 cover frame. */
-function cropToCover(dataUrl) {
+/** Crop into the 900x383 cover frame, taking the requested side of the source. */
+function cropToCover(dataUrl, anchor) {
   return loadImage(dataUrl).then(image => {
     const canvas = document.createElement('canvas')
     canvas.width = 900
@@ -2981,20 +3252,16 @@ function cropToCover(dataUrl) {
     const context = canvas.getContext('2d')
     if (context === null) throw new Error(t('当前环境无法处理封面'))
     const targetRatio = 900 / 383
-    const sourceRatio = image.width / image.height
-    let sourceWidth = image.width
-    let sourceHeight = image.height
-    let sourceX = 0
-    let sourceY = 0
-    if (sourceRatio > targetRatio) {
-      sourceWidth = image.height * targetRatio
-      sourceX = (image.width - sourceWidth) / 2
-    } else {
-      sourceHeight = image.width / targetRatio
-      sourceY = (image.height - sourceHeight) / 2
-    }
+    const sourceWidth = Math.min(image.width, image.height * targetRatio)
+    const sourceHeight = Math.min(image.height, image.width / targetRatio)
+    const excessX = image.width - sourceWidth
+    const excessY = image.height - sourceHeight
+    const sourceX = excessX * anchor
+    const sourceY = excessY * anchor
+    context.fillStyle = '#FFFFFF'
+    context.fillRect(0, 0, 900, 383)
     context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, 900, 383)
-    return canvas.toDataURL('image/jpeg', 0.92)
+    return { dataUrl: canvas.toDataURL('image/jpeg', 0.92), axis: excessX > 1 ? 'x' : excessY > 1 ? 'y' : null }
   })
 }
 

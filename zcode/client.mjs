@@ -2,6 +2,8 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from '@modelcontextprotocol/ext-apps'
 import { AiError, prepareAiEdit, requestAiEdit } from '../host/ai.js'
+import { createVisualAuditRequest, runVisualReviewers } from '../src/visual-audit.mjs'
+import { parseInitialDesignBrief, prepareInitialDesignBrief } from '../src/initial-design.mjs'
 import { READ_ACTIONS, READ_TOOL, STORAGE_TOOL, WRITE_TOOL } from './protocol.mjs'
 
 const app = new App({ name: 'wechat-studio', version: STUDIO_VERSION }, {}, { autoResize: false })
@@ -62,6 +64,26 @@ globalThis.wechatStudioHost = {
   async call(action, payload, options = {}) {
     await connection
     const requestOptions = { timeout: options.timeoutMs ?? 45000, signal: options.signal }
+    if (action === 'visualAudit' || action === 'initialDesignBrief') {
+      if (!app.getHostCapabilities()?.sampling) throw new AiError('no-llm', '当前 ZCode 任务无法从侧栏调用模型。')
+      const sample = async ({ system, prompt }, image) => {
+        const text = { type: 'text', text: prompt }
+        const content = image ? [text, { type: 'image', mimeType: 'image/jpeg', data: image }] : text
+        const result = await app.createSamplingMessage({
+          systemPrompt: system, messages: [{ role: 'user', content }], maxTokens: 3000, includeContext: 'none',
+        }, requestOptions)
+        const reply = Array.isArray(result.content) ? result.content : [result.content]
+        return { output: reply.filter(item => item?.type === 'text').map(item => item.text).join(''), model: result.model }
+      }
+      if (action === 'visualAudit') {
+        const { image, code, reviewerIds } = createVisualAuditRequest(payload)
+        return runVisualReviewers(request => sample(request, image), code, { sequential: true, signal: requestOptions.signal, reviewerIds })
+      }
+      const { output } = await sample(prepareInitialDesignBrief(payload))
+      const brief = parseInitialDesignBrief(output)
+      if (!brief) throw new AiError('invalid-design-brief', '模型没有返回完整提案，请重新拟方案。')
+      return brief
+    }
     if (action === 'aiEdit') {
       if (!app.getHostCapabilities()?.sampling) {
         throw new AiError('no-llm', '当前 ZCode 任务无法从侧栏调用模型。可在 ZCode 对话中用 /wechat-layout 排版。')
@@ -80,7 +102,7 @@ globalThis.wechatStudioHost = {
           }, requestOptions)
         } catch (failure) {
           if (!requestOptions.signal?.aborted && /timed out|timeout|deadline exceeded/i.test(failure.message)) {
-            throw new AiError('zcode-sampling-timeout', 'ZCode 侧栏等待模型超时。可重试，或在 ZCode 对话中用 /wechat-layout 排版。')
+            throw new AiError('zcode-sampling-timeout', 'ZCode 侧栏等待模型超时。可降低当前任务的思考强度后重试，或在对话中用 /wechat-layout 排版。')
           }
           throw failure
         }

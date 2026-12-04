@@ -326,7 +326,7 @@ function renderIllustratedCover(title, cover, ctx, meta, illustration) {
   if (spread) {
     const side = width => ({ display: 'inline-block', width, verticalAlign: 'middle', boxSizing: 'border-box' })
     return section(frame, [section({ fontSize: 0 }, [
-      section(side('52%'), headline), section({ ...side('48%'), padding: '10px 10px 10px 0' }, picture),
+      section(side('52%'), [headline]), section({ ...side('48%'), padding: '10px 10px 10px 0' }, [picture]),
     ]), deck])
   }
   return section(frame, cover.style === 'magazine' ? [picture, headline, deck] : [headline, picture, deck])
@@ -1031,24 +1031,23 @@ function renderImage(block, ctx) {
   const { design, colors, type, layout } = ctx
   const alt = plainText(block.alt ?? '').trim()
   const citation = /^(.*?)\s*[｜|]\s*(来源[:：]\s*.+)$/.exec(alt)
+  const width = design.decor.imageStyle === 'full' ? 100 : design.decor.imageWidth
+  const align = design.decor.imageAlign
+  const imagePlacement = { width: `${width}%`, marginLeft: align === 'left' ? '0' : 'auto', marginRight: align === 'right' ? '0' : 'auto' }
   const renderCaption = (style = {}) => {
     if (alt === '') return []
-    const captionStyle = { fontFamily: ctx.titleFont, fontStyle: 'italic', fontSize: '12px', lineHeight: 1.6,
-      color: colors.secondary, textAlign: 'center', marginTop: '8px', letterSpacing: '0.04em', ...style }
+    const captionStyle = { ...imagePlacement, fontFamily: ctx.bodyFont, fontSize: `${Math.max(12, Math.round(type.bodySize * 0.85))}px`, lineHeight: 1.6,
+      color: colors.secondary, textAlign: align, marginTop: '8px', ...style }
     if (citation === null) return [section(captionStyle, text(alt))]
     return [section(captionStyle, text(citation[1])), section({ ...captionStyle,
       fontFamily: ctx.bodyFont, fontStyle: 'normal', fontSize: '11px', letterSpacing: '0em', marginTop: '3px', textTransform: undefined,
     }, text(citation[2]))]
   }
   const caption = renderCaption()
-  const width = design.decor.imageStyle === 'full' ? 100 : design.decor.imageWidth
-  const align = design.decor.imageAlign
   const base = {
-    width: `${width}%`,
+    ...imagePlacement,
     display: 'block',
     boxSizing: 'border-box',
-    marginLeft: align === 'left' ? '0' : 'auto',
-    marginRight: align === 'right' ? '0' : 'auto',
   }
   const wrap = (style, children) => section({ margin: `0 0 ${type.paraGap + 2}px`, textAlign: align, ...style }, children)
 

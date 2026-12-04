@@ -607,6 +607,7 @@ function StudioPanel(props) {
   const textareaRef = React.useRef(null)
   const toastSeq = React.useRef(0)
   const autoTimerRef = React.useRef(undefined)
+  const [initialDesignRequest, setInitialDesignRequest] = React.useState(null)
 
   React.useEffect(() => () => {
     clearTimeout(autoTimerRef.current)
@@ -804,10 +805,16 @@ function StudioPanel(props) {
   /** Debounce the local baseline so typing never waits on the model. */
   const scheduleAutoCompose = React.useCallback((announce) => {
     clearTimeout(autoTimerRef.current)
+    const id = store.getDoc().id
     autoTimerRef.current = setTimeout(() => {
+      const draft = store.getDoc()
+      if (draft.id !== id) return
       composeFromCurrent(announce)
+      if (draft.text.trim() && !draft.meta.draftMediaId && !draft.meta.initialDesignClosed && !draft.aiLayouts?.first) {
+        store.updateMeta({ initialDesignOffer: true }, { history: false })
+      }
     }, 60)
-  }, [composeFromCurrent])
+  }, [composeFromCurrent, store])
 
   const importDocument = React.useCallback(async (file) => {
     if (!file) return
@@ -819,7 +826,7 @@ function StudioPanel(props) {
       if (body === '') throw new Error(t('这份文档里没有可用的正文'))
       const parsedNow = parseArticle(body)
       const designNow = autoCompose(parsedNow.blocks, body, 0).design
-      store.addDoc(body, designNow)
+      store.addDoc(body, designNow, { initialDesignOffer: true })
       if (narrow) setNarrowView('preview')
       const imageNote = typeof images === 'number' && images > 0 ? t('，含 {count} 张插图', { count: images }) : ''
       toast(`已导入「${parsedNow.title || file.name}」，先使用基础版式${imageNote}`, 'success')
@@ -897,13 +904,24 @@ function StudioPanel(props) {
         h('button', { type: 'button', className: 'ws-link', onClick: store.dismissRemote }, t('继续用当前版本')),
       )
       : null,
+    doc.meta.initialDesignOffer === true && !doc.meta.initialDesignClosed && !doc.aiLayouts?.first && initialDesignRequest?.id !== doc.id
+      ? h('div', { className: 'ws-remote-banner' },
+        h('span', null, t('让 AI 根据原稿拟初始排版方案。')),
+        h('button', { type: 'button', className: 'ws-link', onClick: () => {
+          setInitialDesignRequest({ id: doc.id })
+          openDesign('ai')
+        } }, t('拟初始方案')),
+        h('button', { type: 'button', className: 'ws-link', onClick: () => store.updateMeta({ initialDesignClosed: true }, { history: false }) }, t('稍后')),
+      ) : null,
     agentDraft === null ? null : h('div', { className: 'ws-remote-banner' },
       h('span', null, t('对话已送来一篇文章')),
       h('button', { type: 'button', className: 'ws-link', onClick: async () => {
         try {
           const rendered = await materializeInlineImages(agentDraft.markdown, { kind: 'agent' })
           const imported = rebindComponentImages(agentDraft.design, componentBlocks(agentDraft.markdown), componentBlocks(rendered))
-          store.addDoc(rendered, imported, agentDraft.meta)
+          const created = store.addDoc(rendered, undefined, imported?.custom ? agentDraft.meta : { ...agentDraft.meta, initialDesignOffer: true })
+          if (imported?.custom) store.setAiLayouts(created, { first: { design: imported, changes: [t('版式')],
+            instruction: t('审计由 ZCode 对话送来的版式'), reply: t('已从 ZCode 对话收到版式候选。'), layoutOnly: true } })
           setSelectedBlock(null)
           bumpImages()
           globalThis.wechatStudioHost?.dismissDraft?.(agentDraft)
@@ -939,7 +957,7 @@ function StudioPanel(props) {
         store, design, doc, analysis, features, hostStatus, setHostStatus, tab, setTab, toast, parsed, article, selectedBlock,
         narrow, compact, visible: narrow ? narrowView === 'design' : rightOpen, showClose: narrow || compact, onClose: closeDesign,
         takeSnapshot, snapshotVersion,
-        onLayoutPreview: setLayoutPreview,
+        onLayoutPreview: setLayoutPreview, initialDesignRequest,
         candidateReview,
         activePreview,
         onLocateReviewBlock: (index) => {

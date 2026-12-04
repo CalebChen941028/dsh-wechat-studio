@@ -9,6 +9,7 @@
 import { THEMES, themeOf, variantOf } from './themes.mjs'
 import { normalizeComponents } from './composition.mjs'
 import { normalizeArticleArtwork, normalizeArtwork } from './artwork.mjs'
+import { normalizeReferenceLayout } from './reference-layout.mjs'
 
 /** Shared vocabulary for preset themes and AI-authored custom designs. */
 const DESIGN_BG_PATTERNS = ['none', 'paper', 'grid', 'dots', 'lines', 'wash', 'watercolor', 'halftone']
@@ -971,7 +972,9 @@ export function normalizeStyleReference(raw) {
   const hex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
   if (!hex(raw?.background)) return null
   const colors = Array.isArray(raw.palette) ? raw.palette.slice(0, 5).filter(hex) : []
-  return { background: raw.background, accent: hex(raw.accent) ? raw.accent : '', palette: [...new Set(colors)] }
+  const layout = normalizeReferenceLayout(raw.layout)
+  return { background: raw.background, accent: hex(raw.accent) ? raw.accent : '', palette: [...new Set(colors)],
+    ...(layout ? { layout, layoutEnabled: raw.layoutEnabled !== false } : {}) }
 }
 
 /** Tone ids offered by the house style editor. */

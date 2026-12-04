@@ -2,6 +2,34 @@ import { isWechatImage } from './render.mjs'
 import { hashBlock } from './engine.mjs'
 
 const draftProofText = value => String(value ?? '').normalize('NFC').replace(/[\s\u200B]+/gu, '')
+export const DRAFT_COVER_SAMPLE_WIDTH = 24
+export const DRAFT_COVER_SAMPLE_HEIGHT = 10
+const DRAFT_COVER_SAMPLE_SIZE = DRAFT_COVER_SAMPLE_WIDTH * DRAFT_COVER_SAMPLE_HEIGHT
+
+export function encodeDraftCoverSample(pixels) {
+  let colors = ''
+  for (let i = 0; i < pixels.length; i += 4) colors += String.fromCharCode(pixels[i], pixels[i + 1], pixels[i + 2])
+  return btoa(colors)
+}
+
+function compareCoverSamples(expected, actual) {
+  if (typeof expected !== 'string' || typeof actual !== 'string') return false
+  try {
+    const a = atob(expected)
+    const b = atob(actual)
+    if (a.length !== DRAFT_COVER_SAMPLE_SIZE * 3 || a.length !== b.length) return false
+    let difference = 0
+    let patches = 0
+    for (let i = 0; i < a.length; i += 3) {
+      const red = Math.abs(a.charCodeAt(i) - b.charCodeAt(i))
+      const green = Math.abs(a.charCodeAt(i + 1) - b.charCodeAt(i + 1))
+      const blue = Math.abs(a.charCodeAt(i + 2) - b.charCodeAt(i + 2))
+      difference += red + green + blue
+      if (Math.max(red, green, blue) > 26) patches++
+    }
+    return difference <= a.length * 5 && patches <= DRAFT_COVER_SAMPLE_SIZE * 0.08
+  } catch { return false }
+}
 
 // Parse in a detached template so the returned markup is never mounted.
 export function inspectDraftHtml(html, owner = document) {
@@ -83,7 +111,7 @@ function draftMetadata(article) {
 /** Compare two reads from WeChat, including markup that the submission comparison ignores. */
 export function fingerprintWechatDraft(items) {
   return items.map(item => hashBlock(JSON.stringify([
-    item.title, item.content, item.thumbMediaId, draftMetadata(item),
+    item.title, item.content, item.thumbMediaId || (isWechatImage(item.thumbUrl) ? item.thumbUrl : ''), draftMetadata(item),
   ]))).join('.')
 }
 
@@ -95,6 +123,8 @@ export function createDraftProof(submitted, owner = document) {
       // The same 64 code-point truncation as the draft service.
       title: draftMetaText(article.title, 64),
       thumbMediaId: article.thumbMediaId.trim(),
+      ...(isWechatImage(article.thumbUrl) ? { thumbUrl: article.thumbUrl } : {}),
+      ...(typeof article.thumbSample === 'string' ? { thumbSample: article.thumbSample } : {}),
       parts: inspectDraftHtml(article.content, owner),
       metadata: draftMetadata(article),
     })),
@@ -114,7 +144,14 @@ export function compareDraftProof(proof, returned, owner = document) {
     if (!checks.backgroundAssetsKept) issues.push('backgrounds')
     else if (!checks.backgroundPlacementKept) issues.push('placement')
     if (!checks.columnsKept || !checks.tableRowsKept) issues.push('structure')
-    if (before.thumbMediaId !== after.thumbMediaId) issues.push('cover')
+    if (before.thumbMediaId !== after.thumbMediaId) {
+      // WeChat sometimes returns only a resized or re-encoded thumbnail URL.
+      const fallback = !after.thumbMediaId && isWechatImage(after.thumbUrl)
+      const sameUrl = fallback && isWechatImage(before.thumbUrl) && sameDraftImage(before.thumbUrl, after.thumbUrl)
+      if (!sameUrl && !(fallback && compareCoverSamples(before.thumbSample, after.thumbSample))) {
+        issues.push(!after.thumbMediaId && before.thumbSample && !after.thumbSample ? 'cover-unverified' : 'cover')
+      }
+    }
     if (before.metadata) {
       const metadata = draftMetadata(after)
       for (const key of ['author', 'digest', 'source', 'comments']) if (before.metadata[key] !== metadata[key]) issues.push(key)

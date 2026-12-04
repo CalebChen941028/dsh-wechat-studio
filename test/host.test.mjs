@@ -1144,6 +1144,53 @@ test('saveNetwork：拒绝 SOCKS/空地址', async () => {
   await assert.rejects(() => service.saveNetwork({ mode: 'proxy', proxyUrl: '' }), (error) => error.code === 'proxy-invalid')
 })
 
+test('切换到固定出口后，旧网络正在获取的 token 无法覆盖新缓存', async () => {
+  let releaseOldRequest
+  const oldRoute = new Promise(resolve => { releaseOldRequest = resolve })
+  let oldRequestStarted
+  const started = new Promise(resolve => { oldRequestStarted = resolve })
+  const proxyCalls = []
+  const proxyUrl = 'https://proxy.example.org:8443/'
+  const proxy = {
+    ProxyAgent: class { constructor(url) { this.url = url } },
+    async fetch(input, options) {
+      assert.equal(options.dispatcher.url, proxyUrl)
+      const url = new URL(input)
+      proxyCalls.push(url.pathname)
+      if (url.pathname === '/cgi-bin/stable_token') return jsonResponse({ access_token: 'FIXED', expires_in: 7200 })
+      assert.equal(url.searchParams.get('access_token'), 'FIXED')
+      return jsonResponse({ media_id: 'PROXY-DRAFT' })
+    },
+  }
+  const { service } = makeService({ importUndici: async () => proxy, routes: [
+    ['/cgi-bin/stable_token', async () => {
+      oldRequestStarted()
+      await oldRoute
+      return jsonResponse({ access_token: 'OLD', expires_in: 7200 })
+    }],
+  ] })
+  const oldConnection = service.testConnection()
+  await started
+  try {
+    await service.saveNetwork({ mode: 'proxy', proxyUrl })
+    assert.equal((await service.testConnection()).ok, true)
+  } finally {
+    releaseOldRequest()
+    await oldConnection
+  }
+  assert.equal((await service.createDraft(draftPayload())).mediaId, 'PROXY-DRAFT')
+  assert.deepEqual(proxyCalls, ['/cgi-bin/stable_token', '/cgi-bin/draft/add'])
+})
+
+test('无效的固定代理配置不会让微信请求退回系统出口', async () => {
+  const { service, credentials, calls } = makeService({ routes: [] })
+  credentials.store.set('wechat-studio/network', { kind: 'api-key', key: '{"mode":"proxy","proxyUrl":"socks5://localhost"}' })
+  await assert.rejects(service.networkStatus(), { code: 'proxy-invalid' })
+  await assert.rejects(service.testConnection(), { code: 'network-error' })
+  assert.equal(calls.length, 0)
+  assert.equal((await service.saveNetwork({ mode: 'system' })).mode, 'system')
+})
+
 test('probeNetwork：通过注入的 undici 检测出口 IP', async () => {
   const fakeUndici = {
     ProxyAgent: class { constructor(url) { this.url = url } },

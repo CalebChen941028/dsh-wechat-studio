@@ -39,6 +39,13 @@ test('无插画的杂志封面可以审校，并检查明确要求的开场插�
   assert.deepEqual(reviewLayoutInput({ markdown, custom: design({ layers: [{ type: 'line', color: '#38556F', points: [[4, 54], [37, 14]] }] }), direction }).issues, [])
 })
 
+test('短标题的左右分栏插画封面可以审校', () => {
+  const markdown = '# 周末旧书铺\n\n今早在柜台读了两页。'
+  const artwork = { layers: [{ type: 'line', color: '#38556F', points: [[4, 54], [37, 14]] }] }
+  const custom = { blueprint: { cover: { enabled: true, style: 'split', artwork } } }
+  assert.deepEqual(reviewLayoutInput({ markdown, custom }).issues, [])
+})
+
 test('缩小候选表格的列宽时提示折行，保留短数字表格', () => {
   const table = cell => `# 图书清单\n\n| 一 | 二 | 三 | 四 |\n|---|---|---|---|\n| 12 | ${cell} | 18 | 10 |`
   assert.deepEqual(reviewLayoutInput({ markdown: table('20') }).issues, [])
