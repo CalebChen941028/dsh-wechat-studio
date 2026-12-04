@@ -32,7 +32,7 @@ function stripModuleSyntax(source) {
     .replace(/^export\s+/gm, '')
 }
 
-const sources = ['i18n', 'themes', 'fidelity', 'artwork', 'composition', 'reference-layout', 'engine', 'render', 'layout-review', 'visual-audit', 'initial-design', 'draft-proof', 'docparse', 'studio-storage', 'images', 'docdb', 'brandkit', 'bridge', 'visual-preview', 'ui-shell', 'ui-editor', 'ui-design', 'ui-misc']
+const sources = ['i18n', 'themes', 'fidelity', 'artwork', 'composition', 'reference-layout', 'engine', 'render', 'layout-review', 'visual-audit', 'ai-source', 'initial-design', 'draft-proof', 'docparse', 'studio-storage', 'images', 'docdb', 'brandkit', 'bridge', 'visual-preview', 'ui-shell', 'ui-editor', 'ui-design', 'ui-misc']
   .map(name => {
     const code = stripModuleSyntax(readFileSync(join(root, 'src', `${name}.mjs`), 'utf8'))
     return `/* ===== src/${name}.mjs ===== */\n${code.trim()}\n`

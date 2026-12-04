@@ -10,6 +10,7 @@ import { createWechatClient, mapWechatError, WechatApiError, isTokenInvalidError
 import { createAiEditor } from './ai.js'
 import { measureDraftHtml } from '../src/render.mjs'
 import { createNetworkFetch, normalizeNetworkSettings, probeEgress, redactProxyUrl } from './network.js'
+import { cancelImageResponse, createPublicImageFetch, PublicImageError } from './public-image.js'
 
 /** 业务动作失败。 */
 export class StudioError extends Error {
@@ -42,8 +43,8 @@ const COVER_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 /** 外链图片转存上限：单张 5MB。 */
 const REMOTE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 
-/** 外链图片下载超时。 */
-const REMOTE_IMAGE_TIMEOUT_MS = 15000
+const WECHAT_IMAGE_TYPES = ['image/png', 'image/jpeg']
+const PREVIEW_IMAGE_TYPES = [...WECHAT_IMAGE_TYPES, 'image/gif', 'image/webp', 'image/avif', 'image/bmp']
 
 /** token 提前 5 分钟视为过期，避开临界失效。 */
 const TOKEN_SAFETY_WINDOW_MS = 5 * 60 * 1000
@@ -195,51 +196,6 @@ function decodeImageDataUrl(dataUrl, { maxBytes, label, name }) {
  * @returns {object} 动作方法集合。
  */
 /** Hostnames that never make sense as public article images. */
-const PRIVATE_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa']
-
-/** Parse a dotted IPv4 into octets. */
-function parseIpv4(hostname) {
-  const parts = hostname.split('.')
-  if (parts.length !== 4) return null
-  const values = parts.map(part => (/^\d{1,3}$/.test(part) ? Number(part) : Number.NaN))
-  if (values.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return null
-  return values
-}
-
-/** Loopback, private, link-local and reserved IPv4 ranges. */
-function isPrivateIpv4([a, b]) {
-  if (a === 10 || a === 127 || a === 0 || a === 255) return true
-  if (a === 169 && b === 254) return true
-  if (a === 172 && b >= 16 && b <= 31) return true
-  if (a === 192 && b === 168) return true
-  if (a === 100 && b >= 64 && b <= 127) return true
-  if (a === 198 && (b === 18 || b === 19)) return true
-  if (a >= 224) return true
-  if (a === 192 && b === 0) return true
-  if (a === 198 && b === 51) return true
-  if (a === 203 && b === 0) return true
-  return false
-}
-
-/** True for localhost, private IP literals and local-only suffixes. */
-function isPrivateHostname(hostname) {
-  const host = String(hostname ?? '').toLowerCase().replace(/^\[|\]$/g, '')
-  if (host === '' || host === 'localhost' || host === '0.0.0.0' || host === '::' || host === '::1') return true
-  if (PRIVATE_HOST_SUFFIXES.some(suffix => host.endsWith(suffix))) return true
-  if (host.includes(':')) {
-    return host.startsWith('fc') || host.startsWith('fd') || /^fe[89ab]/.test(host) || host.startsWith('::ffff:')
-  }
-  const ipv4 = parseIpv4(host)
-  return ipv4 !== null && isPrivateIpv4(ipv4)
-}
-
-/** Refuse image URLs that point at the machine or its local network. */
-function assertPublicImageUrl(parsed, rawUrl) {
-  if (isPrivateHostname(parsed.hostname)) {
-    throw new StudioError('image-fetch-failed', `图片地址指向本机或内网（${parsed.hostname}），已拒绝：${rawUrl}`)
-  }
-}
-
 /** Validate one draft article and apply WeChat field limits. */
 function normalizeDraftArticle(raw, position, total) {
   const warnings = []
@@ -287,6 +243,7 @@ function normalizeDraftArticle(raw, position, total) {
 export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {}) {
   if (ctx === undefined || ctx === null) throw new TypeError('createStudioService 需要 Cordis 上下文')
   const ai = createAiEditor({ ctx })
+  const fetchImage = createPublicImageFetch(fetchImpl)
 
   /** appId → { token, expiresAt, expiresIn } */
   const tokenCache = new Map()
@@ -330,9 +287,10 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
     const service = credentials()
     try {
       await service.modifyRecord(ACCOUNTS_KEY, async () => ({ kind: 'api-key', key: JSON.stringify(state) }))
-    } catch (error) {
-      throw new StudioError('credentials-unavailable', `保存公众号账号失败：${error instanceof Error ? error.message : String(error)}`)
+    } catch {
+      throw new StudioError('credentials-unavailable', '保存公众号账号失败，请检查宿主的本机凭据库。')
     }
+    try { await service.deleteRecord(CREDENTIALS_KEY) } catch { /* The current record remains authoritative. */ }
   }
 
   /** Read the multi-account state, migrating the legacy single-account record once. */
@@ -341,14 +299,13 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
     let record
     try {
       record = await service.readRecord(ACCOUNTS_KEY)
-    } catch (error) {
-      throw new StudioError('credentials-unavailable', `读取本机保存的公众号账号失败：${error instanceof Error ? error.message : String(error)}`)
+    } catch {
+      throw new StudioError('credentials-unavailable', '读取公众号账号失败，请检查宿主的本机凭据库。')
     }
     if (record !== undefined && record !== null && typeof record.key === 'string') {
       try {
         const parsed = JSON.parse(record.key)
-        const state = normalizeAccountsState(parsed)
-        if (state.accounts.length > 0) return state
+        if (Array.isArray(parsed?.accounts)) return normalizeAccountsState(parsed)
       } catch {
         // Fall through to the legacy record.
       }
@@ -404,7 +361,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
     try {
       record = await service.readRecord(NETWORK_KEY)
     } catch {
-      return { mode: 'system', proxyUrl: '' }
+      throw new StudioError('credentials-unavailable', '无法读取微信网络设置，已暂停微信请求。')
     }
     if (record === undefined || record === null || typeof record.key !== 'string') return { mode: 'system', proxyUrl: '' }
     try {
@@ -478,71 +435,41 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
   }
 
   /** 读取远程图片，限制大小、类型和超时。 */
-  async function downloadRemoteImage(rawUrl) {
-    let parsed
+  async function downloadRemoteImage(rawUrl, { preview = false } = {}) {
+    const allowedTypes = preview ? PREVIEW_IMAGE_TYPES : WECHAT_IMAGE_TYPES
+    const maxBytes = preview ? 8 * 1024 * 1024 : REMOTE_IMAGE_MAX_BYTES
+    let downloaded
     try {
-      parsed = new URL(rawUrl)
-    } catch {
-      throw new StudioError('image-fetch-failed', `图片地址不是合法的 URL：${rawUrl}`)
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new StudioError('image-fetch-failed', `图片地址必须是 http 或 https：${rawUrl}`)
-    }
-    assertPublicImageUrl(parsed, rawUrl)
-    let response
-    try {
-      response = await fetchImpl(rawUrl, {
-        redirect: 'follow',
-        headers: { accept: 'image/png,image/jpeg' },
-        signal: AbortSignal.timeout(REMOTE_IMAGE_TIMEOUT_MS),
-      })
+      downloaded = await fetchImage(rawUrl, allowedTypes.join(','))
     } catch (error) {
-      const failed = error instanceof Error
-      const reason = failed && (error.name === 'TimeoutError' || error.name === 'AbortError')
-        ? '下载超时（15 秒）'
-        : `网络请求失败：${failed ? error.message : String(error)}`
-      throw new StudioError('image-fetch-failed', `下载图片失败（${rawUrl}）：${reason}`)
+      if (!(error instanceof PublicImageError)) throw error
+      throw new StudioError(preview ? error.code : 'image-fetch-failed', error.message)
     }
-    if (response.ok !== true) {
-      throw new StudioError('image-fetch-failed', `下载图片失败（${rawUrl}）：图片地址返回 HTTP ${response.status}`)
-    }
-    if (typeof response.url === 'string' && response.url !== '') {
-      // A public URL may redirect into the local network; refuse before reading.
-      assertPublicImageUrl(new URL(response.url), rawUrl)
-    }
+    const { response, url } = downloaded
     const contentType = String(response.headers?.get?.('content-type') ?? '').split(';')[0].trim().toLowerCase()
-    if (contentType !== 'image/png' && contentType !== 'image/jpeg') {
-      throw new StudioError(
-        'image-fetch-failed',
-        `下载图片失败（${rawUrl}）：返回的内容类型是「${contentType === '' ? '未知' : contentType}」，只支持 PNG 或 JPEG`,
-      )
+    if (!allowedTypes.includes(contentType)) {
+      await cancelImageResponse(response)
+      throw new StudioError('image-fetch-failed', preview ? '这个地址没有返回支持的位图' : '外链图片转存只支持 PNG 或 JPEG')
     }
+    const tooLarge = bytes => new StudioError(preview ? 'image-too-large' : 'image-fetch-failed',
+      `图片超过单张 ${maxBytes / (1024 * 1024)}MB 上限`, { bytes, maxBytes })
     const declaredLength = Number(response.headers?.get?.('content-length') ?? '')
-    if (Number.isFinite(declaredLength) && declaredLength > REMOTE_IMAGE_MAX_BYTES) {
-      throw tooLargeRemoteImage(rawUrl, declaredLength)
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      await cancelImageResponse(response)
+      throw tooLarge(declaredLength)
     }
-    const bytes = await readBoundedImageBody(response, rawUrl)
-    return { bytes, mimeType: contentType, filename: filenameFor(contentType, parsed.pathname.split('/').pop(), 'image') }
-  }
-
-  /** 下载体积超限的统一错误。 */
-  function tooLargeRemoteImage(rawUrl, bytes) {
-    return new StudioError(
-      'image-fetch-failed',
-      `下载图片失败（${rawUrl}）：图片有 ${formatBytes(bytes)}，超过单张 5MB 上限`,
-      { url: rawUrl, bytes, maxBytes: REMOTE_IMAGE_MAX_BYTES },
-    )
+    const bytes = await readBoundedImageBody(response, maxBytes, tooLarge)
+    return { bytes, mimeType: contentType, filename: filenameFor(contentType, url.pathname.split('/').pop(), 'image') }
   }
 
   /** 流式读取响应体并计数，超过上限立刻停止。 */
-  async function readBoundedImageBody(response, rawUrl, { maxBytes = REMOTE_IMAGE_MAX_BYTES, onTooLarge } = {}) {
-    const makeTooLargeError = onTooLarge ?? ((bytes) => tooLargeRemoteImage(rawUrl, bytes))
+  async function readBoundedImageBody(response, maxBytes, tooLarge) {
     const chunks = []
     let total = 0
     const take = (chunk) => {
       const view = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
       total += view.byteLength
-      if (total > maxBytes) throw makeTooLargeError(total)
+      if (total > maxBytes) throw tooLarge(total)
       chunks.push(Buffer.from(view))
     }
     const body = response.body
@@ -563,7 +490,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
           }
           throw error
         }
-        throw new StudioError('image-fetch-failed', `下载图片失败（${rawUrl}）：读取图片数据时出错：${error instanceof Error ? error.message : String(error)}`)
+        throw new StudioError('image-fetch-failed', '读取远程图片数据失败')
       } finally {
         if (typeof reader.releaseLock === 'function') reader.releaseLock()
       }
@@ -571,14 +498,14 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
       let buffer
       try {
         buffer = Buffer.from(await response.arrayBuffer())
-      } catch (error) {
-        throw new StudioError('image-fetch-failed', `下载图片失败（${rawUrl}）：读取图片数据时出错：${error instanceof Error ? error.message : String(error)}`)
+      } catch {
+        throw new StudioError('image-fetch-failed', '读取远程图片数据失败')
       }
-      if (buffer.length > maxBytes) throw makeTooLargeError(buffer.length)
+      if (buffer.length > maxBytes) throw tooLarge(buffer.length)
       chunks.push(buffer)
       total = buffer.length
     }
-    if (total === 0) throw new StudioError('image-fetch-failed', `下载图片失败（${rawUrl}）：图片内容是空的`)
+    if (total === 0) throw new StudioError('image-fetch-failed', '图片内容是空的')
     return new Uint8Array(Buffer.concat(chunks, total))
   }
 
@@ -663,55 +590,8 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
      * @returns {Promise<{ dataUrl: string, mime: string }>} 图片 data URL。
      */
     async fetchRemoteImage(payload = {}) {
-      const maxBytes = 8 * 1024 * 1024
       const raw = typeof payload?.url === 'string' ? payload.url.trim() : ''
-      let url
-      try {
-        url = new URL(raw)
-      } catch {
-        throw new StudioError('image-url-invalid', '图片地址不合法')
-      }
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        throw new StudioError('image-url-invalid', '只支持 http/https 图片地址')
-      }
-      if (isPrivateHostname(url.hostname)) {
-        throw new StudioError('image-url-invalid', '不允许读取本机或内网地址')
-      }
-      let response
-      try {
-        response = await networkFetch(url.toString(), {
-          redirect: 'follow',
-          signal: AbortSignal.timeout(REMOTE_IMAGE_TIMEOUT_MS),
-        })
-      } catch (error) {
-        const failed = error instanceof Error
-        const reason = failed && (error.name === 'TimeoutError' || error.name === 'AbortError')
-          ? '下载超时（15 秒）'
-          : (failed ? error.message : String(error))
-        throw new StudioError('image-fetch-failed', `图片下载失败：${reason}`)
-      }
-      if (!response.ok) throw new StudioError('image-fetch-failed', `图片下载失败（HTTP ${response.status}）`)
-      if (typeof response.url === 'string' && response.url !== '') {
-        let finalUrl
-        try {
-          finalUrl = new URL(response.url)
-        } catch {
-          throw new StudioError('image-url-invalid', '图片重定向后的地址不合法')
-        }
-        if ((finalUrl.protocol !== 'http:' && finalUrl.protocol !== 'https:') || isPrivateHostname(finalUrl.hostname)) {
-          throw new StudioError('image-url-invalid', '不允许读取本机或内网地址')
-        }
-      }
-      const mime = (response.headers?.get?.('content-type') ?? '').split(';')[0].trim().toLowerCase()
-      if (!mime.startsWith('image/')) throw new StudioError('image-fetch-failed', '这个地址返回的不是图片')
-      const declared = Number(response.headers?.get?.('content-length') ?? 0)
-      if (Number.isFinite(declared) && declared > maxBytes) {
-        throw new StudioError('image-too-large', '远程图片超过 8MB，先压缩或换一张')
-      }
-      const bytes = await readBoundedImageBody(response, raw, {
-        maxBytes,
-        onTooLarge: () => new StudioError('image-too-large', '远程图片超过 8MB，先压缩或换一张'),
-      })
+      const { bytes, mimeType: mime } = await downloadRemoteImage(raw, { preview: true })
       return { dataUrl: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`, mime }
     },
 
@@ -730,8 +610,8 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
       const service = credentials()
       try {
         await service.modifyRecord(NETWORK_KEY, async () => ({ kind: 'api-key', key: JSON.stringify(settings) }))
-      } catch (error) {
-        throw new StudioError('credentials-unavailable', `保存代理设置失败：${error instanceof Error ? error.message : String(error)}`)
+      } catch {
+        throw new StudioError('credentials-unavailable', '保存微信代理失败，请检查宿主的本机凭据库。')
       }
       if (settings.mode !== current.mode || settings.proxyUrl !== current.proxyUrl) {
         networkFetchCache.clear()
@@ -755,7 +635,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
           await client.getAccessToken({ appId: account.appId, appSecret: account.appSecret })
           results.push({ ok: true, ip: '', code: 'ok' })
         } catch (error) {
-          const mapped = error instanceof WechatApiError ? mapWechatError(error) : { code: 'wechat-failed', message: String(error), detail: {} }
+          const mapped = error instanceof StudioError ? error : mapWechatError(error)
           results.push({
             ok: false,
             ip: typeof mapped.detail?.ip === 'string' ? mapped.detail.ip : '',
@@ -793,8 +673,8 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
       try {
         const result = await probeEgress(probeFetch)
         return { ...result, mode: settings.mode, proxyUrl: redactProxyUrl(settings.proxyUrl) }
-      } catch (error) {
-        throw new StudioError('proxy-failed', `出口检测失败：${error instanceof Error ? error.message : String(error)}`)
+      } catch {
+        throw new StudioError('proxy-failed', '出口检测失败，请检查当前网络或代理。')
       }
     },
 
@@ -825,7 +705,6 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
       state.accounts = []
       state.activeId = ''
       await writeAccountsState(state)
-      try { await credentials().deleteRecord(CREDENTIALS_KEY) } catch { /* legacy may be absent */ }
       tokenCache.clear()
       tokenPending.clear()
       return { configured: false, activeId: '', accounts: [] }
@@ -874,7 +753,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /**
      * 转存外链图片：先按 URL 下载，再上传到微信，返回原地址与微信地址的映射。
-     * 任何一张失败就整体报错，并说明是哪张 URL。
+     * 任何一张失败就整体报错，并标明图片顺序。
      */
     async importImages(payload = {}) {
       const account = await readAccount({ required: true })
@@ -889,7 +768,13 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
           throw new StudioError('image-fetch-failed', `第 ${index + 1} 张图片的地址为空，请检查正文里的图片链接`)
         }
         const url = rawUrl.trim()
-        const downloaded = await downloadRemoteImage(url)
+        let downloaded
+        try {
+          downloaded = await downloadRemoteImage(url)
+        } catch (error) {
+          if (!(error instanceof StudioError)) throw error
+          throw new StudioError(error.code, `第 ${index + 1} 张图片下载失败：${error.message}`, { index, ...error.detail })
+        }
         const uploaded = await wechatCall(async () => {
           try {
             return await withToken(account, (token) => client.uploadContentImage({
@@ -902,8 +787,8 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
             const studio = toStudioError(error)
             throw new StudioError(
               studio instanceof StudioError ? studio.code : 'image-fetch-failed',
-              `第 ${index + 1} 张图片（${url}）转存到微信失败：${studio instanceof Error ? studio.message : String(studio)}`,
-              { url, index, detail: studio instanceof StudioError ? studio.detail : undefined },
+              `第 ${index + 1} 张图片转存到微信失败${studio instanceof StudioError ? `：${studio.message}` : ''}`,
+              { index, detail: studio instanceof StudioError ? studio.detail : undefined },
             )
           }
         })

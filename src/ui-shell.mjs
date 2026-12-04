@@ -10,6 +10,9 @@ const STORAGE_KEY = 'dsh.wechat-studio.docs.v1'
 const ACTIVE_KEY = 'dsh.wechat-studio.active.v1'
 const HELP_SEEN_KEY = 'dsh.wechat-studio.helpSeen.v1'
 const DIAGNOSTICS_KEY = 'dsh.wechat-studio.errors.v1'
+const DIAGNOSTIC_SOURCES = ['render', 'window', 'promise', 'runtime']
+const DIAGNOSTIC_TYPES = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'AbortError',
+  'DataError', 'InvalidStateError', 'NetworkError', 'NotAllowedError', 'QuotaExceededError', 'SecurityError'])
 const APPEARANCE_KEY = 'dsh.wechat-studio.appearance.v1'
 const LONG_TEXT_CHUNK_THRESHOLD = 7000
 const DEVICE_KEY = 'dsh.wechat-studio.device.v1'
@@ -230,7 +233,7 @@ function useDocumentStore() {
   const [storageMode, setStorageMode] = React.useState('local')
   const [remoteNotice, setRemoteNotice] = React.useState(null)
   const [layoutReview, setLayoutReview] = React.useState(null)
-  const saveQueue = React.useRef({ tail: Promise.resolve(), saved: null, latest: null, pending: null, failed: null, mounted: false })
+  const saveQueue = React.useRef({ tail: Promise.resolve(), saved: null, latest: null, pending: null, failed: null, mounted: false, removedDrafts: new Set() })
   const channelRef = React.useRef(null)
   const tabIdRef = React.useRef(`tab-${Math.random().toString(36).slice(2, 9)}`)
   const docsRef = React.useRef(docs)
@@ -303,16 +306,24 @@ function useDocumentStore() {
     if (queue.mounted) setSaveStatus('writing')
     const perform = async () => {
       const cleaned = serializeDocs(job.docs)
-      if (job.hosted) return { saved: await saveDocsToDb(cleaned, job.activeId), mode: 'idb' }
-      if (job.mode === 'idb' && await saveDocsToDb(cleaned, job.activeId)) {
+      const removed = [...queue.removedDrafts].filter(id => !cleaned.some(draft => draft.id === id))
+      const committed = async () => {
+        const saved = await saveDocsToDb(cleaned, job.activeId, removed)
+        if (saved) for (const id of removed) queue.removedDrafts.delete(id)
+        return saved
+      }
+      if (job.hosted) return { saved: await committed(), mode: 'idb' }
+      if ((job.mode === 'idb' || (removed.length > 0 && hasDocIndexedDb())) && await committed()) {
         try {
           localStorage.setItem(ACTIVE_KEY, job.activeId)
           localStorage.removeItem(STORAGE_KEY)
         } catch { /* The document state was already committed. */ }
         return { saved: true, mode: 'idb' }
       }
+      if (removed.length > 0 && hasDocIndexedDb()) return { saved: false, mode: job.mode }
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ docs: cleaned, activeId: job.activeId, updatedAt: Date.now() }))
       localStorage.setItem(ACTIVE_KEY, job.activeId)
+      for (const id of removed) queue.removedDrafts.delete(id)
       return { saved: true, mode: 'local' }
     }
     queue.tail = documentWrite = documentWrite.then(perform).catch(() => ({ saved: false, mode: job.mode })).then(({ saved, mode }) => {
@@ -480,6 +491,8 @@ function useDocumentStore() {
   }, [])
 
   const removeDoc = React.useCallback((id) => {
+    if (!window.confirm(t('删除这篇本地草稿及其版本、校样和 AI 对话？'))) return false
+    saveQueue.current.removedDrafts.add(id)
     setDocs(list => {
       const remaining = list.filter(entry => entry.id !== id)
       if (remaining.length === 0) {
@@ -492,6 +505,7 @@ function useDocumentStore() {
     })
     setPast([])
     setFuture([])
+    return true
   }, [activeId])
 
   return {
@@ -559,6 +573,7 @@ function StudioPanel(props) {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
   React.useEffect(() => {
+    readDiagnostics()
     const onError = (event) => recordDiagnostic(event.error ?? event.message, 'window')
     const onRejection = (event) => recordDiagnostic(event.reason, 'promise')
     window.addEventListener('error', onError)
@@ -948,6 +963,7 @@ function StudioPanel(props) {
         onOpenAi: () => openDesign('ai'),
       }),
       h(PreviewStage, {
+        key: doc.id,
         article: shownArticle, design: shownDesign, layoutPreview: activePreview?.label, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged: bumpImages, device, setDevice,
         markedBlocks, onSelectPreviewBlock: selectPreviewBlock,
         onOpenComponents: () => openDesign('components'),
@@ -981,13 +997,11 @@ function StudioPanel(props) {
 
 function recordDiagnostic(error, source = 'runtime') {
   try {
-    const items = JSON.parse(localStorage.getItem(DIAGNOSTICS_KEY) ?? '[]')
-    const list = Array.isArray(items) ? items : []
+    const list = readDiagnostics()
     list.unshift({
       at: new Date().toISOString(),
       source,
-      message: error?.message ?? String(error),
-      stack: typeof error?.stack === 'string' ? error.stack.slice(0, 4000) : '',
+      type: DIAGNOSTIC_TYPES.has(error?.name) ? error.name : 'Error',
     })
     localStorage.setItem(DIAGNOSTICS_KEY, JSON.stringify(list.slice(0, 20)))
   } catch { /* storage unavailable */ }
@@ -995,9 +1009,21 @@ function recordDiagnostic(error, source = 'runtime') {
 
 function readDiagnostics() {
   try {
-    const items = JSON.parse(localStorage.getItem(DIAGNOSTICS_KEY) ?? '[]')
-    return Array.isArray(items) ? items : []
+    const raw = localStorage.getItem(DIAGNOSTICS_KEY)
+    if (raw === null) return []
+    const entries = JSON.parse(raw)
+    const items = Array.isArray(entries) ? entries.slice(0, 20).flatMap(item => {
+      const at = Date.parse(item?.at)
+      if (!Number.isFinite(at)) return []
+      const type = item.type ?? (typeof item.stack === 'string' ? item.stack.split(':', 1)[0] : '')
+      return [{ at: new Date(at).toISOString(), source: DIAGNOSTIC_SOURCES.includes(item.source) ? item.source : 'runtime',
+        type: DIAGNOSTIC_TYPES.has(type) ? type : 'Error' }]
+    }) : []
+    const safe = JSON.stringify(items)
+    if (raw !== safe) localStorage.setItem(DIAGNOSTICS_KEY, safe)
+    return items
   } catch {
+    try { localStorage.removeItem(DIAGNOSTICS_KEY) } catch { /* storage unavailable */ }
     return []
   }
 }
@@ -1069,7 +1095,7 @@ function DiagnosticsDialog({ onClose }) {
           ? h('p', { className: 'ws-hint' }, t('最近没有记录到错误。'))
           : errors.slice(0, 6).map((item, index) => h('div', { key: index, className: 'ws-help-row' },
             h('span', { className: 'ws-help-key' }, item.at.slice(11, 19)),
-            h('span', null, `${item.source} · ${item.message}`),
+            h('span', null, `${item.source} · ${item.type}`),
           )),
       ),
       h('div', { className: 'ws-modal-actions' },

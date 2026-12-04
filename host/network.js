@@ -27,6 +27,9 @@ export function redactProxyUrl(value) {
       url.username = url.username === '' ? '' : '***'
       url.password = url.password === '' ? '' : '***'
     }
+    url.pathname = '/'
+    url.search = ''
+    url.hash = ''
     return url.toString()
   } catch {
     return ''
@@ -42,10 +45,6 @@ export function redactProxyUrl(value) {
 export function normalizeProxyUrl(value, current = '') {
   const raw = typeof value === 'string' ? value.trim() : ''
   if (raw === '') return typeof current === 'string' ? current.trim() : ''
-  if (raw.includes('***')) {
-    if (current === '') throw new TypeError('代理地址里的账号密码不能是 ***，请重新填写完整地址')
-    return current
-  }
   let url
   try {
     url = new URL(raw)
@@ -56,6 +55,12 @@ export function normalizeProxyUrl(value, current = '') {
     throw new TypeError('目前只支持 http:// 或 https:// 代理，不支持 SOCKS')
   }
   if (url.hostname === '') throw new TypeError('代理地址缺少主机名')
+  if (url.username === '***' || url.password === '***') {
+    if (!current || url.href !== redactProxyUrl(current)) throw new TypeError('请重新填写该代理的完整地址和认证信息')
+    return current
+  }
+  url.pathname = '/'
+  url.search = ''
   url.hash = ''
   return url.toString()
 }
@@ -96,8 +101,8 @@ export async function createNetworkFetch(settings, options = {}) {
   let agent
   try {
     agent = new undici.ProxyAgent(settings.proxyUrl)
-  } catch (error) {
-    throw new TypeError(`代理初始化失败：${error instanceof Error ? error.message : String(error)}`)
+  } catch {
+    throw new TypeError('无法初始化微信代理，请检查地址与认证信息')
   }
   const proxyFetch = undici.fetch
   return (input, init = {}) => proxyFetch(input, { ...init, dispatcher: agent })
@@ -117,6 +122,7 @@ export async function probeEgress(fetchImpl, options = {}) {
   try {
     const response = await fetchImpl('https://api.ipify.org?format=json', {
       signal: controller?.signal,
+      redirect: 'error',
       headers: { accept: 'application/json' },
     })
     if (response.ok !== true) throw new Error(`出口检测服务返回 HTTP ${response.status}`)

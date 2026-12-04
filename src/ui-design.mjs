@@ -496,6 +496,7 @@ function AiSection(props) {
     if (!layoutOnly && scopeLocked) { toast(t('改写范围里有锁定段落，先在预览里解锁')); return }
     if (!layoutOnly && effectiveScope === null && documentLocked) { toast(t('全文里有锁定段落，先解锁或只改选中段/本节')); return }
     const selectionLines = layoutOnly ? null : scopeLines
+    const styleMemory = memoryEvents.filter(item => item.docId === doc.id && item.type === 'accepted').slice(0, 3).map(item => item.instruction)
     const lockedBlocks = layoutOnly ? lockedLayoutIndexes() : []
     const thisSection = settings.section || (layoutOnly && /本节|这一节|当前(?:小节|章节)|this section/i.test(instruction))
     const selectedScope = thisSection && sectionRange[1] >= sectionRange[0]
@@ -539,7 +540,7 @@ function AiSection(props) {
             meta: { author: doc.meta.author, digest: doc.meta.digest },
             history: [],
             styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
-            styleMemory: memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction),
+            styleMemory,
           }, { timeoutMs: 150000, signal: controller?.signal })
           if (typeof part.text !== 'string' || part.text.trim() === '') {
             throw Object.assign(new Error(`第 ${index + 1} 段没有返回改写结果，已取消，正文未改。`), { code: 'chunk-missing' })
@@ -567,7 +568,7 @@ function AiSection(props) {
           history: messages.filter(message => !message.notice && ['user', 'assistant'].includes(message.role))
             .slice(-6).map(({ role, content }) => ({ role, content })),
           styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
-          styleMemory: memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction),
+          styleMemory,
           mode: layoutScope || refiningPreview ? 'refine' : fresh || settings.initial ? 'fresh' : 'refine',
           ...(layoutOnly ? { imageHints, layoutScope, lockedBlocks, styleReference,
             visual: settings.poster ? 'poster' : describesArtwork(instruction) ? 'illustration' : undefined,
@@ -861,7 +862,7 @@ function AiSection(props) {
     h('div', { className: 'ws-card-head' },
       h(Icon, { name: 'chat', size: 14 }),
       h('span', null, t('AI 对话修改')),
-      h('span', { className: 'ws-badge' }, working ? t('修改中') : t('走当前默认模型')),
+      h('span', { className: 'ws-badge', title: t('发送后，当前稿件的相关内容会交给宿主选定的模型。') }, working ? t('修改中') : t('走当前默认模型')),
     ),
     pending === null && doc.text.trim() !== '' && !doc.meta.initialDesignClosed ? (
       briefOpen ? h(InitialDesignCard, { key: initialBriefKey, brief: savedBrief, working: briefRunning, busy,
@@ -2021,9 +2022,9 @@ function PublishSection(props) {
   const savedArticleCount = Number(doc.meta.draftArticleCount) || 0
   const author = doc.meta.author.trim()
   const digest = doc.meta.digest.trim() || deriveDigest(parsed.blocks)
-  const coverDataUrl = doc.meta.coverDataUrl || ''
+  const coverDataUrl = localImageSource(doc.meta.coverDataUrl)
   const hasCustomCover = doc.meta.coverCustom === true
-  const coverSource = hasCustomCover ? doc.meta.coverSource : null
+  const coverSource = hasCustomCover ? localImageSource(doc.meta.coverSource) : ''
   const coverAnchor = doc.meta.coverAnchor === 0 || doc.meta.coverAnchor === 1 ? doc.meta.coverAnchor : 0.5
   const cropChoices = doc.meta.coverCropAxis === 'x' ? ['左侧', '居中', '右侧'] : doc.meta.coverCropAxis === 'y' ? ['顶部', '居中', '底部'] : null
   const coverLayout = typeof doc.meta.coverLayout === 'string' ? doc.meta.coverLayout : 'left'

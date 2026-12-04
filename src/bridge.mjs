@@ -28,7 +28,7 @@ export async function callHost(action, payload = {}, options = {}) {
   let response
   try {
     response = await fetch(new URL(API_PATH, location.origin).toString(), {
-      method: 'POST',
+      method: 'POST', redirect: 'error', cache: 'no-store',
       headers: { 'content-type': 'application/json', 'x-wechat-studio': '1' },
       body: JSON.stringify({ action, ...payload }),
       signal: controller?.signal,
@@ -79,7 +79,7 @@ export async function callHostStream(action, payload = {}, options = {}) {
   let response
   try {
     response = await fetch(new URL(API_PATH, location.origin).toString(), {
-      method: 'POST',
+      method: 'POST', redirect: 'error', cache: 'no-store',
       headers: { 'content-type': 'application/json', 'x-wechat-studio': '1', accept: 'text/event-stream' },
       body: JSON.stringify({ action, ...payload }),
       signal: externalSignal ?? controller?.signal,
@@ -179,24 +179,29 @@ export async function copyRichHtml(html) {
       // Fall through to the selection path.
     }
   }
-  const holder = document.createElement('div')
-  holder.contentEditable = 'true'
-  holder.style.position = 'fixed'
-  holder.style.left = '-9999px'
-  holder.style.top = '0'
-  holder.innerHTML = html
+  const holder = document.createElement('textarea')
+  holder.value = plain
+  holder.readOnly = true
+  holder.style.cssText = 'position:fixed;left:-9999px;top:0'
+  let rich = false
+  const copy = event => {
+    if (!event.clipboardData) return
+    event.clipboardData.setData('text/html', html)
+    event.clipboardData.setData('text/plain', plain)
+    event.preventDefault()
+    rich = true
+  }
+  const previous = document.activeElement
+  document.addEventListener('copy', copy)
   document.body.appendChild(holder)
   try {
-    const range = document.createRange()
-    range.selectNodeContents(holder)
-    const selection = window.getSelection()
-    selection?.removeAllRanges()
-    selection?.addRange(range)
-    const copied = document.execCommand('copy')
-    if (!copied) throw bridgeError('copy-failed', '浏览器拒绝了复制操作')
-    return 'plain'
+    holder.select()
+    if (document.execCommand?.('copy') !== true && !rich) throw bridgeError('copy-failed', '浏览器拒绝了复制操作')
+    return rich ? 'rich' : 'plain'
   } finally {
+    document.removeEventListener('copy', copy)
     holder.remove()
+    previous?.focus?.({ preventScroll: true })
   }
 }
 

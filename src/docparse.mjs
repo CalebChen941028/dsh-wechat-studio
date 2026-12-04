@@ -54,10 +54,13 @@ const HTML_BLOCK_TAGS = new Set(['p', 'blockquote', 'ul', 'ol', 'pre', 'img', 'f
   'div', 'section', 'article', 'main', 'body', 'header', 'aside'])
 
 function htmlImageSource(image) {
-  const raw = image.getAttribute('data-src')?.trim() ?? ''
-  const lazy = safeImageSource(raw.startsWith('//') ? `https:${raw}` : raw)
+  const fromAttribute = name => {
+    const raw = image.getAttribute(name)?.trim() ?? ''
+    return safeImageSource(raw.startsWith('//') ? `https:${raw}` : raw)
+  }
+  const lazy = fromAttribute('data-src')
   if (isWechatImage(lazy)) return lazy
-  return image.getAttribute('src')?.trim() || lazy
+  return fromAttribute('src') || lazy
 }
 
 function markdownImage(image, alt = image.getAttribute('alt') ?? '') {
@@ -68,8 +71,10 @@ function markdownImage(image, alt = image.getAttribute('alt') ?? '') {
 /** Map one HTML document to Markdown, keeping headings, lists, quotes and images. */
 export function htmlToMarkdown(html) {
   if (typeof DOMParser !== 'function') throw new Error('当前环境无法解析 HTML')
-  const document = new DOMParser().parseFromString(String(html ?? ''), 'text/html')
-  for (const node of document.querySelectorAll('script, style, noscript, iframe, svg, nav, footer, form')) node.remove()
+  const template = new DOMParser().parseFromString('', 'text/html').createElement('template')
+  template.innerHTML = String(html ?? '')
+  const fragment = template.content
+  for (const node of fragment.querySelectorAll('script, style, noscript, iframe, svg, nav, footer, form, title, object, embed, video, audio')) node.remove()
   const blocks = []
   const walk = (element) => {
     const inline = []
@@ -147,7 +152,7 @@ export function htmlToMarkdown(html) {
     }
     flush()
   }
-  walk(document.body)
+  walk(fragment)
   return blocks.join('\n\n')
 }
 

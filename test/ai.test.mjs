@@ -135,6 +135,21 @@ test('AI 按用户指令隐藏或恢复开篇封面，保留用户上传的原�
   assert.equal(readAiEditResult(output, scope, null).design.custom.blueprint.cover.enabled, true)
 })
 
+test('模型提示隐藏签名链接和本地图引用，改写后按原稿恢复', () => {
+  const picture = 'https://assets.example.org/image.png?token=original-signature'
+  const local = 'wsimg://library-photo'
+  const unrelated = 'https://notes.example.org/attachment?key=conversation-signature'
+  const source = `${ARTICLE}\n\n![照片](${picture})\n\n![本地图](${local})`
+  const request = prepareAiEdit({ instruction: '把第一段改顺一些', text: source, purpose: 'copy',
+    history: [{ role: 'assistant', content: `补充链接 ${unrelated}` }] })
+  const edited = request.prompt.split('<<<ARTICLE\n')[1].split('\nARTICLE>>>')[0].replace('第一段内容。', '第一段修订完成。')
+  assert.doesNotMatch(request.prompt, /assets\.example|notes\.example|signature|library-photo/)
+  assert.match(edited, /!\[照片\]\(https:\/\/redacted\.invalid\/link-1\)/)
+  assert.match(edited, /!\[本地图\]\(wsimg:\/\/inline-2\)/)
+  assert.equal(readAiEditResult(JSON.stringify({ text: edited }), request, null).text, source.replace('第一段内容。', '第一段修订完成。'))
+  assert.doesNotMatch(readAiEditResult(JSON.stringify({ text: `${edited} https://redacted.invalid/link-3` }), request, null).text, /conversation-signature/)
+})
+
 function jsonReply(value) {
   return [{ type: 'text-delta', text: JSON.stringify(value) }, { type: 'finish', reason: { kind: 'stop' } }]
 }
@@ -256,7 +271,8 @@ test('aiEdit reports an actionable error when the model fails', async () => {
   const { ctx } = fakeContext({ chunks: [{ type: 'text-delta', text: 'x' }, { type: 'text-delta', text: 'y' }], failAt: 1 })
   await assert.rejects(() => createAiEditor({ ctx }).edit({ instruction: '改标题', text: ARTICLE }), error => {
     assert.equal(error.code, 'model-failed')
-    assert.match(error.message, /socket hang up/)
+    assert.match(error.message, /检查提供方配置/)
+    assert.doesNotMatch(error.message, /socket hang up/)
     return true
   })
 })
