@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { createAiEditor, prepareAiEdit, readAiEditResult } from '../host/ai.js'
 import { createStudioService } from '../host/service.js'
 import { encodeArtworkImage } from '../src/artwork.mjs'
+import { composeDesign, parseArticle } from '../src/engine.mjs'
+import { buildArticle } from '../src/render.mjs'
 
 /** Build a fake Cordis context with just the services the AI editor reads. */
 function fakeContext({ selection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }, chunks = [], failAt = -1 } = {}) {
@@ -258,6 +260,26 @@ test('识别少一层封装的版式，微调时沿用现有正文和装饰', as
     assert.equal(result.text, undefined)
     assert.equal(calls.length, 1)
   }
+})
+
+test('AI 精修可只更改正文图注的颜色与对齐', async () => {
+  const text = '# 小记\n\n![原图说明](https://example.com/image.png)'
+  const prior = { custom: { palette: { bg: '#F4F1E9', secondary: '#624E3F' }, imageStyle: 'plain', options: { imageWidth: 70, imageAlign: 'right' } } }
+  const { ctx, calls } = fakeContext({ chunks: jsonReply({ reply: '图注改成深灰绿并左齐', design: {
+    custom: { options: { captionColor: '#384B40', captionAlign: 'left' } },
+  } }) })
+  const result = await createAiEditor({ ctx }).edit({ purpose: 'layout', mode: 'refine', instruction: '只把图注改为深灰绿并左齐', text, design: prior })
+  assert.match(calls[0].system, /captionColor.*captionAlign/)
+  assert.equal(result.text, undefined)
+  const design = composeDesign(result.design)
+  assert.deepEqual(design.colors, composeDesign(prior).colors)
+  const article = buildArticle({ blocks: parseArticle(text).blocks, design })
+  const [image, caption] = article.nodes[0].children.find(node => node.sourceIndex === 0).children
+  assert.equal(image.style.width, '70%')
+  assert.equal(image.style.marginRight, '0')
+  assert.deepEqual(caption.children, ['原图说明'])
+  assert.equal(caption.style.color, '#384B40')
+  assert.equal(caption.style.textAlign, 'left')
 })
 
 test('解析正文里保留 Markdown 代码围栏的完整 JSON 回复', async () => {

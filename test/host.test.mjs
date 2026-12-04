@@ -1335,3 +1335,17 @@ test('多账号：新增、切换、删除并迁移旧单账号记录', async ()
   assert.equal((await service.removeAccount({ id: firstId })).accounts.length, 0)
   assert.equal((await service.status()).configured, false)
 })
+
+test('草稿上传和回读固定在操作发起时的公众号', async () => {
+  const { service, calls } = makeService({ routes: [] })
+  const initial = await service.status()
+  const expectedAccountScope = initial.accountScope
+  assert.match(expectedAccountScope, /^[a-zA-Z0-9_-]{43}$/)
+  assert.equal((await service.listAccounts()).accountScope, expectedAccountScope)
+  const changed = await service.saveAccount({ id: initial.activeId, appId: 'wxabcdef1234567890', appSecret: APP_SECRET })
+  assert.notEqual(changed.accountScope, expectedAccountScope)
+  for (const action of ['uploadImages', 'importImages', 'uploadCover', 'createDraft', 'updateDraft', 'getDraft', 'publish']) {
+    await assert.rejects(service[action]({ expectedAccountScope }), { code: 'wechat-account-changed' })
+  }
+  assert.deepEqual(calls, [])
+})

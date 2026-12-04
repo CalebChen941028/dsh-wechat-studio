@@ -389,6 +389,16 @@ function AiSection(props) {
   }, [doc.aiLayouts, doc.id, doc.text, doc.design, locks, rewrite])
   const hasLockedLayout = documentLocked || pinnedSections.length > 0
   const activeSuggestion = layoutChoice === 'second' && alternate !== null ? alternate : pending
+  const frameReference = activeSuggestion?.visualFrame
+  const currentSheet = visualSheet?.frameId === frameReference?.frameId ? visualSheet : null
+  React.useEffect(() => {
+    if (!frameReference || currentSheet) return
+    let cancelled = false
+    readAuditSheet(doc.id, frameReference).then(sheet => {
+      if (sheet && !cancelled) setVisualSheet(sheet)
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [doc.id, frameReference, currentSheet])
   const canRefinePreview = activeSuggestion?.layoutOnly === true && layoutChoice !== 'current'
     && activeSuggestion.baseId === doc.id && activeSuggestion.baseText === doc.text
     && activeSuggestion.baseDesign === doc.design && activeSuggestion.locks === locks
@@ -433,7 +443,11 @@ function AiSection(props) {
       : stylePreset === 'shorter' ? '尽量压缩篇幅，保留信息，不删事实。' : ''
 
   const initialBriefKey = hashBlock(`${doc.meta.title}\n${doc.text}`)
-  const savedBrief = doc.meta.initialDesignBrief?.source === initialBriefKey ? normalizeInitialDesignBrief(doc.meta.initialDesignBrief.data) : null
+  const briefRecord = doc.meta.initialDesignBrief?.source === initialBriefKey ? doc.meta.initialDesignBrief : null
+  const savedBrief = normalizeInitialDesignBrief(briefRecord?.data)
+  const updateBriefDraft = patch => {
+    store.updateMeta({ initialDesignBrief: { ...briefRecord, draft: { ...briefRecord?.draft, ...patch } } }, { history: false })
+  }
   const startInitialBrief = async () => {
     if (working || historyLoading || briefAbort.current || pending || doc.text.trim() === '') return
     setBriefOpen(true)
@@ -571,6 +585,7 @@ function AiSection(props) {
           styleMemory,
           mode: layoutScope || refiningPreview ? 'refine' : fresh || settings.initial ? 'fresh' : 'refine',
           ...(layoutOnly ? { imageHints, layoutScope, lockedBlocks, styleReference,
+            designIntent: settings.initial ? undefined : doc.meta.designIntent,
             visual: settings.poster ? 'poster' : describesArtwork(instruction) ? 'illustration' : undefined,
             variation: settings.variation === true } : {}),
         }, { timeoutMs: 150000, onProgress: chars => setProgress(chars), signal: controller?.signal })
@@ -680,13 +695,19 @@ function AiSection(props) {
   }
 
   const submit = () => canRefinePreview ? send(input, true, { refinePreview: true }) : send(input, layoutChapter !== undefined)
-  const confirmInitialBrief = async answers => {
+  const confirmInitialBrief = async (draft) => {
     if (!savedBrief || busy) return
-    const details = savedBrief.questions.flatMap(({ question }, index) => answers[index]?.trim() ? [`${question} ${answers[index].trim()}`] : [])
-    const instruction = ['按用户确认的初始方案只做排版，保留原文与已有图片。', savedBrief.direction, ...details].join('\n')
+    const intent = normalizeDesignIntent(draft)
+    if (!intent.direction) return
+    const details = savedBrief.questions.flatMap(({ question }, index) => {
+      const answer = typeof draft.answers?.[index] === 'string' ? draft.answers[index].trim().slice(0, 160) : ''
+      return answer ? [`${question.slice(0, 90)} ${answer}`] : []
+    })
+    const instruction = ['按用户确认的初始方案只做排版，保留原文与已有图片。', intent.direction,
+      intent.constraints ? `必须保留 ${intent.constraints}` : '', ...details].filter(Boolean).join('\n')
     if (await send(instruction, true, { initial: true })) {
       if (store.getDoc().id !== doc.id) return
-      store.updateMeta({ initialDesignOffer: false, initialDesignClosed: true }, { history: false })
+      store.updateMeta({ initialDesignOffer: false, initialDesignClosed: true, designIntent: intent }, { history: false })
       setBriefOpen(false)
     }
   }
@@ -726,25 +747,40 @@ function AiSection(props) {
             draftId: base.id, text: candidate.text ?? base.text, purpose: 'layout', mode: 'refine',
             instruction: `按以下视觉评审意见修订本版。保留标题、原文、已上传图片和锁定范围。先解决影响阅读的问题。只修改与意见直接相关的字段，原有同级标题统一处理。\n${fixes}`,
             design: candidate.design, meta: { title: candidate.meta?.title ?? base.meta.title, author: base.meta.author, digest: candidate.meta?.digest ?? base.meta.digest },
-            layoutScope: candidate.layoutScope, lockedBlocks, styleReference, styleGuide: base.meta.styleGuide, adjustArtworkPlacement: true,
+            layoutScope: candidate.layoutScope, lockedBlocks, styleReference, styleGuide: base.meta.styleGuide,
+            designIntent: base.meta.designIntent, adjustArtworkPlacement: true,
           }, { timeoutMs: 150000, signal })
           checkSource()
           if (!revised?.design?.custom || JSON.stringify(revised.design) === JSON.stringify(candidate.design)) {
             throw new Error(t('模型没有交付新版式，当前方案仍待通过审计。'))
           }
           candidate = { ...candidate, design: { custom: revised.design.custom, overrides: revised.design.overrides ?? {} },
-            reply: revised.reply || candidate.reply, model: revised.model?.model ?? candidate.model, visualAudit: undefined }
+            reply: revised.reply || candidate.reply, model: revised.model?.model ?? candidate.model, visualAudit: undefined, visualFrame: undefined }
           keepCandidate(true)
         }
-        const sameSheet = count === 0 && !needsRevision && previous.some(Boolean) && previous.includes(null)
-          && visualSheet?.design === candidate.design && visualSheet.docId === base.id && visualSheet.source === (candidate.text ?? base.text)
+        let sheet = null
+        if (count === 0 && !needsRevision && previous.includes(null) && candidate.visualFrame) {
+          sheet = currentSheet?.frameId === candidate.visualFrame.frameId ? currentSheet : await readAuditSheet(base.id, candidate.visualFrame)
+          checkSource()
+        }
+        const sameSheet = Boolean(sheet)
         const reviewerIds = sameSheet ? VISUAL_AUDIT_REVIEWERS.filter((_, index) => previous[index] === null).map(({ id }) => id) : undefined
         if (!sameSheet) round++
         setVisualProgress({ phase: 'review', round, missing: reviewerIds?.length })
-        if (!sameSheet) setVisualSheet(null)
-        const sheet = sameSheet ? visualSheet : await makeVisualAuditSheet(base, candidate, expandImageRefs, { date: formatDate(base.updatedAt), signal })
+        if (!sameSheet) {
+          setVisualSheet(null)
+          const rendered = await makeVisualAuditSheet(base, candidate, expandImageRefs, { date: formatDate(base.updatedAt), signal })
+          checkSource()
+          const frameId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+          const visualFrame = { frameId, slot: selected === 'second' ? 'second' : 'first' }
+          sheet = { ...visualFrame, ...rendered }
+          if (candidate.layoutOnly) await saveAuditSheet(base.id, sheet).catch(() => false)
+          checkSource()
+          candidate = { ...candidate, visualFrame, visualRound: round, visualAudit: undefined }
+          keepCandidate(false)
+        }
         checkSource()
-        if (!sameSheet) setVisualSheet({ ...sheet, design: candidate.design, docId: base.id, source: candidate.text ?? base.text })
+        setVisualSheet(sheet)
         const result = await callHostStream('visualAudit', { code: sheet.code, image: sheet.dataUrl.split(',')[1], reviewerIds }, { timeoutMs: 145000, signal })
         checkSource()
         const returned = Array.isArray(result?.reviews) ? result.reviews : []
@@ -770,8 +806,8 @@ function AiSection(props) {
 
   const reviewCard = activeSuggestion?.design && (!activeSuggestion.layoutOnly || layoutChoice !== 'current')
     ? h(VisualAuditCard, { proposal: activeSuggestion, busy, progress: visualProgress, onReview: runAudit,
-      onCancel: () => visualAbort.current?.abort(), onDownload: visualSheet?.design === activeSuggestion.design ? () => {
-        const bytes = Uint8Array.from(atob(visualSheet.dataUrl.split(',')[1]), char => char.charCodeAt(0))
+      canResume: Boolean(currentSheet), onCancel: () => visualAbort.current?.abort(), onDownload: currentSheet ? () => {
+        const bytes = Uint8Array.from(atob(currentSheet.dataUrl.split(',')[1]), char => char.charCodeAt(0))
         downloadFile('wechat-visual-audit.jpg', bytes, 'image/jpeg')
       } : null }) : null
 
@@ -865,7 +901,7 @@ function AiSection(props) {
       h('span', { className: 'ws-badge', title: t('发送后，当前稿件的相关内容会交给宿主选定的模型。') }, working ? t('修改中') : t('走当前默认模型')),
     ),
     pending === null && doc.text.trim() !== '' && !doc.meta.initialDesignClosed ? (
-      briefOpen ? h(InitialDesignCard, { key: initialBriefKey, brief: savedBrief, working: briefRunning, busy,
+      briefOpen ? h(InitialDesignCard, { key: initialBriefKey, brief: savedBrief, draft: briefRecord?.draft, onEdit: updateBriefDraft, working: briefRunning, busy,
         onStart: startInitialBrief, onConfirm: confirmInitialBrief,
         onSkip: () => { briefAbort.current?.abort(); setBriefOpen(false); store.updateMeta({ initialDesignClosed: true }, { history: false }) } })
         : h(Button, { icon: 'sparkles', variant: 'ghost', disabled: busy, onClick: startInitialBrief }, t('拟初始方案'))
@@ -1117,32 +1153,39 @@ function loadDnaPresets() {
   }
 }
 
-function InitialDesignCard({ brief, working, busy, onStart, onConfirm, onSkip }) {
-  const [answers, setAnswers] = React.useState({})
-  const setAnswer = (index, value) => setAnswers(current => ({ ...current, [index]: value }))
+function InitialDesignCard({ brief, draft, onEdit, working, busy, onStart, onConfirm, onSkip }) {
+  const direction = draft?.direction ?? brief?.direction ?? ''
+  const constraints = draft?.constraints ?? ''
+  const answers = draft?.answers ?? {}
+  const setAnswer = (index, value) => onEdit({ answers: { ...answers, [index]: value } })
   return h('section', { className: 'ws-visual-audit ws-initial-design', 'aria-label': t('初始排版提案') },
     h('div', { className: 'ws-card-head' }, h(Icon, { name: 'sparkles', size: 14 }), h('strong', null, t('初始排版提案'))),
     working ? h('p', { className: 'ws-hint', role: 'status' }, t('AI 正在读稿并拟定方案…')) : null,
     brief ? h(React.Fragment, null,
-      h('p', { className: 'ws-initial-direction' }, brief.direction),
+      h('label', { className: 'ws-field' }, h('span', null, t('设计方向')),
+        h('textarea', { className: 'ws-input ws-initial-direction', value: direction, rows: 3, maxLength: 650, disabled: busy,
+          onChange: event => onEdit({ direction: event.target.value }) })),
+      h('label', { className: 'ws-field' }, h('span', null, t('必须保留的要求')),
+        h('textarea', { className: 'ws-input', value: constraints, rows: 2, maxLength: 360, disabled: busy,
+          placeholder: t('例如保留两张原图，正文用单栏'), onChange: event => onEdit({ constraints: event.target.value }) })),
       ...brief.questions.map(({ question, options }, index) => h('div', { key: question, className: 'ws-initial-question' },
         h('label', { htmlFor: `ws-initial-answer-${index}` }, question),
         h('div', { className: 'ws-chips' }, options.map(option => h('button', { type: 'button', key: option,
           className: 'ws-chip' + (answers[index] === option ? ' on' : ''), 'aria-pressed': answers[index] === option, disabled: busy,
           onClick: () => setAnswer(index, answers[index] === option ? '' : option) }, option))),
-        h('input', { className: 'ws-input', id: `ws-initial-answer-${index}`, value: answers[index] ?? '', maxLength: 220, disabled: busy,
+        h('input', { className: 'ws-input', id: `ws-initial-answer-${index}`, value: answers[index] ?? '', maxLength: 160, disabled: busy,
           placeholder: t('也可填写自己的要求'), onChange: event => setAnswer(index, event.target.value) }),
       )),
     ) : null,
     h('div', { className: 'ws-row' },
-      brief ? h(Button, { variant: 'primary', disabled: busy, onClick: () => onConfirm(answers) }, t('确认方案并排版'))
+      brief ? h(Button, { variant: 'primary', disabled: busy || !direction.trim(), onClick: () => onConfirm({ direction, constraints, answers }) }, t('确认方案并排版'))
         : !working ? h(Button, { variant: 'primary', disabled: busy, onClick: onStart }, t('重新拟方案')) : null,
       h(Button, { variant: 'ghost', onClick: onSkip, disabled: busy && !working }, t('跳过提案')),
     ),
   )
 }
 
-function VisualAuditCard({ proposal, busy, progress, onReview, onCancel, onDownload }) {
+function VisualAuditCard({ proposal, busy, progress, canResume, onReview, onCancel, onDownload }) {
   const reviews = normalizeVisualAudit(proposal.visualAudit)
   const passed = visualAuditPassed(reviews)
   const begun = proposal.visualRound > 0
@@ -1162,7 +1205,8 @@ function VisualAuditCard({ proposal, busy, progress, onReview, onCancel, onDownl
     })) : h('p', { className: 'ws-hint' }, t('审计会把手机预览图发给评审模型。三位独立评审都高于 8 分，才可应用版式。')),
     h('div', { className: 'ws-row' },
       progress ? h(Button, { onClick: onCancel }, t('停止审计'))
-        : !passed ? h(Button, { variant: 'primary', disabled: busy, onClick: onReview }, t(begun ? '继续修订与审计' : '开始审美审计')) : null,
+        : !passed ? h(Button, { variant: 'primary', disabled: busy, onClick: onReview },
+          t(canResume && begun && !visualAuditNeedsRevision(reviews) ? '补齐缺席评审' : begun ? '继续修订与审计' : '开始审美审计')) : null,
       onDownload ? h(Button, { variant: 'ghost', onClick: onDownload }, t('保存审计图')) : null,
     ),
   )
@@ -1356,7 +1400,7 @@ function ThemeSection(props) {
       h('input', {
         ref: dnaInputRef,
         type: 'file',
-        accept: 'image/*',
+        accept: LOCAL_IMAGE_ACCEPT,
         style: { display: 'none' },
         onChange: readDnaFile,
       }),
@@ -1909,8 +1953,8 @@ async function draftCoverSample(dataUrl) {
   } catch { return undefined }
 }
 
-async function readWechatDraftForProof(mediaId, proof) {
-  const value = await callHost('getDraft', { mediaId }, { timeoutMs: 60000 })
+async function readWechatDraftForProof(mediaId, proof, expectedAccountScope) {
+  const value = await callHost('getDraft', { mediaId, expectedAccountScope }, { timeoutMs: 60000 })
   if (!Array.isArray(value?.items)) throw new Error(t('草稿回读结果格式异常'))
   return Promise.all(value.items.map(async (item, index) => {
     const expected = proof?.articles[index]
@@ -1930,12 +1974,12 @@ function DraftProofDifferences({ report }) {
   )
 }
 
-function DraftProofPanel({ result, canRead, busy, onMatched }) {
+function DraftProofPanel({ result, canRead, busy, accountScope, onMatched }) {
   const [state, setState] = React.useState({ phase: 'idle' })
   const read = async () => {
     setState({ phase: 'reading' })
     try {
-      const items = await readWechatDraftForProof(result.mediaId, result.proof)
+      const items = await readWechatDraftForProof(result.mediaId, result.proof, result.accountScope ?? accountScope)
       const report = compareDraftProof(result.proof, items)
       setState({ phase: 'done', report })
       if (report.ok && !result.remoteFingerprint) onMatched(fingerprintWechatDraft(items))
@@ -2017,6 +2061,7 @@ function PublishSection(props) {
   const deleteArmTimer = React.useRef(undefined)
   React.useEffect(() => () => clearTimeout(deleteArmTimer.current), [])
   const coverInputRef = React.useRef(null)
+  const publishing = React.useRef(false)
   const title = (doc.meta.title.trim() || parsed.title || '').trim()
   const savedMediaId = typeof doc.meta.draftMediaId === 'string' ? doc.meta.draftMediaId.trim() : ''
   const savedArticleCount = Number(doc.meta.draftArticleCount) || 0
@@ -2032,7 +2077,8 @@ function PublishSection(props) {
     && event.mediaId === savedMediaId && event.proof?.version === 1 && Array.isArray(event.proof.articles))
   const result = (operationDocId === doc.id ? lastResult : null) ?? (savedProof && { ...savedProof, kind: 'archived' })
   const targetAccount = JSON.stringify([hostStatus.activeId ?? '', hostStatus.appIdPreview ?? ''])
-  const overwriteWarning = overwriteCheck?.docId === doc.id && overwriteCheck.mediaId === savedMediaId && overwriteCheck.targetAccount === targetAccount
+  const matchesTarget = saved => saved.accountScope ? saved.accountScope === hostStatus.accountScope : saved.targetAccount === targetAccount
+  const overwriteWarning = overwriteCheck?.docId === doc.id && overwriteCheck.mediaId === savedMediaId && matchesTarget(overwriteCheck)
     ? overwriteCheck : null
   const accountBusy = configBusy || busy
   const networkControlsBusy = accountBusy || networkBusy || wechatBusy
@@ -2231,6 +2277,7 @@ function PublishSection(props) {
       configured: active !== undefined,
       activeId: value.activeId ?? '',
       appIdPreview: active?.appIdPreview ?? null,
+      accountScope: value.accountScope,
       message: '',
     }))
   }
@@ -2429,9 +2476,12 @@ function PublishSection(props) {
   }
 
   const runPublish = async (mode, confirmedFingerprint = null) => {
-    if (saveDisabled) return
+    if (saveDisabled || publishing.current) return
     if (hasUnresolvedImageRefs(doc.text)) { toast('正文图片还在从本地图库读取，等一秒再发布。', 'error'); return }
     if (title === '') { toast('先填文章标题', 'error'); return }
+    publishing.current = true
+    const accountScope = hostStatus.accountScope
+    const callWechat = (action, payload, options) => callHost(action, { ...payload, expectedAccountScope: accountScope }, options)
     setBusy(true)
     setOperationDocId(doc.id)
     setConfirmPublish('')
@@ -2461,10 +2511,10 @@ function PublishSection(props) {
       }
       if (mode === 'update') {
         const baseline = result?.mediaId === savedMediaId && result.proof ? result : savedProof
-        if (baseline && baseline.targetAccount !== targetAccount) throw new Error(t('切回保存草稿时使用的公众号再更新。'))
+        if (baseline && !matchesTarget(baseline)) throw new Error(t('切回保存草稿时使用的公众号再更新。'))
         push(t('核对微信后台草稿'), 'running')
         let items
-        try { items = await readWechatDraftForProof(savedMediaId, baseline?.proof) }
+        try { items = await readWechatDraftForProof(savedMediaId, baseline?.proof, accountScope) }
         catch (failure) {
           if (failure?.code !== 'invalid-media') throw failure
           store.linkWechatDraft(doc.id, savedMediaId, '', 0)
@@ -2476,7 +2526,7 @@ function PublishSection(props) {
         const canOverwrite = items.length === entries.length
         markLastDone()
         if (!canOverwrite || (confirmedFingerprint !== fingerprint && (!report?.ok || otherEdits))) {
-          setOverwriteCheck({ docId: doc.id, mediaId: savedMediaId, targetAccount, fingerprint, report, otherEdits, canOverwrite,
+          setOverwriteCheck({ docId: doc.id, mediaId: savedMediaId, targetAccount, accountScope, fingerprint, report, otherEdits, canOverwrite,
             expected: entries.length, actual: items.length })
           return
         }
@@ -2520,7 +2570,7 @@ function PublishSection(props) {
             originalById.set(id, original)
           }
           for (let offset = 0; offset < preparedImages.length; offset += 3) {
-            const value = await callHost('uploadImages', { images: preparedImages.slice(offset, offset + 3) }, { timeoutMs: 180000 })
+            const value = await callWechat('uploadImages', { images: preparedImages.slice(offset, offset + 3) }, { timeoutMs: 180000 })
             for (const image of value.images ?? []) {
               const original = originalById.get(image.id)
               if (original && image.url) transferredImages.set(original, image.url)
@@ -2533,7 +2583,7 @@ function PublishSection(props) {
         const remoteImages = collectRemoteImages(tree.nodes)
         if (remoteImages.length > 0) {
           push(`${prefix}转存外链图片（${remoteImages.length} 张）`, 'running')
-          const value = await callHost('importImages', { urls: remoteImages }, { timeoutMs: 180000 })
+          const value = await callWechat('importImages', { urls: remoteImages }, { timeoutMs: 180000 })
           for (const image of value.images ?? []) {
             if (image.url && image.wechatUrl) transferredImages.set(image.url, image.wechatUrl)
           }
@@ -2551,7 +2601,7 @@ function PublishSection(props) {
         const cover = entry.meta.coverCustom === true && typeof entry.meta.coverDataUrl === 'string' && entry.meta.coverDataUrl !== ''
           ? entry.meta.coverDataUrl
           : await renderCover({ title: entryTitle, design: designEntry, layout: entry.meta.coverLayout })
-        const coverValue = await callHost('uploadCover', { dataUrl: cover, name: 'cover.png' }, { timeoutMs: 120000 })
+        const coverValue = await callWechat('uploadCover', { dataUrl: cover, name: 'cover.png' }, { timeoutMs: 120000 })
         const thumbSample = entry.meta.coverCustom === true ? await draftCoverSample(cover) : undefined
         coverProof.push({ thumbUrl: coverValue.url, thumbSample })
         markLastDone()
@@ -2576,15 +2626,15 @@ function PublishSection(props) {
         setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || mediaId } : step)))
         store.linkWechatDraft(doc.id, savedMediaId, mediaId, preparedArticles.length)
         const saved = await recordLedger(type, { mediaId, count: preparedArticles.length,
-          ...(mode === 'publish' ? {} : { targetAccount, proof }),
+          ...(mode === 'publish' ? {} : { targetAccount, accountScope, proof }),
         }).catch(() => false)
-        setResult({ kind: 'draft', mediaId, at, warnings, count: preparedArticles.length, proof, targetAccount, saved: !!saved, ledgerId: saved || '' })
+        setResult({ kind: 'draft', mediaId, at, warnings, count: preparedArticles.length, proof, targetAccount, accountScope, saved: !!saved, ledgerId: saved || '' })
       }
 
       if (mode === 'update') {
         push(t('更新公众号草稿'), 'running')
         try {
-          const updated = await callHost('updateDraft', { mediaId: savedMediaId, articles: preparedArticles }, { timeoutMs: 120000 })
+          const updated = await callWechat('updateDraft', { mediaId: savedMediaId, articles: preparedArticles }, { timeoutMs: 120000 })
           await confirmDraftSaved(updated, 'updated')
           toast(t('已更新公众号草稿'), 'success')
         } catch (failure) {
@@ -2597,18 +2647,18 @@ function PublishSection(props) {
         return
       }
       push(`写入公众号草稿箱${preparedArticles.length > 1 ? `（${preparedArticles.length} 篇）` : ''}`, 'running')
-      const draft = await callHost('createDraft', { articles: preparedArticles }, { timeoutMs: 120000 })
+      const draft = await callWechat('createDraft', { articles: preparedArticles }, { timeoutMs: 120000 })
       await confirmDraftSaved(draft, 'draft')
 
       if (mode === 'publish') {
         push(t('提交发布'), 'running')
-        const published = await callHost('publish', { mediaId: draft.mediaId }, { timeoutMs: 120000 })
+        const published = await callWechat('publish', { mediaId: draft.mediaId }, { timeoutMs: 120000 })
         setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: published.publishId } : step)))
         let status = null
         try {
           for (let attempt = 0; attempt < 6; attempt += 1) {
             await new Promise(resolve => setTimeout(resolve, 2500))
-            status = await callHost('publishStatus', { publishId: published.publishId })
+            status = await callWechat('publishStatus', { publishId: published.publishId })
             if (status.publishStatus !== 1) break
           }
         } catch {
@@ -2627,9 +2677,11 @@ function PublishSection(props) {
       if (failure.code === 'ip-not-allowed') {
         setWechatProbe({ whitelisted: false, ips: failure.detail?.ip ? [failure.detail.ip] : [] })
       }
+      if (failure.code === 'wechat-account-changed') await callHost('listAccounts').then(makeActive).catch(() => {})
       toast(failure.message || t('发布失败'), 'error')
       setSteps(list => list.map((step, index) => (index === list.length - 1 && step.state === 'running' ? { ...step, state: 'error' } : step)))
     } finally {
+      publishing.current = false
       setBusy(false)
     }
   }
@@ -2698,7 +2750,7 @@ function PublishSection(props) {
             : null,
           result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
           result.proof ? h(DraftProofPanel, { key: `${result.mediaId}:${result.at}`, result, onMatched: keepRemoteBaseline,
-            canRead: hostStatus.configured && targetAccount === result.targetAccount, busy: accountBusy }) : null,
+            accountScope: hostStatus.accountScope, canRead: hostStatus.configured && matchesTarget(result), busy: accountBusy }) : null,
           h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
         )
         : null,

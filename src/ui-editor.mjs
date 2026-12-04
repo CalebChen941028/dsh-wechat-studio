@@ -154,7 +154,7 @@ function TopBar(props) {
           h('button', { type: 'button', onClick: exportJson }, h(Icon, { name: 'download', size: 14 }), t('导出草稿 JSON')),
           h('button', { type: 'button', onClick: () => fileRef.current?.click() }, h(Icon, { name: 'upload', size: 14 }), t('导入 .md / .txt / .json')),
           h('div', { className: 'ws-menu-sep' }),
-          h('button', { type: 'button', className: 'danger', onClick: () => { setMenuOpen(false); store.removeDoc(store.doc.id) } }, h(Icon, { name: 'trash', size: 14 }), t('删除当前草稿')),
+          h('button', { type: 'button', className: 'danger', onClick: () => { setMenuOpen(false); props.onRequestDraftDeletion() } }, h(Icon, { name: 'trash', size: 14 }), t('删除当前草稿')),
         )
         : null,
     ),
@@ -426,7 +426,7 @@ function DocRail(props) {
         h(IconButton, { icon: 'chat', title: t('AI 对话修改'), onClick: onOpenAi }),
         h(IconButton, { icon: 'upload', title: t('上传文档（.md / .txt / .docx / .html）'), onClick: () => uploadRef.current?.click() }),
         h(IconButton, { icon: 'plus', title: t('新建草稿'), onClick: () => { store.addDoc(''); setSelectedBlock(null); toast(t('已新建草稿')) } }),
-        h(IconButton, { icon: 'trash', title: t('删除当前草稿'), onClick: () => { if (store.removeDoc(doc.id)) setSelectedBlock(null) } }),
+        h(IconButton, { icon: 'trash', title: t('删除当前草稿'), onClick: props.onRequestDraftDeletion }),
         h('input', {
           ref: uploadRef,
           type: 'file',
@@ -441,7 +441,7 @@ function DocRail(props) {
         h('input', {
           ref: imageRef,
           type: 'file',
-          accept: 'image/*',
+          accept: LOCAL_IMAGE_ACCEPT,
           multiple: true,
           style: { display: 'none' },
           onChange: event => {
@@ -687,7 +687,7 @@ function WechatPhoneChrome(props) {
         h('span', { className: 'ws-nav-brand' }, brand),
         h('span', { className: 'ws-nav-more' }, h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, h('circle', { cx: 5, cy: 12, r: 1.7 }), h('circle', { cx: 12, cy: 12, r: 1.7 }), h('circle', { cx: 19, cy: 12, r: 1.7 }))),
       ),
-      h('div', { className: 'ws-phone-scroll' + (surface === 'article' ? '' : ' ws-phone-surface') },
+      h('div', { ref: props.scrollRef, className: 'ws-phone-scroll' + (surface === 'article' ? '' : ' ws-phone-surface') },
         empty ? h('div', { className: 'ws-empty' }, t('把文案粘到左侧，或上传 .md / .docx 文档，这里会实时出现公众号版式。也可以点下方「插入图片」放一张插图。')) : children,
         surface === 'article' && !empty && source !== ''
           ? h('div', { className: 'ws-read-original' }, t('阅读原文'), h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' }, h('path', { d: 'M9 5l7 7-7 7' })))
@@ -705,36 +705,72 @@ function WechatPhoneChrome(props) {
 }
 
 function PreviewStage(props) {
-  const { article, design, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged, device, setDevice } = props
+  const { doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged, device, setDevice } = props
+  const [compareOriginal, setCompareOriginal] = React.useState(null)
+  const phoneScroll = React.useRef(null)
+  const compareAnchor = React.useRef(null)
+  const original = props.layoutPreview && compareOriginal === props.comparisonKey
+  const article = original ? props.originalArticle : props.article
+  const design = original ? props.originalDesign : props.design
+  const switchComparison = showOriginal => {
+    if (Boolean(original) === showOriginal) return
+    const viewport = phoneScroll.current
+    if (viewport) {
+      const top = viewport.getBoundingClientRect().top
+      const block = [...viewport.querySelectorAll('[data-block]')].find(element => element.getBoundingClientRect().bottom > top + 8)
+      compareAnchor.current = block ? { index: block.dataset.block, gap: block.getBoundingClientRect().top - top } : null
+    }
+    setCompareOriginal(showOriginal ? props.comparisonKey : null)
+  }
+  React.useLayoutEffect(() => {
+    const anchor = compareAnchor.current
+    compareAnchor.current = null
+    const viewport = phoneScroll.current
+    const block = anchor && viewport?.querySelector(`[data-block="${anchor.index}"]`)
+    if (block) viewport.scrollTop += block.getBoundingClientRect().top - viewport.getBoundingClientRect().top - anchor.gap
+  }, [article])
   const previewImageRef = React.useRef(null)
   const pendingReplaceRef = React.useRef(null)
-  const [loadedImages, setLoadedImages] = React.useState(() => new Map())
+  const [externalImages, setExternalImages] = React.useState(() => new Map())
+  const imageRequests = React.useRef(new Set())
+  const imageMount = React.useRef(false)
   const [loadingImages, setLoadingImages] = React.useState(false)
-  const imageLoad = React.useRef(null)
-  React.useEffect(() => () => { imageLoad.current = null }, [])
-  const imageSource = source => localImageSource(source) || loadedImages.get(source) || ''
-  const pendingImages = collectArticleImages(article.nodes).filter(source => /^https?:\/\//i.test(source) && !loadedImages.has(source))
+  const batchImages = React.useRef(false)
+  React.useEffect(() => {
+    imageMount.current = true
+    return () => { imageMount.current = false }
+  }, [])
+  const imageSource = source => localImageSource(source) || externalImages.get(source)?.dataUrl || ''
+  const pendingImages = collectArticleImages(article.nodes).filter(source => /^https?:\/\//i.test(source) && !imageSource(source))
+  const setExternalImage = (source, value) => {
+    if (imageMount.current) setExternalImages(images => new Map(images).set(source, value))
+  }
+  const loadExternalImage = async source => {
+    if (imageRequests.current.has(source) || imageSource(source)) return
+    imageRequests.current.add(source)
+    setExternalImage(source, { state: 'loading' })
+    try {
+      const value = await callHost('fetchRemoteImage', { url: source }, { timeoutMs: 20000 })
+      const dataUrl = localImageSource(value?.dataUrl)
+      if (!dataUrl) throw new Error(t('远程返回的图片无法预览'))
+      const bitmap = await loadImage(dataUrl)
+      if (!(bitmap.naturalWidth || bitmap.width)) throw new Error(t('远程返回的图片无法预览'))
+      setExternalImage(source, { dataUrl })
+    } catch (failure) {
+      setExternalImage(source, { state: failure?.code === 'image-url-invalid' ? 'blocked' : 'failed' })
+    } finally {
+      imageRequests.current.delete(source)
+    }
+  }
   const loadExternalImages = async () => {
-    const run = {}
-    imageLoad.current = run
+    if (batchImages.current) return
+    batchImages.current = true
     setLoadingImages(true)
-    const loaded = new Map(loadedImages)
-    let blocked = false
-    for (let i = 0; i < pendingImages.length && imageLoad.current === run; i += 3) {
-      const results = await Promise.allSettled(pendingImages.slice(i, i + 3).map(async source => {
-        const { dataUrl } = await callHost('fetchRemoteImage', { url: source }, { timeoutMs: 20000 })
-        const image = localImageSource(dataUrl)
-        if (image) loaded.set(source, image)
-      }))
-      if (imageLoad.current !== run) return
-      blocked ||= results.some(result => result.status === 'rejected' && result.reason?.code === 'image-url-invalid')
-      if (results.some(result => result.status === 'fulfilled')) setLoadedImages(new Map(loaded))
+    for (let i = 0; i < pendingImages.length && imageMount.current; i += 3) {
+      await Promise.all(pendingImages.slice(i, i + 3).map(loadExternalImage))
     }
-    if (imageLoad.current !== run) return
-    setLoadingImages(false)
-    if (pendingImages.some(source => !loaded.has(source))) {
-      toast(t(blocked ? '部分外链图片没有解析到可用的公网地址，可上传本地图片。' : '部分外链图片无法载入，请检查图片链接。'), 'error')
-    }
+    batchImages.current = false
+    if (imageMount.current) setLoadingImages(false)
   }
   React.useEffect(() => {
     if (selectedBlock === null) return
@@ -852,6 +888,23 @@ function PreviewStage(props) {
   }
   const root = article.nodes[0]
   const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
+  const imagePlaceholder = ({ key, src, alt, style }, sourceIndex) => {
+    if (!/^https?:\/\//i.test(src ?? '')) return null
+    const state = externalImages.get(src)?.state
+    const blockIndex = sourceBlocks[sourceIndex]?.src === src ? sourceIndex
+      : sourceBlocks.findIndex(block => block.type === 'image' && block.src === src)
+    const busy = state === 'loading'
+    const failed = state === 'blocked' || state === 'failed'
+    return h('div', { key, className: 'ws-image-placeholder', style: { width: style.width, maxWidth: style.maxWidth, margin: style.margin,
+      marginLeft: style.marginLeft, marginRight: style.marginRight }, onClick: event => event.stopPropagation() },
+      h('span', { className: 'ws-image-placeholder-title' }, h(Icon, { name: 'image', size: 14 }), alt || t('外链图片')),
+      failed ? h('span', { className: 'ws-hint', role: 'status' }, t(state === 'blocked' ? '地址当前无法通过公网校验' : '图片加载失败')) : null,
+      h('div', { className: 'ws-row' },
+        h(Button, { variant: 'ghost', disabled: busy, onClick: () => loadExternalImage(src) }, t(busy ? '正在加载…' : failed ? '重试这张图' : '加载这张图')),
+        blockIndex < 0 ? null : h(Button, { variant: 'ghost', onClick: () => replaceImage(blockIndex) }, t('换成本地图')),
+      ),
+    )
+  }
   const adjustPreviewComponent = (indexes, patch) => store.updateDesign(saved => {
     const source = resolveComponents(componentBlocks(store.getDoc().text), saved.custom?.blueprint?.components)
     const target = source.find(entry => entry.indexes[0] === indexes[0] && entry.indexes.at(-1) === indexes.at(-1))
@@ -963,11 +1016,17 @@ function PreviewStage(props) {
 
   return h('section', { className: 'ws-mid' },
     h('div', { className: 'ws-stage' },
-      props.layoutPreview ? h('div', { className: 'ws-layout-preview-status', role: 'status' },
-        h(Icon, { name: 'palette', size: 14 }), t('正在预览 {name}', { name: props.layoutPreview })) : null,
-      h(WechatPhoneChrome, { brand: surfaceBrand, source: surface === 'article' ? source : '', empty: doc.text.trim() === '' && surface === 'article', device, surface },
+      props.layoutPreview ? h('div', { className: 'ws-layout-preview-status ws-preview-comparison' },
+        h('span', { role: 'status' }, h(Icon, { name: 'palette', size: 14 }), t('正在预览 {name}', { name: original ? t('已应用版式') : props.layoutPreview })),
+        h('div', { className: 'ws-preview-comparison-options', role: 'group', 'aria-label': t('对照版式') },
+          h('button', { type: 'button', className: 'ws-device-btn' + (original ? ' on' : ''), 'aria-pressed': Boolean(original),
+            onClick: () => switchComparison(true) }, t('对照原稿')),
+          h('button', { type: 'button', className: 'ws-device-btn' + (original ? '' : ' on'), 'aria-pressed': !original,
+            onClick: () => switchComparison(false) }, t('查看候选')),
+        )) : null,
+      h(WechatPhoneChrome, { brand: surfaceBrand, source: surface === 'article' ? source : '', empty: doc.text.trim() === '' && surface === 'article', device, surface, scrollRef: phoneScroll },
         surface === 'article' ? h(ArticleBody, {
-          root, sourceBlocks, imageSource, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage,
+          root, sourceBlocks, imageSource, imagePlaceholder, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage,
           captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption,
           dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage,
           aiHashes, lockedHashes, toggleLock, onOpenComponents: props.onOpenComponents,
@@ -978,7 +1037,7 @@ function PreviewStage(props) {
       h('input', {
         ref: previewImageRef,
         type: 'file',
-        accept: 'image/*',
+        accept: LOCAL_IMAGE_ACCEPT,
         multiple: true,
         style: { display: 'none' },
         onChange: event => {
@@ -1147,7 +1206,7 @@ function ArticleBody(props) {
     )
   }
   return h('div', { className: 'ws-article', style: articleNodeStyle(root, imageSource) }, children.map((child, index) => {
-    const [content] = nodesToReact([child], h, decorate, imageSource)
+    const [content] = nodesToReact([child], h, decorate, imageSource, props.imagePlaceholder)
     if (child.component && child.componentRange?.includes(selectedBlock) && props.onAdjustComponent && child.componentRange.length > 1) {
       const spec = child.componentSpec
       const split = spec.layout === 'columns' && spec.columns !== 3

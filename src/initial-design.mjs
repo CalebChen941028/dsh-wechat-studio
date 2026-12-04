@@ -5,6 +5,10 @@ function briefText(value, limit) {
   return typeof value === 'string' ? value.trim().slice(0, limit) : ''
 }
 
+export function normalizeDesignIntent(value) {
+  return { direction: briefText(value?.direction, 650), constraints: briefText(value?.constraints, 360) }
+}
+
 export function prepareInitialDesignBrief(payload) {
   const text = typeof payload?.text === 'string' ? payload.text : ''
   if (!text.trim()) throw Object.assign(new Error('请先粘贴或导入文稿。'), { code: 'text-required' })

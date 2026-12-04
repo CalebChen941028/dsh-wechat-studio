@@ -491,22 +491,17 @@ function useDocumentStore() {
   }, [])
 
   const removeDoc = React.useCallback((id) => {
-    if (!window.confirm(t('删除这篇本地草稿及其版本、校样和 AI 对话？'))) return false
+    const fresh = createDocument('')
+    const nextId = docsRef.current.find(entry => entry.id !== id)?.id ?? fresh.id
     saveQueue.current.removedDrafts.add(id)
     setDocs(list => {
       const remaining = list.filter(entry => entry.id !== id)
-      if (remaining.length === 0) {
-        const fresh = createDocument('')
-        setActiveId(fresh.id)
-        return [fresh]
-      }
-      if (id === activeId) setActiveId(remaining[0].id)
-      return remaining
+      return remaining.length > 0 ? remaining : [fresh]
     })
+    setActiveId(current => current === id ? nextId : current)
     setPast([])
     setFuture([])
-    return true
-  }, [activeId])
+  }, [])
 
   return {
     docs, doc, activeId, updateDoc, updateDesign, updateMeta, linkWechatDraft, setAiLayouts, saveStatus, saveNow,
@@ -557,9 +552,13 @@ function StudioPanel(props) {
   const [imagesOpen, setImagesOpen] = React.useState(false)
   const [paletteOpen, setPaletteOpen] = React.useState(false)
   const [diagnosticsOpen, setDiagnosticsOpen] = React.useState(false)
+  const [deleteDraftId, setDeleteDraftId] = React.useState(null)
+  const deleteTarget = store.docs.find(entry => entry.id === deleteDraftId)
+  const requestDraftDeletion = () => setDeleteDraftId(doc.id)
   const [helpFirstRun, setHelpFirstRun] = React.useState(() => { try { return localStorage.getItem(HELP_SEEN_KEY) !== '1' } catch { return false } })
   React.useEffect(() => {
     const onKey = (event) => {
+      if (deleteTarget) return
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setPaletteOpen(value => !value)
@@ -571,7 +570,7 @@ function StudioPanel(props) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [deleteTarget])
   React.useEffect(() => {
     readDiagnostics()
     const onError = (event) => recordDiagnostic(event.error ?? event.message, 'window')
@@ -653,7 +652,8 @@ function StudioPanel(props) {
     callHost('status')
       .then(value => {
         if (cancelled) return
-        setHostStatus({ phase: 'ready', configured: value.configured === true, activeId: value.activeId ?? '', appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
+        setHostStatus({ phase: 'ready', configured: value.configured === true, activeId: value.activeId ?? '', appIdPreview: value.appIdPreview ?? null,
+          accountScope: value.accountScope, message: '', externalCredentials: value.externalCredentials === true })
       })
       .catch(error => {
         if (cancelled) return
@@ -909,6 +909,7 @@ function StudioPanel(props) {
       store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen,
       onCopy: copyArticle, onExportHtml: exportArticle, onOpenDesign: openDesign,
       onImportDocument: importDocument, onImagesChanged: bumpImages, toast, appearance, setAppearance, onHelp: () => { setHelpFirstRun(false); setHelpOpen(true) },
+      onRequestDraftDeletion: requestDraftDeletion,
     }),
     hasStudioStorage() && store.persistError ? h('div', { className: 'ws-remote-banner', role: 'alert' },
       t('草稿尚未写入本机。关闭前请从「更多」导出草稿 JSON。')) : null,
@@ -961,10 +962,13 @@ function StudioPanel(props) {
         onImportDocument: importDocument, onContentPasted: () => scheduleAutoCompose(true),
         onImagesChanged: bumpImages,
         onOpenAi: () => openDesign('ai'),
+        onRequestDraftDeletion: requestDraftDeletion,
       }),
       h(PreviewStage, {
         key: doc.id,
-        article: shownArticle, design: shownDesign, layoutPreview: activePreview?.label, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged: bumpImages, device, setDevice,
+        article: shownArticle, design: shownDesign, originalArticle: article, originalDesign: design,
+        layoutPreview: activePreview?.label, comparisonKey: activePreview?.design,
+        doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged: bumpImages, device, setDevice,
         markedBlocks, onSelectPreviewBlock: selectPreviewBlock,
         onOpenComponents: () => openDesign('components'),
       }),
@@ -991,7 +995,41 @@ function StudioPanel(props) {
     imagesOpen ? h(ImageLibraryDialog, { store, toast, textareaRef, onClose: () => setImagesOpen(false) }) : null,
     helpOpen ? h(HelpDialog, { firstRun: helpFirstRun, onClose: closeHelp, onDiagnostics: () => { setHelpOpen(false); setDiagnosticsOpen(true) } }) : null,
     diagnosticsOpen ? h(DiagnosticsDialog, { onClose: () => setDiagnosticsOpen(false) }) : null,
+    deleteTarget ? h(LocalDraftDeleteDialog, {
+      title: deleteTarget.meta.title.trim() || parseArticle(deleteTarget.text).title || t('未命名草稿'),
+      onCancel: () => setDeleteDraftId(null),
+      onConfirm: () => {
+        store.removeDoc(deleteTarget.id)
+        if (deleteTarget.id === doc.id) setSelectedBlock(null)
+        setDeleteDraftId(null)
+      },
+    }) : null,
     h(ToastStack, { toasts }),
+  )
+}
+
+function LocalDraftDeleteDialog({ title, onCancel, onConfirm }) {
+  const descriptionId = React.useId()
+  const onKeyDown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      onCancel()
+    } else if (event.key === 'Tab') {
+      event.preventDefault()
+      const [cancel, remove] = event.currentTarget.querySelectorAll('button')
+      if (event.target === cancel) remove.focus()
+      else cancel.focus()
+    }
+  }
+  return h('div', { className: 'ws-modal-scrim', onClick: event => { if (event.target === event.currentTarget) onCancel() } },
+    h('div', { className: 'ws-modal', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': t('删除本地草稿'), 'aria-describedby': descriptionId, onKeyDown },
+      h('div', { className: 'ws-modal-head' }, h(Icon, { name: 'trash', size: 16 }), h('strong', null, title)),
+      h('p', { className: 'ws-hint', id: descriptionId }, t('删除这篇本地草稿及其版本、校样和 AI 对话？')),
+      h('div', { className: 'ws-modal-actions' },
+        h(Button, { variant: 'ghost', autoFocus: true, onClick: onCancel }, t('取消')),
+        h(Button, { variant: 'danger', onClick: onConfirm }, t('确认删除')),
+      ),
+    ),
   )
 }
 

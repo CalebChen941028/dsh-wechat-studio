@@ -462,6 +462,8 @@ export function normalizeCustomDesign(raw) {
   const optionsRaw = raw.options !== null && typeof raw.options === 'object' && !Array.isArray(raw.options) ? raw.options : {}
   const optionBool = (key, fallback) => typeof optionsRaw[key] === 'boolean' ? optionsRaw[key] : fallback
   const optionText = (key, max) => typeof optionsRaw[key] === 'string' ? optionsRaw[key].slice(0, max) : ''
+  const captionColor = pickCustomHex(optionsRaw.captionColor, undefined)
+  const captionAlign = pickCustomEnum(optionsRaw.captionAlign, ['left', 'center', 'right'], undefined)
   const options = {
     dropCap: optionBool('dropCap', false),
     lead: optionBool('lead', true),
@@ -474,6 +476,8 @@ export function normalizeCustomDesign(raw) {
     footerSign: optionText('footerSign', 40),
     imageWidth: Math.round(pickCustomNumber(optionsRaw.imageWidth, 100, 40, 100)),
     imageAlign: pickCustomEnum(optionsRaw.imageAlign, ['left', 'center', 'right'], 'center'),
+    ...(captionColor && { captionColor }),
+    ...(captionAlign && { captionAlign }),
   }
   const blueprintRaw = raw.blueprint !== null && typeof raw.blueprint === 'object' && !Array.isArray(raw.blueprint) ? raw.blueprint : {}
   const coverRaw = blueprintRaw.cover !== null && typeof blueprintRaw.cover === 'object' && !Array.isArray(blueprintRaw.cover) ? blueprintRaw.cover : {}
@@ -635,6 +639,8 @@ export function composeDesign(stored) {
     imageAlign: ['left', 'center', 'right'].includes(overrides.imageAlign)
       ? overrides.imageAlign
       : customOption?.imageAlign ?? 'center',
+    ...(customOption?.captionColor && { captionColor: customOption.captionColor }),
+    ...(customOption?.captionAlign && { captionAlign: customOption.captionAlign }),
     showMeta: optionBool('showMeta', true),
     showFooter: optionBool('showFooter', true),
     showEyebrow: optionBool('showEyebrow', true),

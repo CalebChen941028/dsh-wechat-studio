@@ -75,6 +75,7 @@ const UI_EN = {
   '评审未返回': 'Review unavailable',
   '审计会把手机预览图发给评审模型。三位独立评审都高于 8 分，才可应用版式。': 'The reviewers receive an image of the mobile preview. All three must score it above 8 to apply the layout.',
   '开始审美审计': 'Start visual review',
+  '补齐缺席评审': 'Fill missing reviews',
   '继续修订与审计': 'Continue revision and review',
   '停止审计': 'Stop review',
   '保存审计图': 'Save review preview',
@@ -90,6 +91,9 @@ const UI_EN = {
   '拟初始方案': 'Propose a layout',
   '稍后': 'Later',
   '初始排版提案': 'Initial layout proposal',
+  '设计方向': 'Design direction',
+  '必须保留的要求': 'Requirements to retain',
+  '例如保留两张原图，正文用单栏': 'For example, keep both original images and a single body column',
   'AI 正在读稿并拟定方案…': 'AI is reading the draft and preparing a proposal…',
   '也可填写自己的要求': 'Add your own direction',
   '确认方案并排版': 'Confirm and generate the layout',
@@ -395,11 +399,24 @@ const UI_EN = {
   '导入 .md / .txt / .json': 'Import .md / .txt / .json',
   '删除当前草稿': 'Delete this draft',
   '删除这篇本地草稿及其版本、校样和 AI 对话？': 'Delete this local draft, its versions, readback proofs, and AI conversation?',
+  '删除本地草稿': 'Delete local draft',
   '草稿已删除': 'Draft deleted',
   'AI 精排中…': 'AI refining…',
   '插入图片': 'Insert image',
   '加载外链图片': 'Load remote images',
   '正在加载外链图片…': 'Loading remote images…',
+  '外链图片': 'Remote image',
+  '图片加载失败': 'Image could not load',
+  '地址当前无法通过公网校验': 'This address could not be verified as public',
+  '远程返回的图片无法预览': 'The remote image could not be decoded',
+  '加载这张图': 'Load this image',
+  '重试这张图': 'Retry this image',
+  '正在加载…': 'Loading…',
+  '换成本地图': 'Replace with local image',
+  '对照版式': 'Compare layouts',
+  '对照原稿': 'Compare original',
+  '查看候选': 'View proposal',
+  '当前公众号已变更，本次操作已停止。请确认目标公众号后重试。': 'The active WeChat account changed. Check the destination account and try again.',
   '部分外链图片无法载入，请检查图片链接。': 'Some remote images could not load. Check their links.',
   '部分外链图片没有解析到可用的公网地址，可上传本地图片。': 'Some remote images did not resolve to usable public addresses. You can upload local images.',
   '发送后，当前稿件的相关内容会交给宿主选定的模型。': 'Sending shares relevant content from this draft with the model selected in the host.',
@@ -2981,6 +2998,8 @@ function normalizeCustomDesign(raw) {
   const optionsRaw = raw.options !== null && typeof raw.options === 'object' && !Array.isArray(raw.options) ? raw.options : {}
   const optionBool = (key, fallback) => typeof optionsRaw[key] === 'boolean' ? optionsRaw[key] : fallback
   const optionText = (key, max) => typeof optionsRaw[key] === 'string' ? optionsRaw[key].slice(0, max) : ''
+  const captionColor = pickCustomHex(optionsRaw.captionColor, undefined)
+  const captionAlign = pickCustomEnum(optionsRaw.captionAlign, ['left', 'center', 'right'], undefined)
   const options = {
     dropCap: optionBool('dropCap', false),
     lead: optionBool('lead', true),
@@ -2993,6 +3012,8 @@ function normalizeCustomDesign(raw) {
     footerSign: optionText('footerSign', 40),
     imageWidth: Math.round(pickCustomNumber(optionsRaw.imageWidth, 100, 40, 100)),
     imageAlign: pickCustomEnum(optionsRaw.imageAlign, ['left', 'center', 'right'], 'center'),
+    ...(captionColor && { captionColor }),
+    ...(captionAlign && { captionAlign }),
   }
   const blueprintRaw = raw.blueprint !== null && typeof raw.blueprint === 'object' && !Array.isArray(raw.blueprint) ? raw.blueprint : {}
   const coverRaw = blueprintRaw.cover !== null && typeof blueprintRaw.cover === 'object' && !Array.isArray(blueprintRaw.cover) ? blueprintRaw.cover : {}
@@ -3154,6 +3175,8 @@ function composeDesign(stored) {
     imageAlign: ['left', 'center', 'right'].includes(overrides.imageAlign)
       ? overrides.imageAlign
       : customOption?.imageAlign ?? 'center',
+    ...(customOption?.captionColor && { captionColor: customOption.captionColor }),
+    ...(customOption?.captionAlign && { captionAlign: customOption.captionAlign }),
     showMeta: optionBool('showMeta', true),
     showFooter: optionBool('showFooter', true),
     showEyebrow: optionBool('showEyebrow', true),
@@ -4797,10 +4820,13 @@ function renderImage(block, ctx) {
   const width = design.decor.imageStyle === 'full' ? 100 : design.decor.imageWidth
   const align = design.decor.imageAlign
   const imagePlacement = { width: `${width}%`, marginLeft: align === 'left' ? '0' : 'auto', marginRight: align === 'right' ? '0' : 'auto' }
+  const captionBackground = ['frame', 'polaroid'].includes(design.decor.imageStyle) ? '#FFFFFF'
+    : design.decor.imageStyle === 'plate' ? colors.card : colors.bg
+  const captionColor = design.decor.captionColor ? ensureReadable(design.decor.captionColor, captionBackground) : colors.secondary
   const renderCaption = (style = {}) => {
     if (alt === '') return []
     const captionStyle = { ...imagePlacement, fontFamily: ctx.bodyFont, fontSize: `${Math.max(12, Math.round(type.bodySize * 0.85))}px`, lineHeight: 1.6,
-      color: colors.secondary, textAlign: align, marginTop: '8px', ...style }
+      color: captionColor, textAlign: design.decor.captionAlign ?? align, marginTop: '8px', ...style }
     if (citation === null) return [section(captionStyle, text(alt))]
     return [section(captionStyle, text(citation[1])), section({ ...captionStyle,
       fontFamily: ctx.bodyFont, fontStyle: 'normal', fontSize: '11px', letterSpacing: '0em', marginTop: '3px', textTransform: undefined,
@@ -5025,16 +5051,21 @@ function serializeNode(current, options, inherited = {}) {
  * @param {Function} h React.createElement.
  * @returns {any[]} React children.
  */
-function nodesToReact(nodes, h, decorate, imageSource = safeImageSource) {
-  return nodes.map((current, index) => {
+function nodesToReact(nodes, h, decorate, imageSource = safeImageSource, imagePlaceholder) {
+  const render = (list, parentIndex) => list.map((current, index) => {
     if (typeof current === 'string') return current
     if (current === null || current === undefined) return null
     const props = { key: index, ...(current.attrs ?? {}), style: reactStyle(articleNodeStyle(current, imageSource)) }
-    const element = current.tag === 'img'
-      ? h('img', { ...props, src: imageSource(props.src) || undefined, loading: 'lazy', decoding: 'async' })
-      : h(current.tag, props, ...nodesToReact(current.children, h, decorate, imageSource))
+    const sourceIndex = current.sourceIndex ?? parentIndex
+    let element
+    if (current.tag === 'img') {
+      const source = imageSource(props.src)
+      element = (!source && imagePlaceholder?.(props, sourceIndex))
+        || h('img', { ...props, src: source || undefined, loading: 'lazy', decoding: 'async' })
+    } else element = h(current.tag, props, ...render(current.children, sourceIndex))
     return Number.isInteger(current.sourceIndex) && decorate !== undefined ? decorate(element, current.sourceIndex) : element
   })
+  return render(nodes, undefined)
 }
 
 function reactStyle(style) {
@@ -5376,6 +5407,10 @@ function maskAiSources(original) {
 /* ===== src/initial-design.mjs ===== */
 function briefText(value, limit) {
   return typeof value === 'string' ? value.trim().slice(0, limit) : ''
+}
+
+function normalizeDesignIntent(value) {
+  return { direction: briefText(value?.direction, 650), constraints: briefText(value?.constraints, 360) }
 }
 
 function prepareInitialDesignBrief(payload) {
@@ -6394,8 +6429,9 @@ const DOC_SNIPPET_STORE = 'snippets'
 const DOC_STYLE_STORE = 'styleEvents'
 const DOC_CHAT_STORE = 'aiMessages'
 const DOC_DESIGN_STYLE_STORE = 'designStyles'
+const DOC_AUDIT_STORE = 'auditSheets'
 const DOC_ROW_ID = 'docs'
-const DRAFT_HISTORY_STORES = [DOC_SNAPSHOT_STORE, DOC_LEDGER_STORE, DOC_STYLE_STORE, DOC_CHAT_STORE]
+const DRAFT_HISTORY_STORES = [DOC_SNAPSHOT_STORE, DOC_LEDGER_STORE, DOC_STYLE_STORE, DOC_CHAT_STORE, DOC_AUDIT_STORE]
 
 let docDbPromise
 let studioDocRevision
@@ -6416,7 +6452,7 @@ function openDocDb() {
   docDbPromise = new Promise((resolve) => {
     if (!hasDocIndexedDb()) { resolve(null); return }
     let request
-    try { request = indexedDB.open(DOC_DB_NAME, 6) } catch { resolve(null); return }
+    try { request = indexedDB.open(DOC_DB_NAME, 7) } catch { resolve(null); return }
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains(DOC_STORE_NAME)) db.createObjectStore(DOC_STORE_NAME, { keyPath: 'id' })
@@ -6426,6 +6462,7 @@ function openDocDb() {
       if (!db.objectStoreNames.contains(DOC_STYLE_STORE)) db.createObjectStore(DOC_STYLE_STORE, { keyPath: 'id' })
       if (!db.objectStoreNames.contains(DOC_CHAT_STORE)) db.createObjectStore(DOC_CHAT_STORE, { keyPath: 'id' })
       if (!db.objectStoreNames.contains(DOC_DESIGN_STYLE_STORE)) db.createObjectStore(DOC_DESIGN_STYLE_STORE, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(DOC_AUDIT_STORE)) db.createObjectStore(DOC_AUDIT_STORE, { keyPath: 'id' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => resolve(null)
@@ -6549,6 +6586,26 @@ async function saveAiMessage(message) {
   return Boolean(await withDocStore('readwrite', store => store.put(message), DOC_CHAT_STORE))
 }
 
+function validAuditSheet(sheet) {
+  return typeof sheet?.frameId === 'string' && /^[0-9a-f]{32}$/.test(sheet.frameId)
+    && ['first', 'second'].includes(sheet.slot) && /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/.test(sheet.code)
+    && typeof sheet.dataUrl === 'string' && sheet.dataUrl.length <= 1_400_023
+    && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(sheet.dataUrl)
+}
+
+async function saveAuditSheet(docId, sheet) {
+  if (!validAuditSheet(sheet)) return false
+  const row = { ...sheet, id: `${docId}/${sheet.slot}`, docId }
+  return Boolean(await withDocStore('readwrite', store => store.put(row), DOC_AUDIT_STORE))
+}
+
+async function readAuditSheet(docId, reference) {
+  if (!reference?.frameId || !['first', 'second'].includes(reference.slot)) return null
+  const row = await withDocStore('readonly', store => store.get(`${docId}/${reference.slot}`), DOC_AUDIT_STORE)
+  return row?.docId === docId && row.frameId === reference.frameId && validAuditSheet(row)
+    ? { frameId: row.frameId, slot: row.slot, code: row.code, dataUrl: row.dataUrl } : null
+}
+
 async function listDesignStyles() {
   const rows = await withDocStore('readonly', store => store.getAll(), DOC_DESIGN_STYLE_STORE)
   return Array.isArray(rows) ? rows.sort((a, b) => b.createdAt - a.createdAt) : null
@@ -6641,7 +6698,8 @@ async function appendLedgerEvent(event) {
     text: typeof event.text === 'string' ? event.text : '',
     design: event.design ?? {},
     meta: event.meta ?? {},
-    ...(event.proof?.version === 1 && typeof event.targetAccount === 'string' ? { proof: event.proof, targetAccount: event.targetAccount } : {}),
+    ...(event.proof?.version === 1 && typeof event.targetAccount === 'string' ? { proof: event.proof, targetAccount: event.targetAccount,
+      ...(typeof event.accountScope === 'string' ? { accountScope: event.accountScope } : {}) } : {}),
   }
   const saved = await withDocStore('readwrite', store => store.put(entry), DOC_LEDGER_STORE)
   if (saved === null || saved === undefined) return false
@@ -6739,7 +6797,7 @@ const BRAND_KIT_VERSION = 1
 
 const REUSABLE_ARTWORK = ['page', 'headings', 'divider']
 const REUSABLE_DECOR = ['titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle']
-const REUSABLE_OPTIONS = ['dropCap', 'lead', 'imageWidth', 'imageAlign']
+const REUSABLE_OPTIONS = ['dropCap', 'lead', 'imageWidth', 'imageAlign', 'captionColor', 'captionAlign']
 const REUSABLE_GAPS = ['sectionGap', 'titleGap']
 const STYLE_OVERRIDES = new Set(['accent', 'bg', 'bgStyle', 'ornament', 'titleSize', 'titleTracking', 'bodySize', 'lineHeight',
   'letterSpacing', 'paraGap', 'paddingX', ...REUSABLE_GAPS, ...REUSABLE_DECOR, ...REUSABLE_OPTIONS])
@@ -7075,6 +7133,8 @@ function readFileAsDataUrl(file) {
 }
 
 const EDITORIAL_IMAGE_TYPES = 'image/png,image/jpeg,image/webp'
+// Native file dialogs can require extensions even when the browser accepts image/*.
+const LOCAL_IMAGE_ACCEPT = 'image/*,.png,.jpg,.jpeg,.jpe,.jfif,.webp,.gif,.bmp,.avif,.apng,.svg,.ico'
 
 async function readEditorialImage(file) {
   if (!EDITORIAL_IMAGE_TYPES.split(',').includes(file.type) || file.size > 12 * 1024 * 1024) {
@@ -7733,22 +7793,17 @@ function useDocumentStore() {
   }, [])
 
   const removeDoc = React.useCallback((id) => {
-    if (!window.confirm(t('删除这篇本地草稿及其版本、校样和 AI 对话？'))) return false
+    const fresh = createDocument('')
+    const nextId = docsRef.current.find(entry => entry.id !== id)?.id ?? fresh.id
     saveQueue.current.removedDrafts.add(id)
     setDocs(list => {
       const remaining = list.filter(entry => entry.id !== id)
-      if (remaining.length === 0) {
-        const fresh = createDocument('')
-        setActiveId(fresh.id)
-        return [fresh]
-      }
-      if (id === activeId) setActiveId(remaining[0].id)
-      return remaining
+      return remaining.length > 0 ? remaining : [fresh]
     })
+    setActiveId(current => current === id ? nextId : current)
     setPast([])
     setFuture([])
-    return true
-  }, [activeId])
+  }, [])
 
   return {
     docs, doc, activeId, updateDoc, updateDesign, updateMeta, linkWechatDraft, setAiLayouts, saveStatus, saveNow,
@@ -7799,9 +7854,13 @@ function StudioPanel(props) {
   const [imagesOpen, setImagesOpen] = React.useState(false)
   const [paletteOpen, setPaletteOpen] = React.useState(false)
   const [diagnosticsOpen, setDiagnosticsOpen] = React.useState(false)
+  const [deleteDraftId, setDeleteDraftId] = React.useState(null)
+  const deleteTarget = store.docs.find(entry => entry.id === deleteDraftId)
+  const requestDraftDeletion = () => setDeleteDraftId(doc.id)
   const [helpFirstRun, setHelpFirstRun] = React.useState(() => { try { return localStorage.getItem(HELP_SEEN_KEY) !== '1' } catch { return false } })
   React.useEffect(() => {
     const onKey = (event) => {
+      if (deleteTarget) return
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setPaletteOpen(value => !value)
@@ -7813,7 +7872,7 @@ function StudioPanel(props) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [])
+  }, [deleteTarget])
   React.useEffect(() => {
     readDiagnostics()
     const onError = (event) => recordDiagnostic(event.error ?? event.message, 'window')
@@ -7895,7 +7954,8 @@ function StudioPanel(props) {
     callHost('status')
       .then(value => {
         if (cancelled) return
-        setHostStatus({ phase: 'ready', configured: value.configured === true, activeId: value.activeId ?? '', appIdPreview: value.appIdPreview ?? null, message: '', externalCredentials: value.externalCredentials === true })
+        setHostStatus({ phase: 'ready', configured: value.configured === true, activeId: value.activeId ?? '', appIdPreview: value.appIdPreview ?? null,
+          accountScope: value.accountScope, message: '', externalCredentials: value.externalCredentials === true })
       })
       .catch(error => {
         if (cancelled) return
@@ -8151,6 +8211,7 @@ function StudioPanel(props) {
       store, design, features, narrow, compact, narrowView, setNarrowView, rightOpen, setRightOpen,
       onCopy: copyArticle, onExportHtml: exportArticle, onOpenDesign: openDesign,
       onImportDocument: importDocument, onImagesChanged: bumpImages, toast, appearance, setAppearance, onHelp: () => { setHelpFirstRun(false); setHelpOpen(true) },
+      onRequestDraftDeletion: requestDraftDeletion,
     }),
     hasStudioStorage() && store.persistError ? h('div', { className: 'ws-remote-banner', role: 'alert' },
       t('草稿尚未写入本机。关闭前请从「更多」导出草稿 JSON。')) : null,
@@ -8203,10 +8264,13 @@ function StudioPanel(props) {
         onImportDocument: importDocument, onContentPasted: () => scheduleAutoCompose(true),
         onImagesChanged: bumpImages,
         onOpenAi: () => openDesign('ai'),
+        onRequestDraftDeletion: requestDraftDeletion,
       }),
       h(PreviewStage, {
         key: doc.id,
-        article: shownArticle, design: shownDesign, layoutPreview: activePreview?.label, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged: bumpImages, device, setDevice,
+        article: shownArticle, design: shownDesign, originalArticle: article, originalDesign: design,
+        layoutPreview: activePreview?.label, comparisonKey: activePreview?.design,
+        doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged: bumpImages, device, setDevice,
         markedBlocks, onSelectPreviewBlock: selectPreviewBlock,
         onOpenComponents: () => openDesign('components'),
       }),
@@ -8233,7 +8297,41 @@ function StudioPanel(props) {
     imagesOpen ? h(ImageLibraryDialog, { store, toast, textareaRef, onClose: () => setImagesOpen(false) }) : null,
     helpOpen ? h(HelpDialog, { firstRun: helpFirstRun, onClose: closeHelp, onDiagnostics: () => { setHelpOpen(false); setDiagnosticsOpen(true) } }) : null,
     diagnosticsOpen ? h(DiagnosticsDialog, { onClose: () => setDiagnosticsOpen(false) }) : null,
+    deleteTarget ? h(LocalDraftDeleteDialog, {
+      title: deleteTarget.meta.title.trim() || parseArticle(deleteTarget.text).title || t('未命名草稿'),
+      onCancel: () => setDeleteDraftId(null),
+      onConfirm: () => {
+        store.removeDoc(deleteTarget.id)
+        if (deleteTarget.id === doc.id) setSelectedBlock(null)
+        setDeleteDraftId(null)
+      },
+    }) : null,
     h(ToastStack, { toasts }),
+  )
+}
+
+function LocalDraftDeleteDialog({ title, onCancel, onConfirm }) {
+  const descriptionId = React.useId()
+  const onKeyDown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      onCancel()
+    } else if (event.key === 'Tab') {
+      event.preventDefault()
+      const [cancel, remove] = event.currentTarget.querySelectorAll('button')
+      if (event.target === cancel) remove.focus()
+      else cancel.focus()
+    }
+  }
+  return h('div', { className: 'ws-modal-scrim', onClick: event => { if (event.target === event.currentTarget) onCancel() } },
+    h('div', { className: 'ws-modal', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': t('删除本地草稿'), 'aria-describedby': descriptionId, onKeyDown },
+      h('div', { className: 'ws-modal-head' }, h(Icon, { name: 'trash', size: 16 }), h('strong', null, title)),
+      h('p', { className: 'ws-hint', id: descriptionId }, t('删除这篇本地草稿及其版本、校样和 AI 对话？')),
+      h('div', { className: 'ws-modal-actions' },
+        h(Button, { variant: 'ghost', autoFocus: true, onClick: onCancel }, t('取消')),
+        h(Button, { variant: 'danger', onClick: onConfirm }, t('确认删除')),
+      ),
+    ),
   )
 }
 
@@ -8806,7 +8904,7 @@ function TopBar(props) {
           h('button', { type: 'button', onClick: exportJson }, h(Icon, { name: 'download', size: 14 }), t('导出草稿 JSON')),
           h('button', { type: 'button', onClick: () => fileRef.current?.click() }, h(Icon, { name: 'upload', size: 14 }), t('导入 .md / .txt / .json')),
           h('div', { className: 'ws-menu-sep' }),
-          h('button', { type: 'button', className: 'danger', onClick: () => { setMenuOpen(false); store.removeDoc(store.doc.id) } }, h(Icon, { name: 'trash', size: 14 }), t('删除当前草稿')),
+          h('button', { type: 'button', className: 'danger', onClick: () => { setMenuOpen(false); props.onRequestDraftDeletion() } }, h(Icon, { name: 'trash', size: 14 }), t('删除当前草稿')),
         )
         : null,
     ),
@@ -9078,7 +9176,7 @@ function DocRail(props) {
         h(IconButton, { icon: 'chat', title: t('AI 对话修改'), onClick: onOpenAi }),
         h(IconButton, { icon: 'upload', title: t('上传文档（.md / .txt / .docx / .html）'), onClick: () => uploadRef.current?.click() }),
         h(IconButton, { icon: 'plus', title: t('新建草稿'), onClick: () => { store.addDoc(''); setSelectedBlock(null); toast(t('已新建草稿')) } }),
-        h(IconButton, { icon: 'trash', title: t('删除当前草稿'), onClick: () => { if (store.removeDoc(doc.id)) setSelectedBlock(null) } }),
+        h(IconButton, { icon: 'trash', title: t('删除当前草稿'), onClick: props.onRequestDraftDeletion }),
         h('input', {
           ref: uploadRef,
           type: 'file',
@@ -9093,7 +9191,7 @@ function DocRail(props) {
         h('input', {
           ref: imageRef,
           type: 'file',
-          accept: 'image/*',
+          accept: LOCAL_IMAGE_ACCEPT,
           multiple: true,
           style: { display: 'none' },
           onChange: event => {
@@ -9339,7 +9437,7 @@ function WechatPhoneChrome(props) {
         h('span', { className: 'ws-nav-brand' }, brand),
         h('span', { className: 'ws-nav-more' }, h('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' }, h('circle', { cx: 5, cy: 12, r: 1.7 }), h('circle', { cx: 12, cy: 12, r: 1.7 }), h('circle', { cx: 19, cy: 12, r: 1.7 }))),
       ),
-      h('div', { className: 'ws-phone-scroll' + (surface === 'article' ? '' : ' ws-phone-surface') },
+      h('div', { ref: props.scrollRef, className: 'ws-phone-scroll' + (surface === 'article' ? '' : ' ws-phone-surface') },
         empty ? h('div', { className: 'ws-empty' }, t('把文案粘到左侧，或上传 .md / .docx 文档，这里会实时出现公众号版式。也可以点下方「插入图片」放一张插图。')) : children,
         surface === 'article' && !empty && source !== ''
           ? h('div', { className: 'ws-read-original' }, t('阅读原文'), h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' }, h('path', { d: 'M9 5l7 7-7 7' })))
@@ -9357,36 +9455,72 @@ function WechatPhoneChrome(props) {
 }
 
 function PreviewStage(props) {
-  const { article, design, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged, device, setDevice } = props
+  const { doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged, device, setDevice } = props
+  const [compareOriginal, setCompareOriginal] = React.useState(null)
+  const phoneScroll = React.useRef(null)
+  const compareAnchor = React.useRef(null)
+  const original = props.layoutPreview && compareOriginal === props.comparisonKey
+  const article = original ? props.originalArticle : props.article
+  const design = original ? props.originalDesign : props.design
+  const switchComparison = showOriginal => {
+    if (Boolean(original) === showOriginal) return
+    const viewport = phoneScroll.current
+    if (viewport) {
+      const top = viewport.getBoundingClientRect().top
+      const block = [...viewport.querySelectorAll('[data-block]')].find(element => element.getBoundingClientRect().bottom > top + 8)
+      compareAnchor.current = block ? { index: block.dataset.block, gap: block.getBoundingClientRect().top - top } : null
+    }
+    setCompareOriginal(showOriginal ? props.comparisonKey : null)
+  }
+  React.useLayoutEffect(() => {
+    const anchor = compareAnchor.current
+    compareAnchor.current = null
+    const viewport = phoneScroll.current
+    const block = anchor && viewport?.querySelector(`[data-block="${anchor.index}"]`)
+    if (block) viewport.scrollTop += block.getBoundingClientRect().top - viewport.getBoundingClientRect().top - anchor.gap
+  }, [article])
   const previewImageRef = React.useRef(null)
   const pendingReplaceRef = React.useRef(null)
-  const [loadedImages, setLoadedImages] = React.useState(() => new Map())
+  const [externalImages, setExternalImages] = React.useState(() => new Map())
+  const imageRequests = React.useRef(new Set())
+  const imageMount = React.useRef(false)
   const [loadingImages, setLoadingImages] = React.useState(false)
-  const imageLoad = React.useRef(null)
-  React.useEffect(() => () => { imageLoad.current = null }, [])
-  const imageSource = source => localImageSource(source) || loadedImages.get(source) || ''
-  const pendingImages = collectArticleImages(article.nodes).filter(source => /^https?:\/\//i.test(source) && !loadedImages.has(source))
+  const batchImages = React.useRef(false)
+  React.useEffect(() => {
+    imageMount.current = true
+    return () => { imageMount.current = false }
+  }, [])
+  const imageSource = source => localImageSource(source) || externalImages.get(source)?.dataUrl || ''
+  const pendingImages = collectArticleImages(article.nodes).filter(source => /^https?:\/\//i.test(source) && !imageSource(source))
+  const setExternalImage = (source, value) => {
+    if (imageMount.current) setExternalImages(images => new Map(images).set(source, value))
+  }
+  const loadExternalImage = async source => {
+    if (imageRequests.current.has(source) || imageSource(source)) return
+    imageRequests.current.add(source)
+    setExternalImage(source, { state: 'loading' })
+    try {
+      const value = await callHost('fetchRemoteImage', { url: source }, { timeoutMs: 20000 })
+      const dataUrl = localImageSource(value?.dataUrl)
+      if (!dataUrl) throw new Error(t('远程返回的图片无法预览'))
+      const bitmap = await loadImage(dataUrl)
+      if (!(bitmap.naturalWidth || bitmap.width)) throw new Error(t('远程返回的图片无法预览'))
+      setExternalImage(source, { dataUrl })
+    } catch (failure) {
+      setExternalImage(source, { state: failure?.code === 'image-url-invalid' ? 'blocked' : 'failed' })
+    } finally {
+      imageRequests.current.delete(source)
+    }
+  }
   const loadExternalImages = async () => {
-    const run = {}
-    imageLoad.current = run
+    if (batchImages.current) return
+    batchImages.current = true
     setLoadingImages(true)
-    const loaded = new Map(loadedImages)
-    let blocked = false
-    for (let i = 0; i < pendingImages.length && imageLoad.current === run; i += 3) {
-      const results = await Promise.allSettled(pendingImages.slice(i, i + 3).map(async source => {
-        const { dataUrl } = await callHost('fetchRemoteImage', { url: source }, { timeoutMs: 20000 })
-        const image = localImageSource(dataUrl)
-        if (image) loaded.set(source, image)
-      }))
-      if (imageLoad.current !== run) return
-      blocked ||= results.some(result => result.status === 'rejected' && result.reason?.code === 'image-url-invalid')
-      if (results.some(result => result.status === 'fulfilled')) setLoadedImages(new Map(loaded))
+    for (let i = 0; i < pendingImages.length && imageMount.current; i += 3) {
+      await Promise.all(pendingImages.slice(i, i + 3).map(loadExternalImage))
     }
-    if (imageLoad.current !== run) return
-    setLoadingImages(false)
-    if (pendingImages.some(source => !loaded.has(source))) {
-      toast(t(blocked ? '部分外链图片没有解析到可用的公网地址，可上传本地图片。' : '部分外链图片无法载入，请检查图片链接。'), 'error')
-    }
+    batchImages.current = false
+    if (imageMount.current) setLoadingImages(false)
   }
   React.useEffect(() => {
     if (selectedBlock === null) return
@@ -9504,6 +9638,23 @@ function PreviewStage(props) {
   }
   const root = article.nodes[0]
   const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
+  const imagePlaceholder = ({ key, src, alt, style }, sourceIndex) => {
+    if (!/^https?:\/\//i.test(src ?? '')) return null
+    const state = externalImages.get(src)?.state
+    const blockIndex = sourceBlocks[sourceIndex]?.src === src ? sourceIndex
+      : sourceBlocks.findIndex(block => block.type === 'image' && block.src === src)
+    const busy = state === 'loading'
+    const failed = state === 'blocked' || state === 'failed'
+    return h('div', { key, className: 'ws-image-placeholder', style: { width: style.width, maxWidth: style.maxWidth, margin: style.margin,
+      marginLeft: style.marginLeft, marginRight: style.marginRight }, onClick: event => event.stopPropagation() },
+      h('span', { className: 'ws-image-placeholder-title' }, h(Icon, { name: 'image', size: 14 }), alt || t('外链图片')),
+      failed ? h('span', { className: 'ws-hint', role: 'status' }, t(state === 'blocked' ? '地址当前无法通过公网校验' : '图片加载失败')) : null,
+      h('div', { className: 'ws-row' },
+        h(Button, { variant: 'ghost', disabled: busy, onClick: () => loadExternalImage(src) }, t(busy ? '正在加载…' : failed ? '重试这张图' : '加载这张图')),
+        blockIndex < 0 ? null : h(Button, { variant: 'ghost', onClick: () => replaceImage(blockIndex) }, t('换成本地图')),
+      ),
+    )
+  }
   const adjustPreviewComponent = (indexes, patch) => store.updateDesign(saved => {
     const source = resolveComponents(componentBlocks(store.getDoc().text), saved.custom?.blueprint?.components)
     const target = source.find(entry => entry.indexes[0] === indexes[0] && entry.indexes.at(-1) === indexes.at(-1))
@@ -9615,11 +9766,17 @@ function PreviewStage(props) {
 
   return h('section', { className: 'ws-mid' },
     h('div', { className: 'ws-stage' },
-      props.layoutPreview ? h('div', { className: 'ws-layout-preview-status', role: 'status' },
-        h(Icon, { name: 'palette', size: 14 }), t('正在预览 {name}', { name: props.layoutPreview })) : null,
-      h(WechatPhoneChrome, { brand: surfaceBrand, source: surface === 'article' ? source : '', empty: doc.text.trim() === '' && surface === 'article', device, surface },
+      props.layoutPreview ? h('div', { className: 'ws-layout-preview-status ws-preview-comparison' },
+        h('span', { role: 'status' }, h(Icon, { name: 'palette', size: 14 }), t('正在预览 {name}', { name: original ? t('已应用版式') : props.layoutPreview })),
+        h('div', { className: 'ws-preview-comparison-options', role: 'group', 'aria-label': t('对照版式') },
+          h('button', { type: 'button', className: 'ws-device-btn' + (original ? ' on' : ''), 'aria-pressed': Boolean(original),
+            onClick: () => switchComparison(true) }, t('对照原稿')),
+          h('button', { type: 'button', className: 'ws-device-btn' + (original ? '' : ' on'), 'aria-pressed': !original,
+            onClick: () => switchComparison(false) }, t('查看候选')),
+        )) : null,
+      h(WechatPhoneChrome, { brand: surfaceBrand, source: surface === 'article' ? source : '', empty: doc.text.trim() === '' && surface === 'article', device, surface, scrollRef: phoneScroll },
         surface === 'article' ? h(ArticleBody, {
-          root, sourceBlocks, imageSource, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage,
+          root, sourceBlocks, imageSource, imagePlaceholder, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage,
           captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption,
           dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage,
           aiHashes, lockedHashes, toggleLock, onOpenComponents: props.onOpenComponents,
@@ -9630,7 +9787,7 @@ function PreviewStage(props) {
       h('input', {
         ref: previewImageRef,
         type: 'file',
-        accept: 'image/*',
+        accept: LOCAL_IMAGE_ACCEPT,
         multiple: true,
         style: { display: 'none' },
         onChange: event => {
@@ -9799,7 +9956,7 @@ function ArticleBody(props) {
     )
   }
   return h('div', { className: 'ws-article', style: articleNodeStyle(root, imageSource) }, children.map((child, index) => {
-    const [content] = nodesToReact([child], h, decorate, imageSource)
+    const [content] = nodesToReact([child], h, decorate, imageSource, props.imagePlaceholder)
     if (child.component && child.componentRange?.includes(selectedBlock) && props.onAdjustComponent && child.componentRange.length > 1) {
       const spec = child.componentSpec
       const split = spec.layout === 'columns' && spec.columns !== 3
@@ -10221,6 +10378,16 @@ function AiSection(props) {
   }, [doc.aiLayouts, doc.id, doc.text, doc.design, locks, rewrite])
   const hasLockedLayout = documentLocked || pinnedSections.length > 0
   const activeSuggestion = layoutChoice === 'second' && alternate !== null ? alternate : pending
+  const frameReference = activeSuggestion?.visualFrame
+  const currentSheet = visualSheet?.frameId === frameReference?.frameId ? visualSheet : null
+  React.useEffect(() => {
+    if (!frameReference || currentSheet) return
+    let cancelled = false
+    readAuditSheet(doc.id, frameReference).then(sheet => {
+      if (sheet && !cancelled) setVisualSheet(sheet)
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [doc.id, frameReference, currentSheet])
   const canRefinePreview = activeSuggestion?.layoutOnly === true && layoutChoice !== 'current'
     && activeSuggestion.baseId === doc.id && activeSuggestion.baseText === doc.text
     && activeSuggestion.baseDesign === doc.design && activeSuggestion.locks === locks
@@ -10265,7 +10432,11 @@ function AiSection(props) {
       : stylePreset === 'shorter' ? '尽量压缩篇幅，保留信息，不删事实。' : ''
 
   const initialBriefKey = hashBlock(`${doc.meta.title}\n${doc.text}`)
-  const savedBrief = doc.meta.initialDesignBrief?.source === initialBriefKey ? normalizeInitialDesignBrief(doc.meta.initialDesignBrief.data) : null
+  const briefRecord = doc.meta.initialDesignBrief?.source === initialBriefKey ? doc.meta.initialDesignBrief : null
+  const savedBrief = normalizeInitialDesignBrief(briefRecord?.data)
+  const updateBriefDraft = patch => {
+    store.updateMeta({ initialDesignBrief: { ...briefRecord, draft: { ...briefRecord?.draft, ...patch } } }, { history: false })
+  }
   const startInitialBrief = async () => {
     if (working || historyLoading || briefAbort.current || pending || doc.text.trim() === '') return
     setBriefOpen(true)
@@ -10403,6 +10574,7 @@ function AiSection(props) {
           styleMemory,
           mode: layoutScope || refiningPreview ? 'refine' : fresh || settings.initial ? 'fresh' : 'refine',
           ...(layoutOnly ? { imageHints, layoutScope, lockedBlocks, styleReference,
+            designIntent: settings.initial ? undefined : doc.meta.designIntent,
             visual: settings.poster ? 'poster' : describesArtwork(instruction) ? 'illustration' : undefined,
             variation: settings.variation === true } : {}),
         }, { timeoutMs: 150000, onProgress: chars => setProgress(chars), signal: controller?.signal })
@@ -10512,13 +10684,19 @@ function AiSection(props) {
   }
 
   const submit = () => canRefinePreview ? send(input, true, { refinePreview: true }) : send(input, layoutChapter !== undefined)
-  const confirmInitialBrief = async answers => {
+  const confirmInitialBrief = async (draft) => {
     if (!savedBrief || busy) return
-    const details = savedBrief.questions.flatMap(({ question }, index) => answers[index]?.trim() ? [`${question} ${answers[index].trim()}`] : [])
-    const instruction = ['按用户确认的初始方案只做排版，保留原文与已有图片。', savedBrief.direction, ...details].join('\n')
+    const intent = normalizeDesignIntent(draft)
+    if (!intent.direction) return
+    const details = savedBrief.questions.flatMap(({ question }, index) => {
+      const answer = typeof draft.answers?.[index] === 'string' ? draft.answers[index].trim().slice(0, 160) : ''
+      return answer ? [`${question.slice(0, 90)} ${answer}`] : []
+    })
+    const instruction = ['按用户确认的初始方案只做排版，保留原文与已有图片。', intent.direction,
+      intent.constraints ? `必须保留 ${intent.constraints}` : '', ...details].filter(Boolean).join('\n')
     if (await send(instruction, true, { initial: true })) {
       if (store.getDoc().id !== doc.id) return
-      store.updateMeta({ initialDesignOffer: false, initialDesignClosed: true }, { history: false })
+      store.updateMeta({ initialDesignOffer: false, initialDesignClosed: true, designIntent: intent }, { history: false })
       setBriefOpen(false)
     }
   }
@@ -10558,25 +10736,40 @@ function AiSection(props) {
             draftId: base.id, text: candidate.text ?? base.text, purpose: 'layout', mode: 'refine',
             instruction: `按以下视觉评审意见修订本版。保留标题、原文、已上传图片和锁定范围。先解决影响阅读的问题。只修改与意见直接相关的字段，原有同级标题统一处理。\n${fixes}`,
             design: candidate.design, meta: { title: candidate.meta?.title ?? base.meta.title, author: base.meta.author, digest: candidate.meta?.digest ?? base.meta.digest },
-            layoutScope: candidate.layoutScope, lockedBlocks, styleReference, styleGuide: base.meta.styleGuide, adjustArtworkPlacement: true,
+            layoutScope: candidate.layoutScope, lockedBlocks, styleReference, styleGuide: base.meta.styleGuide,
+            designIntent: base.meta.designIntent, adjustArtworkPlacement: true,
           }, { timeoutMs: 150000, signal })
           checkSource()
           if (!revised?.design?.custom || JSON.stringify(revised.design) === JSON.stringify(candidate.design)) {
             throw new Error(t('模型没有交付新版式，当前方案仍待通过审计。'))
           }
           candidate = { ...candidate, design: { custom: revised.design.custom, overrides: revised.design.overrides ?? {} },
-            reply: revised.reply || candidate.reply, model: revised.model?.model ?? candidate.model, visualAudit: undefined }
+            reply: revised.reply || candidate.reply, model: revised.model?.model ?? candidate.model, visualAudit: undefined, visualFrame: undefined }
           keepCandidate(true)
         }
-        const sameSheet = count === 0 && !needsRevision && previous.some(Boolean) && previous.includes(null)
-          && visualSheet?.design === candidate.design && visualSheet.docId === base.id && visualSheet.source === (candidate.text ?? base.text)
+        let sheet = null
+        if (count === 0 && !needsRevision && previous.includes(null) && candidate.visualFrame) {
+          sheet = currentSheet?.frameId === candidate.visualFrame.frameId ? currentSheet : await readAuditSheet(base.id, candidate.visualFrame)
+          checkSource()
+        }
+        const sameSheet = Boolean(sheet)
         const reviewerIds = sameSheet ? VISUAL_AUDIT_REVIEWERS.filter((_, index) => previous[index] === null).map(({ id }) => id) : undefined
         if (!sameSheet) round++
         setVisualProgress({ phase: 'review', round, missing: reviewerIds?.length })
-        if (!sameSheet) setVisualSheet(null)
-        const sheet = sameSheet ? visualSheet : await makeVisualAuditSheet(base, candidate, expandImageRefs, { date: formatDate(base.updatedAt), signal })
+        if (!sameSheet) {
+          setVisualSheet(null)
+          const rendered = await makeVisualAuditSheet(base, candidate, expandImageRefs, { date: formatDate(base.updatedAt), signal })
+          checkSource()
+          const frameId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+          const visualFrame = { frameId, slot: selected === 'second' ? 'second' : 'first' }
+          sheet = { ...visualFrame, ...rendered }
+          if (candidate.layoutOnly) await saveAuditSheet(base.id, sheet).catch(() => false)
+          checkSource()
+          candidate = { ...candidate, visualFrame, visualRound: round, visualAudit: undefined }
+          keepCandidate(false)
+        }
         checkSource()
-        if (!sameSheet) setVisualSheet({ ...sheet, design: candidate.design, docId: base.id, source: candidate.text ?? base.text })
+        setVisualSheet(sheet)
         const result = await callHostStream('visualAudit', { code: sheet.code, image: sheet.dataUrl.split(',')[1], reviewerIds }, { timeoutMs: 145000, signal })
         checkSource()
         const returned = Array.isArray(result?.reviews) ? result.reviews : []
@@ -10602,8 +10795,8 @@ function AiSection(props) {
 
   const reviewCard = activeSuggestion?.design && (!activeSuggestion.layoutOnly || layoutChoice !== 'current')
     ? h(VisualAuditCard, { proposal: activeSuggestion, busy, progress: visualProgress, onReview: runAudit,
-      onCancel: () => visualAbort.current?.abort(), onDownload: visualSheet?.design === activeSuggestion.design ? () => {
-        const bytes = Uint8Array.from(atob(visualSheet.dataUrl.split(',')[1]), char => char.charCodeAt(0))
+      canResume: Boolean(currentSheet), onCancel: () => visualAbort.current?.abort(), onDownload: currentSheet ? () => {
+        const bytes = Uint8Array.from(atob(currentSheet.dataUrl.split(',')[1]), char => char.charCodeAt(0))
         downloadFile('wechat-visual-audit.jpg', bytes, 'image/jpeg')
       } : null }) : null
 
@@ -10697,7 +10890,7 @@ function AiSection(props) {
       h('span', { className: 'ws-badge', title: t('发送后，当前稿件的相关内容会交给宿主选定的模型。') }, working ? t('修改中') : t('走当前默认模型')),
     ),
     pending === null && doc.text.trim() !== '' && !doc.meta.initialDesignClosed ? (
-      briefOpen ? h(InitialDesignCard, { key: initialBriefKey, brief: savedBrief, working: briefRunning, busy,
+      briefOpen ? h(InitialDesignCard, { key: initialBriefKey, brief: savedBrief, draft: briefRecord?.draft, onEdit: updateBriefDraft, working: briefRunning, busy,
         onStart: startInitialBrief, onConfirm: confirmInitialBrief,
         onSkip: () => { briefAbort.current?.abort(); setBriefOpen(false); store.updateMeta({ initialDesignClosed: true }, { history: false }) } })
         : h(Button, { icon: 'sparkles', variant: 'ghost', disabled: busy, onClick: startInitialBrief }, t('拟初始方案'))
@@ -10949,32 +11142,39 @@ function loadDnaPresets() {
   }
 }
 
-function InitialDesignCard({ brief, working, busy, onStart, onConfirm, onSkip }) {
-  const [answers, setAnswers] = React.useState({})
-  const setAnswer = (index, value) => setAnswers(current => ({ ...current, [index]: value }))
+function InitialDesignCard({ brief, draft, onEdit, working, busy, onStart, onConfirm, onSkip }) {
+  const direction = draft?.direction ?? brief?.direction ?? ''
+  const constraints = draft?.constraints ?? ''
+  const answers = draft?.answers ?? {}
+  const setAnswer = (index, value) => onEdit({ answers: { ...answers, [index]: value } })
   return h('section', { className: 'ws-visual-audit ws-initial-design', 'aria-label': t('初始排版提案') },
     h('div', { className: 'ws-card-head' }, h(Icon, { name: 'sparkles', size: 14 }), h('strong', null, t('初始排版提案'))),
     working ? h('p', { className: 'ws-hint', role: 'status' }, t('AI 正在读稿并拟定方案…')) : null,
     brief ? h(React.Fragment, null,
-      h('p', { className: 'ws-initial-direction' }, brief.direction),
+      h('label', { className: 'ws-field' }, h('span', null, t('设计方向')),
+        h('textarea', { className: 'ws-input ws-initial-direction', value: direction, rows: 3, maxLength: 650, disabled: busy,
+          onChange: event => onEdit({ direction: event.target.value }) })),
+      h('label', { className: 'ws-field' }, h('span', null, t('必须保留的要求')),
+        h('textarea', { className: 'ws-input', value: constraints, rows: 2, maxLength: 360, disabled: busy,
+          placeholder: t('例如保留两张原图，正文用单栏'), onChange: event => onEdit({ constraints: event.target.value }) })),
       ...brief.questions.map(({ question, options }, index) => h('div', { key: question, className: 'ws-initial-question' },
         h('label', { htmlFor: `ws-initial-answer-${index}` }, question),
         h('div', { className: 'ws-chips' }, options.map(option => h('button', { type: 'button', key: option,
           className: 'ws-chip' + (answers[index] === option ? ' on' : ''), 'aria-pressed': answers[index] === option, disabled: busy,
           onClick: () => setAnswer(index, answers[index] === option ? '' : option) }, option))),
-        h('input', { className: 'ws-input', id: `ws-initial-answer-${index}`, value: answers[index] ?? '', maxLength: 220, disabled: busy,
+        h('input', { className: 'ws-input', id: `ws-initial-answer-${index}`, value: answers[index] ?? '', maxLength: 160, disabled: busy,
           placeholder: t('也可填写自己的要求'), onChange: event => setAnswer(index, event.target.value) }),
       )),
     ) : null,
     h('div', { className: 'ws-row' },
-      brief ? h(Button, { variant: 'primary', disabled: busy, onClick: () => onConfirm(answers) }, t('确认方案并排版'))
+      brief ? h(Button, { variant: 'primary', disabled: busy || !direction.trim(), onClick: () => onConfirm({ direction, constraints, answers }) }, t('确认方案并排版'))
         : !working ? h(Button, { variant: 'primary', disabled: busy, onClick: onStart }, t('重新拟方案')) : null,
       h(Button, { variant: 'ghost', onClick: onSkip, disabled: busy && !working }, t('跳过提案')),
     ),
   )
 }
 
-function VisualAuditCard({ proposal, busy, progress, onReview, onCancel, onDownload }) {
+function VisualAuditCard({ proposal, busy, progress, canResume, onReview, onCancel, onDownload }) {
   const reviews = normalizeVisualAudit(proposal.visualAudit)
   const passed = visualAuditPassed(reviews)
   const begun = proposal.visualRound > 0
@@ -10994,7 +11194,8 @@ function VisualAuditCard({ proposal, busy, progress, onReview, onCancel, onDownl
     })) : h('p', { className: 'ws-hint' }, t('审计会把手机预览图发给评审模型。三位独立评审都高于 8 分，才可应用版式。')),
     h('div', { className: 'ws-row' },
       progress ? h(Button, { onClick: onCancel }, t('停止审计'))
-        : !passed ? h(Button, { variant: 'primary', disabled: busy, onClick: onReview }, t(begun ? '继续修订与审计' : '开始审美审计')) : null,
+        : !passed ? h(Button, { variant: 'primary', disabled: busy, onClick: onReview },
+          t(canResume && begun && !visualAuditNeedsRevision(reviews) ? '补齐缺席评审' : begun ? '继续修订与审计' : '开始审美审计')) : null,
       onDownload ? h(Button, { variant: 'ghost', onClick: onDownload }, t('保存审计图')) : null,
     ),
   )
@@ -11188,7 +11389,7 @@ function ThemeSection(props) {
       h('input', {
         ref: dnaInputRef,
         type: 'file',
-        accept: 'image/*',
+        accept: LOCAL_IMAGE_ACCEPT,
         style: { display: 'none' },
         onChange: readDnaFile,
       }),
@@ -11741,8 +11942,8 @@ async function draftCoverSample(dataUrl) {
   } catch { return undefined }
 }
 
-async function readWechatDraftForProof(mediaId, proof) {
-  const value = await callHost('getDraft', { mediaId }, { timeoutMs: 60000 })
+async function readWechatDraftForProof(mediaId, proof, expectedAccountScope) {
+  const value = await callHost('getDraft', { mediaId, expectedAccountScope }, { timeoutMs: 60000 })
   if (!Array.isArray(value?.items)) throw new Error(t('草稿回读结果格式异常'))
   return Promise.all(value.items.map(async (item, index) => {
     const expected = proof?.articles[index]
@@ -11762,12 +11963,12 @@ function DraftProofDifferences({ report }) {
   )
 }
 
-function DraftProofPanel({ result, canRead, busy, onMatched }) {
+function DraftProofPanel({ result, canRead, busy, accountScope, onMatched }) {
   const [state, setState] = React.useState({ phase: 'idle' })
   const read = async () => {
     setState({ phase: 'reading' })
     try {
-      const items = await readWechatDraftForProof(result.mediaId, result.proof)
+      const items = await readWechatDraftForProof(result.mediaId, result.proof, result.accountScope ?? accountScope)
       const report = compareDraftProof(result.proof, items)
       setState({ phase: 'done', report })
       if (report.ok && !result.remoteFingerprint) onMatched(fingerprintWechatDraft(items))
@@ -11849,6 +12050,7 @@ function PublishSection(props) {
   const deleteArmTimer = React.useRef(undefined)
   React.useEffect(() => () => clearTimeout(deleteArmTimer.current), [])
   const coverInputRef = React.useRef(null)
+  const publishing = React.useRef(false)
   const title = (doc.meta.title.trim() || parsed.title || '').trim()
   const savedMediaId = typeof doc.meta.draftMediaId === 'string' ? doc.meta.draftMediaId.trim() : ''
   const savedArticleCount = Number(doc.meta.draftArticleCount) || 0
@@ -11864,7 +12066,8 @@ function PublishSection(props) {
     && event.mediaId === savedMediaId && event.proof?.version === 1 && Array.isArray(event.proof.articles))
   const result = (operationDocId === doc.id ? lastResult : null) ?? (savedProof && { ...savedProof, kind: 'archived' })
   const targetAccount = JSON.stringify([hostStatus.activeId ?? '', hostStatus.appIdPreview ?? ''])
-  const overwriteWarning = overwriteCheck?.docId === doc.id && overwriteCheck.mediaId === savedMediaId && overwriteCheck.targetAccount === targetAccount
+  const matchesTarget = saved => saved.accountScope ? saved.accountScope === hostStatus.accountScope : saved.targetAccount === targetAccount
+  const overwriteWarning = overwriteCheck?.docId === doc.id && overwriteCheck.mediaId === savedMediaId && matchesTarget(overwriteCheck)
     ? overwriteCheck : null
   const accountBusy = configBusy || busy
   const networkControlsBusy = accountBusy || networkBusy || wechatBusy
@@ -12063,6 +12266,7 @@ function PublishSection(props) {
       configured: active !== undefined,
       activeId: value.activeId ?? '',
       appIdPreview: active?.appIdPreview ?? null,
+      accountScope: value.accountScope,
       message: '',
     }))
   }
@@ -12261,9 +12465,12 @@ function PublishSection(props) {
   }
 
   const runPublish = async (mode, confirmedFingerprint = null) => {
-    if (saveDisabled) return
+    if (saveDisabled || publishing.current) return
     if (hasUnresolvedImageRefs(doc.text)) { toast('正文图片还在从本地图库读取，等一秒再发布。', 'error'); return }
     if (title === '') { toast('先填文章标题', 'error'); return }
+    publishing.current = true
+    const accountScope = hostStatus.accountScope
+    const callWechat = (action, payload, options) => callHost(action, { ...payload, expectedAccountScope: accountScope }, options)
     setBusy(true)
     setOperationDocId(doc.id)
     setConfirmPublish('')
@@ -12293,10 +12500,10 @@ function PublishSection(props) {
       }
       if (mode === 'update') {
         const baseline = result?.mediaId === savedMediaId && result.proof ? result : savedProof
-        if (baseline && baseline.targetAccount !== targetAccount) throw new Error(t('切回保存草稿时使用的公众号再更新。'))
+        if (baseline && !matchesTarget(baseline)) throw new Error(t('切回保存草稿时使用的公众号再更新。'))
         push(t('核对微信后台草稿'), 'running')
         let items
-        try { items = await readWechatDraftForProof(savedMediaId, baseline?.proof) }
+        try { items = await readWechatDraftForProof(savedMediaId, baseline?.proof, accountScope) }
         catch (failure) {
           if (failure?.code !== 'invalid-media') throw failure
           store.linkWechatDraft(doc.id, savedMediaId, '', 0)
@@ -12308,7 +12515,7 @@ function PublishSection(props) {
         const canOverwrite = items.length === entries.length
         markLastDone()
         if (!canOverwrite || (confirmedFingerprint !== fingerprint && (!report?.ok || otherEdits))) {
-          setOverwriteCheck({ docId: doc.id, mediaId: savedMediaId, targetAccount, fingerprint, report, otherEdits, canOverwrite,
+          setOverwriteCheck({ docId: doc.id, mediaId: savedMediaId, targetAccount, accountScope, fingerprint, report, otherEdits, canOverwrite,
             expected: entries.length, actual: items.length })
           return
         }
@@ -12352,7 +12559,7 @@ function PublishSection(props) {
             originalById.set(id, original)
           }
           for (let offset = 0; offset < preparedImages.length; offset += 3) {
-            const value = await callHost('uploadImages', { images: preparedImages.slice(offset, offset + 3) }, { timeoutMs: 180000 })
+            const value = await callWechat('uploadImages', { images: preparedImages.slice(offset, offset + 3) }, { timeoutMs: 180000 })
             for (const image of value.images ?? []) {
               const original = originalById.get(image.id)
               if (original && image.url) transferredImages.set(original, image.url)
@@ -12365,7 +12572,7 @@ function PublishSection(props) {
         const remoteImages = collectRemoteImages(tree.nodes)
         if (remoteImages.length > 0) {
           push(`${prefix}转存外链图片（${remoteImages.length} 张）`, 'running')
-          const value = await callHost('importImages', { urls: remoteImages }, { timeoutMs: 180000 })
+          const value = await callWechat('importImages', { urls: remoteImages }, { timeoutMs: 180000 })
           for (const image of value.images ?? []) {
             if (image.url && image.wechatUrl) transferredImages.set(image.url, image.wechatUrl)
           }
@@ -12383,7 +12590,7 @@ function PublishSection(props) {
         const cover = entry.meta.coverCustom === true && typeof entry.meta.coverDataUrl === 'string' && entry.meta.coverDataUrl !== ''
           ? entry.meta.coverDataUrl
           : await renderCover({ title: entryTitle, design: designEntry, layout: entry.meta.coverLayout })
-        const coverValue = await callHost('uploadCover', { dataUrl: cover, name: 'cover.png' }, { timeoutMs: 120000 })
+        const coverValue = await callWechat('uploadCover', { dataUrl: cover, name: 'cover.png' }, { timeoutMs: 120000 })
         const thumbSample = entry.meta.coverCustom === true ? await draftCoverSample(cover) : undefined
         coverProof.push({ thumbUrl: coverValue.url, thumbSample })
         markLastDone()
@@ -12408,15 +12615,15 @@ function PublishSection(props) {
         setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: warnings.join('；') || mediaId } : step)))
         store.linkWechatDraft(doc.id, savedMediaId, mediaId, preparedArticles.length)
         const saved = await recordLedger(type, { mediaId, count: preparedArticles.length,
-          ...(mode === 'publish' ? {} : { targetAccount, proof }),
+          ...(mode === 'publish' ? {} : { targetAccount, accountScope, proof }),
         }).catch(() => false)
-        setResult({ kind: 'draft', mediaId, at, warnings, count: preparedArticles.length, proof, targetAccount, saved: !!saved, ledgerId: saved || '' })
+        setResult({ kind: 'draft', mediaId, at, warnings, count: preparedArticles.length, proof, targetAccount, accountScope, saved: !!saved, ledgerId: saved || '' })
       }
 
       if (mode === 'update') {
         push(t('更新公众号草稿'), 'running')
         try {
-          const updated = await callHost('updateDraft', { mediaId: savedMediaId, articles: preparedArticles }, { timeoutMs: 120000 })
+          const updated = await callWechat('updateDraft', { mediaId: savedMediaId, articles: preparedArticles }, { timeoutMs: 120000 })
           await confirmDraftSaved(updated, 'updated')
           toast(t('已更新公众号草稿'), 'success')
         } catch (failure) {
@@ -12429,18 +12636,18 @@ function PublishSection(props) {
         return
       }
       push(`写入公众号草稿箱${preparedArticles.length > 1 ? `（${preparedArticles.length} 篇）` : ''}`, 'running')
-      const draft = await callHost('createDraft', { articles: preparedArticles }, { timeoutMs: 120000 })
+      const draft = await callWechat('createDraft', { articles: preparedArticles }, { timeoutMs: 120000 })
       await confirmDraftSaved(draft, 'draft')
 
       if (mode === 'publish') {
         push(t('提交发布'), 'running')
-        const published = await callHost('publish', { mediaId: draft.mediaId }, { timeoutMs: 120000 })
+        const published = await callWechat('publish', { mediaId: draft.mediaId }, { timeoutMs: 120000 })
         setSteps(list => list.map((step, index) => (index === list.length - 1 ? { ...step, state: 'done', detail: published.publishId } : step)))
         let status = null
         try {
           for (let attempt = 0; attempt < 6; attempt += 1) {
             await new Promise(resolve => setTimeout(resolve, 2500))
-            status = await callHost('publishStatus', { publishId: published.publishId })
+            status = await callWechat('publishStatus', { publishId: published.publishId })
             if (status.publishStatus !== 1) break
           }
         } catch {
@@ -12459,9 +12666,11 @@ function PublishSection(props) {
       if (failure.code === 'ip-not-allowed') {
         setWechatProbe({ whitelisted: false, ips: failure.detail?.ip ? [failure.detail.ip] : [] })
       }
+      if (failure.code === 'wechat-account-changed') await callHost('listAccounts').then(makeActive).catch(() => {})
       toast(failure.message || t('发布失败'), 'error')
       setSteps(list => list.map((step, index) => (index === list.length - 1 && step.state === 'running' ? { ...step, state: 'error' } : step)))
     } finally {
+      publishing.current = false
       setBusy(false)
     }
   }
@@ -12530,7 +12739,7 @@ function PublishSection(props) {
             : null,
           result.warnings && result.warnings.length > 0 ? h('p', null, t('提示：{warnings}', { warnings: result.warnings.join('；') })) : null,
           result.proof ? h(DraftProofPanel, { key: `${result.mediaId}:${result.at}`, result, onMatched: keepRemoteBaseline,
-            canRead: hostStatus.configured && targetAccount === result.targetAccount, busy: accountBusy }) : null,
+            accountScope: hostStatus.accountScope, canRead: hostStatus.configured && matchesTarget(result), busy: accountBusy }) : null,
           h('a', { className: 'ws-link', href: 'https://mp.weixin.qq.com/', target: '_blank', rel: 'noreferrer' }, t('打开公众号后台')),
         )
         : null,
@@ -13367,6 +13576,11 @@ const STUDIO_CSS = `
 .ws-stage-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:99px;background:var(--ws-surface);border:1px solid var(--ws-border)}
 .ws-stage-chip i{width:8px;height:8px;border-radius:50%;display:block}
 .ws-layout-preview-status{display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--ws-border);border-radius:20px;background:var(--ws-surface);color:var(--ws-text);font-size:12px}
+.ws-preview-comparison{max-width:100%;box-sizing:border-box;flex-wrap:wrap;justify-content:center;gap:5px 10px}
+.ws-preview-comparison>span,.ws-preview-comparison-options{display:inline-flex;align-items:center;gap:5px}
+.ws-image-placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:94px;gap:6px;padding:8px;box-sizing:border-box;border:1px dashed var(--ws-border);border-radius:6px;background:var(--ws-surface);color:var(--ws-text);text-align:center}
+.ws-image-placeholder-title{display:flex;gap:5px;align-items:center;max-width:100%;overflow-wrap:anywhere;font-size:13px}
+.ws-image-placeholder .ws-row{justify-content:center;flex-wrap:wrap;gap:4px}
 .ws-layout-candidates{gap:10px}
 .ws-layout-description p{margin:4px 0}
 .ws-artwork-editor{padding:6px 8px;border:1px solid var(--ws-border);border-radius:8px}
@@ -13638,6 +13852,7 @@ const STUDIO_CSS = `
 .ws-visual-reviews>li>div{display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
 .ws-visual-reviews p{margin:4px 0}.ws-visual-reviews ul{margin:3px 0 0;padding-inline-start:1.2em;font-size:12px}
 .ws-initial-design{gap:10px}.ws-initial-direction{margin:0;line-height:1.55;overflow-wrap:anywhere}
+.ws-initial-design textarea{width:100%;min-height:50px;resize:vertical}
 .ws-initial-question{display:grid;gap:6px;min-width:0}.ws-initial-question label{font-weight:600}
 .ws-initial-question input{width:100%;min-width:0;box-sizing:border-box}
 .ws-reference-colors{display:inline-flex;align-items:center;gap:4px}

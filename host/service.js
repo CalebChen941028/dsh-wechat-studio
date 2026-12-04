@@ -6,6 +6,7 @@
  * StudioError（带 code 与 message），由 HTTP 层转成统一响应。
  */
 
+import { createHash } from 'node:crypto'
 import { createWechatClient, mapWechatError, WechatApiError, isTokenInvalidError } from './wechat.js'
 import { createAiEditor } from './ai.js'
 import { measureDraftHtml } from '../src/render.mjs'
@@ -329,9 +330,15 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
     return account === undefined ? null : { id: account.id, name: account.name, appId: account.appId, appSecret: account.appSecret }
   }
 
+  function accountScope(account) {
+    return createHash('sha256').update(JSON.stringify([account.id, account.appId])).digest('base64url')
+  }
+
   function publicAccounts(state) {
+    const active = activeAccountOf(state)
     return {
       activeId: state.activeId,
+      ...(active ? { accountScope: accountScope(active) } : {}),
       accounts: state.accounts.map(entry => ({
         id: entry.id,
         name: entry.name,
@@ -342,9 +349,12 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
   }
 
   /** 读取当前公众号凭据。 */
-  async function readAccount({ required }) {
+  async function readAccount({ required, expectedAccountScope }) {
     const state = await readAccountsState()
     const account = activeAccountOf(state)
+    if (expectedAccountScope !== undefined && (!account || accountScope(account) !== expectedAccountScope)) {
+      throw new StudioError('wechat-account-changed', '当前公众号已变更，本次操作已停止。请确认目标公众号后重试。')
+    }
     if (account === null && required) {
       throw new StudioError('not-configured', '还没有配置公众号 AppID 和 AppSecret，请先在设置里填写并保存')
     }
@@ -711,8 +721,8 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
     },
 
     /** 取一次 access_token，确认凭据可用。 */
-    async testConnection() {
-      const account = await readAccount({ required: true })
+    async testConnection(payload = {}) {
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       return wechatCall(async () => {
         const entry = await loadToken(account)
         const remaining = Math.max(1, Math.round((entry.expiresAt - Date.now()) / 1000))
@@ -722,7 +732,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 上传正文图片（data URL 输入），返回 id → 微信图片地址的映射。 */
     async uploadImages(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const images = payload?.images
       if (!Array.isArray(images) || images.length === 0) {
         throw new StudioError('images-required', '请至少提供一张要上传的图片')
@@ -738,7 +748,8 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
       })
       return wechatCall(async () => {
         const uploaded = []
-        for (const image of prepared) {
+        for (const [index, image] of prepared.entries()) {
+          if (index > 0 && payload.expectedAccountScope) await readAccount({ required: true, expectedAccountScope: payload.expectedAccountScope })
           const result = await withToken(account, (token) => client.uploadContentImage({
             accessToken: token,
             bytes: image.bytes,
@@ -756,7 +767,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
      * 任何一张失败就整体报错，并标明图片顺序。
      */
     async importImages(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const urls = payload?.urls
       if (!Array.isArray(urls) || urls.length === 0) {
         throw new StudioError('urls-required', '请提供要转存的图片地址列表（urls）')
@@ -775,6 +786,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
           if (!(error instanceof StudioError)) throw error
           throw new StudioError(error.code, `第 ${index + 1} 张图片下载失败：${error.message}`, { index, ...error.detail })
         }
+        if (payload.expectedAccountScope) await readAccount({ required: true, expectedAccountScope: payload.expectedAccountScope })
         const uploaded = await wechatCall(async () => {
           try {
             return await withToken(account, (token) => client.uploadContentImage({
@@ -799,7 +811,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 上传封面到永久素材库，返回 media_id 供草稿使用。 */
     async uploadCover(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const image = decodeImageDataUrl(payload?.dataUrl, {
         maxBytes: COVER_IMAGE_MAX_BYTES,
         label: '封面图片',
@@ -821,7 +833,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
      * 按微信限制截断标题/作者/摘要，返回 warnings 与篇数。
      */
     async createDraft(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const rawArticles = Array.isArray(payload?.articles) ? payload.articles : [payload]
       if (rawArticles.length === 0) throw new StudioError('articles-required', '草稿里至少需要一篇文章')
       if (rawArticles.length > 8) throw new StudioError('too-many-articles', '一篇草稿最多 8 篇文章，请分两次保存')
@@ -840,7 +852,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 覆盖更新一篇已有草稿；多图文按原篇数逐篇更新，篇数变化时要求另存。 */
     async updateDraft(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const mediaId = typeof payload?.mediaId === 'string' ? payload.mediaId.trim() : ''
       if (mediaId === '') throw new StudioError('media-required', '缺少草稿 mediaId，无法更新')
       const rawArticles = Array.isArray(payload?.articles) ? payload.articles : [payload]
@@ -873,7 +885,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 读取公众号草稿箱，用于在面板里查看和清理。 */
     async listDrafts(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const rawCount = Number(payload?.count)
       const rawOffset = Number(payload?.offset)
       const count = Number.isFinite(rawCount) ? Math.min(20, Math.max(1, Math.trunc(rawCount))) : 10
@@ -886,7 +898,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 读取公众号草稿的完整内容，用于导回工作台继续编辑。 */
     async getDraft(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const mediaId = typeof payload?.mediaId === 'string' ? payload.mediaId.trim() : ''
       if (mediaId === '') throw new StudioError('media-required', '缺少草稿 mediaId，无法读取')
       return wechatCall(async () => {
@@ -918,7 +930,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 删除一篇公众号草稿。 */
     async deleteDraft(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const mediaId = typeof payload?.mediaId === 'string' ? payload.mediaId.trim() : ''
       if (mediaId === '') throw new StudioError('media-required', '缺少草稿 mediaId，无法删除')
       return wechatCall(async () => {
@@ -929,7 +941,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 提交发布。没有发布权限时提示改用保存到草稿箱。 */
     async publish(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const mediaId = typeof payload?.mediaId === 'string' ? payload.mediaId.trim() : ''
       if (mediaId === '') throw new StudioError('media-required', '缺少草稿 mediaId，请先保存草稿再发布')
       try {
@@ -959,7 +971,7 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 查询发布状态，返回状态码与中文文案。 */
     async publishStatus(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload?.expectedAccountScope })
       const publishId = typeof payload?.publishId === 'string' ? payload.publishId.trim() : ''
       if (publishId === '') throw new StudioError('publish-id-required', '缺少发布任务 publishId，请先发起发布')
       return wechatCall(async () => {
