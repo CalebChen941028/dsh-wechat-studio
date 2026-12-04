@@ -254,6 +254,8 @@ export function readFileAsDataUrl(file) {
 }
 
 export const EDITORIAL_IMAGE_TYPES = 'image/png,image/jpeg,image/webp'
+// Native file dialogs can require extensions even when the browser accepts image/*.
+export const LOCAL_IMAGE_ACCEPT = 'image/*,.png,.jpg,.jpeg,.jpe,.jfif,.webp,.gif,.bmp,.avif,.apng,.svg,.ico'
 
 export async function readEditorialImage(file) {
   if (!EDITORIAL_IMAGE_TYPES.split(',').includes(file.type) || file.size > 12 * 1024 * 1024) {

@@ -21,7 +21,7 @@ import { MAX_COMPONENTS, resolveComponents } from '../src/composition.mjs'
 import { ARTICLE_ARTWORK_SLOTS, describesArtwork, designArtworkBrief, editorialArtwork, isLayoutInstruction, normalizeArtworkPlacement, openingCoverVisibility, requestsOpeningArtwork } from '../src/artwork.mjs'
 import { referenceLayoutLabels } from '../src/reference-layout.mjs'
 import { createVisualAuditRequest, runVisualReviewers } from '../src/visual-audit.mjs'
-import { parseInitialDesignBrief, prepareInitialDesignBrief } from '../src/initial-design.mjs'
+import { normalizeDesignIntent, parseInitialDesignBrief, prepareInitialDesignBrief } from '../src/initial-design.mjs'
 import { maskAiSources } from '../src/ai-source.mjs'
 
 /** 装饰选项。与浏览器端 render/decor 选项一致。 */
@@ -53,7 +53,7 @@ const SYSTEM_PROMPT = `你是「公众号排版工作台」的编辑助手。用
   * type：titleFont/bodyFont 取 serif|sans|round；titleSize 20-40、titleWeight 400-800、titleTracking "-0.01em" 这类字符串、bodySize 15-18、lineHeight 1.7-2.05、letterSpacing "0.01em" 这类字符串、paraGap 18-30、paddingX 16-24。
   * surface：pattern 取 none|paper|grid|dots|lines|wash|watercolor|halftone；ornament 取 none|corner|column|seal|leaf|sprig|star。
   * titleStyle、sectionStyle、quoteStyle、dividerStyle、listStyle、imageStyle：取值见用户消息里的「可用装饰」。
-  * options：dropCap/lead/showMeta/showFooter/showEyebrow 布尔；eyebrow/footerText/footerSign 文本；imageWidth 40-100；imageAlign 取 left|center|right。用户希望把背景转成普通配图时设 artworkAsImages=true。
+  * options：dropCap/lead/showMeta/showFooter/showEyebrow 布尔；eyebrow/footerText/footerSign 文本；imageWidth 40-100；imageAlign 取 left|center|right。单独调整正文图注时，用 captionColor（#RRGGBB）和 captionAlign（left|center|right），不必改动图片的位置或全局配色。设为 null 可恢复跟随版式。用户希望把背景转成普通配图时设 artworkAsImages=true。
   * blueprint.cover 可选。{ enabled, style（magazine|poster|split|minimal）, masthead, issue, kicker, lines（最多 3 条原文短句）, image（first|none）, align（left|center）, artwork? }。blueprint.contents 为布尔，按小节生成目录。
   * blueprint.components 是局部编排数组。每项 { start, end, layout, columns?, split?, style? }，start/end 是下方正文索引，从 1 数起，不含主标题，含两端。单项最多 8 块，范围连续、互不重叠。正文顺序固定。若同时返回改写正文，则索引以返回的 Markdown 为准。
   * layout: stack（通栏卡片或摘句），columns（并排，每行 2 列；columns=3 可三列；split=34-66 可调双栏比例），feature（首图大图，其余图片并排），steps（按原文顺序作时间线）。可以在不同范围任意组合。
@@ -161,6 +161,11 @@ function buildUserPrompt(payload, sourceText, options) {
   const designOnly = payload.purpose === 'layout' || article.clipped || text.length > LONG_TEXT_DESIGN_ONLY
   const lines = []
   lines.push(`用户指令：${instruction}`)
+  if (payload.purpose === 'layout') {
+    const intent = normalizeDesignIntent(payload.designIntent)
+    if (intent.direction) lines.push(`本稿已确认的设计方向：${intent.direction}`)
+    if (intent.constraints) lines.push(`本稿必须保留：${intent.constraints}。只有用户本次明确要求变更时才调整。`)
+  }
   lines.push('')
   const parsed = parseArticle(text)
   const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')

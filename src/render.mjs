@@ -1038,10 +1038,13 @@ function renderImage(block, ctx) {
   const width = design.decor.imageStyle === 'full' ? 100 : design.decor.imageWidth
   const align = design.decor.imageAlign
   const imagePlacement = { width: `${width}%`, marginLeft: align === 'left' ? '0' : 'auto', marginRight: align === 'right' ? '0' : 'auto' }
+  const captionBackground = ['frame', 'polaroid'].includes(design.decor.imageStyle) ? '#FFFFFF'
+    : design.decor.imageStyle === 'plate' ? colors.card : colors.bg
+  const captionColor = design.decor.captionColor ? ensureReadable(design.decor.captionColor, captionBackground) : colors.secondary
   const renderCaption = (style = {}) => {
     if (alt === '') return []
     const captionStyle = { ...imagePlacement, fontFamily: ctx.bodyFont, fontSize: `${Math.max(12, Math.round(type.bodySize * 0.85))}px`, lineHeight: 1.6,
-      color: colors.secondary, textAlign: align, marginTop: '8px', ...style }
+      color: captionColor, textAlign: design.decor.captionAlign ?? align, marginTop: '8px', ...style }
     if (citation === null) return [section(captionStyle, text(alt))]
     return [section(captionStyle, text(citation[1])), section({ ...captionStyle,
       fontFamily: ctx.bodyFont, fontStyle: 'normal', fontSize: '11px', letterSpacing: '0em', marginTop: '3px', textTransform: undefined,
@@ -1266,16 +1269,21 @@ function serializeNode(current, options, inherited = {}) {
  * @param {Function} h React.createElement.
  * @returns {any[]} React children.
  */
-export function nodesToReact(nodes, h, decorate, imageSource = safeImageSource) {
-  return nodes.map((current, index) => {
+export function nodesToReact(nodes, h, decorate, imageSource = safeImageSource, imagePlaceholder) {
+  const render = (list, parentIndex) => list.map((current, index) => {
     if (typeof current === 'string') return current
     if (current === null || current === undefined) return null
     const props = { key: index, ...(current.attrs ?? {}), style: reactStyle(articleNodeStyle(current, imageSource)) }
-    const element = current.tag === 'img'
-      ? h('img', { ...props, src: imageSource(props.src) || undefined, loading: 'lazy', decoding: 'async' })
-      : h(current.tag, props, ...nodesToReact(current.children, h, decorate, imageSource))
+    const sourceIndex = current.sourceIndex ?? parentIndex
+    let element
+    if (current.tag === 'img') {
+      const source = imageSource(props.src)
+      element = (!source && imagePlaceholder?.(props, sourceIndex))
+        || h('img', { ...props, src: source || undefined, loading: 'lazy', decoding: 'async' })
+    } else element = h(current.tag, props, ...render(current.children, sourceIndex))
     return Number.isInteger(current.sourceIndex) && decorate !== undefined ? decorate(element, current.sourceIndex) : element
   })
+  return render(nodes, undefined)
 }
 
 function reactStyle(style) {

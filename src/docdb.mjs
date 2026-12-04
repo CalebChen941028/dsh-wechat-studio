@@ -16,8 +16,9 @@ const DOC_SNIPPET_STORE = 'snippets'
 const DOC_STYLE_STORE = 'styleEvents'
 const DOC_CHAT_STORE = 'aiMessages'
 const DOC_DESIGN_STYLE_STORE = 'designStyles'
+const DOC_AUDIT_STORE = 'auditSheets'
 const DOC_ROW_ID = 'docs'
-const DRAFT_HISTORY_STORES = [DOC_SNAPSHOT_STORE, DOC_LEDGER_STORE, DOC_STYLE_STORE, DOC_CHAT_STORE]
+const DRAFT_HISTORY_STORES = [DOC_SNAPSHOT_STORE, DOC_LEDGER_STORE, DOC_STYLE_STORE, DOC_CHAT_STORE, DOC_AUDIT_STORE]
 
 let docDbPromise
 let studioDocRevision
@@ -38,7 +39,7 @@ function openDocDb() {
   docDbPromise = new Promise((resolve) => {
     if (!hasDocIndexedDb()) { resolve(null); return }
     let request
-    try { request = indexedDB.open(DOC_DB_NAME, 6) } catch { resolve(null); return }
+    try { request = indexedDB.open(DOC_DB_NAME, 7) } catch { resolve(null); return }
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains(DOC_STORE_NAME)) db.createObjectStore(DOC_STORE_NAME, { keyPath: 'id' })
@@ -48,6 +49,7 @@ function openDocDb() {
       if (!db.objectStoreNames.contains(DOC_STYLE_STORE)) db.createObjectStore(DOC_STYLE_STORE, { keyPath: 'id' })
       if (!db.objectStoreNames.contains(DOC_CHAT_STORE)) db.createObjectStore(DOC_CHAT_STORE, { keyPath: 'id' })
       if (!db.objectStoreNames.contains(DOC_DESIGN_STYLE_STORE)) db.createObjectStore(DOC_DESIGN_STYLE_STORE, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(DOC_AUDIT_STORE)) db.createObjectStore(DOC_AUDIT_STORE, { keyPath: 'id' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => resolve(null)
@@ -171,6 +173,26 @@ export async function saveAiMessage(message) {
   return Boolean(await withDocStore('readwrite', store => store.put(message), DOC_CHAT_STORE))
 }
 
+function validAuditSheet(sheet) {
+  return typeof sheet?.frameId === 'string' && /^[0-9a-f]{32}$/.test(sheet.frameId)
+    && ['first', 'second'].includes(sheet.slot) && /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/.test(sheet.code)
+    && typeof sheet.dataUrl === 'string' && sheet.dataUrl.length <= 1_400_023
+    && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(sheet.dataUrl)
+}
+
+export async function saveAuditSheet(docId, sheet) {
+  if (!validAuditSheet(sheet)) return false
+  const row = { ...sheet, id: `${docId}/${sheet.slot}`, docId }
+  return Boolean(await withDocStore('readwrite', store => store.put(row), DOC_AUDIT_STORE))
+}
+
+export async function readAuditSheet(docId, reference) {
+  if (!reference?.frameId || !['first', 'second'].includes(reference.slot)) return null
+  const row = await withDocStore('readonly', store => store.get(`${docId}/${reference.slot}`), DOC_AUDIT_STORE)
+  return row?.docId === docId && row.frameId === reference.frameId && validAuditSheet(row)
+    ? { frameId: row.frameId, slot: row.slot, code: row.code, dataUrl: row.dataUrl } : null
+}
+
 export async function listDesignStyles() {
   const rows = await withDocStore('readonly', store => store.getAll(), DOC_DESIGN_STYLE_STORE)
   return Array.isArray(rows) ? rows.sort((a, b) => b.createdAt - a.createdAt) : null
@@ -263,7 +285,8 @@ export async function appendLedgerEvent(event) {
     text: typeof event.text === 'string' ? event.text : '',
     design: event.design ?? {},
     meta: event.meta ?? {},
-    ...(event.proof?.version === 1 && typeof event.targetAccount === 'string' ? { proof: event.proof, targetAccount: event.targetAccount } : {}),
+    ...(event.proof?.version === 1 && typeof event.targetAccount === 'string' ? { proof: event.proof, targetAccount: event.targetAccount,
+      ...(typeof event.accountScope === 'string' ? { accountScope: event.accountScope } : {}) } : {}),
   }
   const saved = await withDocStore('readwrite', store => store.put(entry), DOC_LEDGER_STORE)
   if (saved === null || saved === undefined) return false

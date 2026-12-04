@@ -287,9 +287,11 @@ test('导入后先确认初始提案，低分触发修订，缺评时保持锁�
     }
     return Response.json({ ok: true, value: { configured: false } })
   }
-  const { dom, window, container, root } = await mountPanel({ fetchImpl, visualAudit(request) {
+  const idbFactory = new IDBFactory()
+  const options = { fetchImpl, idbFactory, visualAudit(request) {
     return responses[reviewRequests.push(request) - 1]
-  } })
+  } }
+  let { dom, window, container, root } = await mountPanel(options)
   const find = label => [...container.querySelectorAll('button')].find(item => item.textContent.trim() === label && !item.closest('.ws-pane-hidden'))
   const wait = async expected => {
     for (let i = 0; i < 80; i++) {
@@ -310,21 +312,35 @@ test('导入后先确认初始提案，低分触发修订，缺评时保持锁�
     find('社区读者').click()
     await wait(() => find('社区读者').getAttribute('aria-pressed') === 'true')
     const answer = container.querySelectorAll('.ws-initial-question input')[1]
+    const [direction, constraints] = container.querySelectorAll('.ws-initial-design textarea')
     flushSync(() => {
       answer.value = '保留编辑上传的水彩图。'
       Simulate.change(answer)
     })
+    flushSync(() => { direction.value = '跟随来访顺序排成杂志单栏。'; Simulate.change(direction) })
+    flushSync(() => { constraints.value = '保留书铺铜铃和暖色纸纹。'; Simulate.change(constraints) })
     find('确认方案并排版').click()
     await wait(() => find('开始审美审计'))
     assert.match(requests[1].instruction, /社区读者.*[\s\S]*保留编辑上传的水彩图/)
+    assert.match(requests[1].instruction, /杂志单栏.*[\s\S]*书铺铜铃/)
     assert.equal(requests[1].mode, 'fresh')
     assert.equal(find('应用所选版式').disabled, true)
     find('开始审美审计').click()
-    await wait(() => find('继续修订与审计') && !find('继续修订与审计').disabled)
+    await wait(() => find('补齐缺席评审') && !find('补齐缺席评审').disabled)
     assert.equal(reviewRequests.length, 2)
     assert.match(requests[2].instruction, /缩短首屏图与标题之间的空白/)
+    assert.equal(requests[2].designIntent.constraints, '保留书铺铜铃和暖色纸纹。')
     assert.equal(find('应用所选版式').disabled, true)
-    find('继续修订与审计').click()
+    await wait(() => container.textContent.includes('本地已保存'))
+    root.unmount()
+    dom.window.close()
+    ;({ dom, window, container, root } = await mountPanel(options))
+    await wait(() => find('AI'))
+    find('AI').click()
+    await wait(() => find('方案 B'))
+    find('方案 B').click()
+    await wait(() => find('补齐缺席评审'))
+    find('补齐缺席评审').click()
     await wait(() => find('应用所选版式') && !find('应用所选版式').disabled)
     assert.equal(reviewRequests.length, 3)
     assert.deepEqual(reviewRequests[2].reviewerIds, ['mobile'])
@@ -369,6 +385,11 @@ test('AI 海报先预览，可切换原稿和两版，应用后正文零改动',
     assert.equal(requests[0].purpose, 'layout')
     assert.ok(container.querySelector('.ws-article img[alt="夜读插画 A"]'))
     assert.doesNotMatch(container.querySelector('.ws-brand .ws-badge').textContent, /夜读插画 A/)
+    await click('对照原稿')
+    assert.equal(container.querySelector('.ws-article img[alt="夜读插画 A"]'), null)
+    assert.equal(container.querySelector('button[aria-pressed="true"].ws-device-btn')?.textContent, '对照原稿')
+    await click('查看候选')
+    assert.ok(container.querySelector('.ws-article img[alt="夜读插画 A"]'))
     await click('当前')
     assert.equal(container.querySelector('.ws-article img[alt="夜读插画 A"]'), null)
     await click('再生成一版')
@@ -1062,6 +1083,37 @@ test('帮助弹层首次显示并可再次打开', async () => {
   }
 })
 
+test('宿主禁止系统弹窗时，工作台仍可确认或取消删除本地草稿', async () => {
+  const { dom, window, container, root } = await mountPanel({ seedDocs: [
+    { ...blockSeed[0], id: 'remove-me', text: '# 待删除验收稿\n\n临时内容。' },
+    { ...blockSeed[0], id: 'keep-me', text: '# 保留这篇草稿\n\n原来的内容。' },
+  ] })
+  try {
+    window.confirm = () => assert.fail('沙盒不支持系统确认框')
+    const find = (label, within = container) => [...within.querySelectorAll('button')].find(button => button.textContent.trim() === label)
+    const deletion = () => container.querySelector('[role="alertdialog"]')
+    flushSync(() => find('开始使用').click())
+    const deleteFromEditor = container.querySelector('button[aria-label="删除当前草稿"]')
+    flushSync(() => deleteFromEditor.click())
+    assert.match(deletion().textContent, /待删除验收稿/)
+    assert.equal(window.document.activeElement.textContent.trim(), '取消')
+    flushSync(() => find('取消', deletion()).click())
+    assert.equal(deletion(), null)
+    assert.match(container.querySelector('.ws-doc-current').textContent, /待删除验收稿/)
+
+    flushSync(() => container.querySelector('button[title="更多"]').click())
+    flushSync(() => find('删除当前草稿').click())
+    flushSync(() => find('确认删除', deletion()).click())
+    await new Promise(resolve => setTimeout(resolve, 400))
+    assert.equal(deletion(), null)
+    assert.match(container.querySelector('.ws-doc-current').textContent, /保留这篇草稿/)
+    assert.doesNotMatch(container.textContent, /待删除验收稿/)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
 test('关联草稿失效时自动解除关联并提示重新保存', async () => {
   let uploads = 0
   const fetchImpl = async (url, init) => {
@@ -1605,30 +1657,46 @@ test('诊断报告保留错误类型并清除旧报告中的原始消息与堆�
   }
 })
 
-test('外链图片在点击加载前只显示占位，加载后浏览器使用本地位图', async () => {
+test('外链占位可以单张加载，批量失败会给出图片原位的重试入口', async () => {
   const source = 'https://cdn.example.org/image.png?signature=local-test'
+  const second = 'https://cdn.example.org/second.png'
   const image = createCanvas(8, 6).toDataURL('image/png')
   const fetched = []
   const panel = await mountPanel({
-    seedDocs: [{ ...blockSeed[0], id: 'remote-preview', text: `# 图片隐私测试\n\n![测试插图](${source})` }],
+    seedDocs: [{ ...blockSeed[0], id: 'remote-preview', text: `# 图片隐私测试\n\n![测试插图](${source})\n\n![另一张图](${second})` }],
     fetchImpl: async (_url, init) => {
       const payload = JSON.parse(init.body)
       if (payload.action === 'fetchRemoteImage') fetched.push(payload.url)
+      if (payload.url === second && fetched.filter(url => url === second).length === 1) {
+        return Response.json({ ok: false, code: 'image-url-invalid', message: '图片域名未通过公网校验' })
+      }
       return Response.json({ ok: true, value: payload.action === 'fetchRemoteImage' ? { dataUrl: image } : {} })
     },
   })
   try {
     const { container, window } = panel
     const preview = () => container.querySelector('img[alt="测试插图"]')
-    assert.ok(preview())
-    assert.equal(preview().hasAttribute('src'), false)
+    const placeholders = container.querySelectorAll('.ws-image-placeholder')
+    assert.equal(placeholders.length, 2)
+    assert.equal(preview(), null)
     assert.deepEqual(fetched, [])
-    const load = [...container.querySelectorAll('button')].find(button => button.textContent === '加载外链图片')
-    assert.ok(load)
-    load.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    assert.match(placeholders[0].textContent, /换成本地图/)
+    const picker = container.querySelector('.ws-mid input[type="file"]')
+    const accepted = picker.accept.split(',')
+    for (const extension of ['.png', '.jpg', '.jpeg', '.webp']) assert.ok(accepted.includes(extension))
+    placeholders[0].querySelector('button').click()
     await new Promise(resolve => setTimeout(resolve, 120))
     assert.deepEqual(fetched, [source])
     assert.equal(preview().getAttribute('src'), image)
+    const batch = [...container.querySelectorAll('button')].find(button => button.textContent === '加载外链图片')
+    batch.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    const remaining = container.querySelector('.ws-image-placeholder')
+    assert.match(remaining.textContent, /另一张图.*地址当前无法通过公网校验/)
+    remaining.querySelector('button').click()
+    await new Promise(resolve => setTimeout(resolve, 120))
+    assert.deepEqual(fetched, [source, second, second])
+    assert.equal(container.querySelectorAll('.ws-image-placeholder').length, 0)
   } finally {
     panel.root.unmount()
     panel.dom.window.close()

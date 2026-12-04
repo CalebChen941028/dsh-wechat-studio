@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-export const STUDIO_STORES = ['state', 'snapshots', 'ledger', 'snippets', 'styleEvents', 'images', 'aiMessages', 'designStyles']
+export const STUDIO_STORES = ['state', 'snapshots', 'ledger', 'snippets', 'styleEvents', 'images', 'aiMessages', 'designStyles', 'auditSheets']
 
 export function createZCodeStorage(dataDir, workspace) {
   let db
@@ -62,7 +62,7 @@ export function createZCodeStorage(dataDir, workspace) {
               for (const docId of removedDrafts) {
                 const prefix = `${docId}/`
                 connection.prepare("DELETE FROM entries WHERE store = 'aiMessages' AND id >= ? AND id < ?").run(prefix, `${prefix}\uffff`)
-                connection.prepare("DELETE FROM entries WHERE store IN ('snapshots', 'ledger', 'styleEvents') AND json_extract(value, '$.docId') = ?").run(docId)
+                connection.prepare("DELETE FROM entries WHERE store IN ('snapshots', 'ledger', 'styleEvents', 'auditSheets') AND json_extract(value, '$.docId') = ?").run(docId)
               }
               row = { ...data, revision: revision + 1 }
             }

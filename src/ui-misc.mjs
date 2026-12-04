@@ -248,6 +248,11 @@ const STUDIO_CSS = `
 .ws-stage-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:99px;background:var(--ws-surface);border:1px solid var(--ws-border)}
 .ws-stage-chip i{width:8px;height:8px;border-radius:50%;display:block}
 .ws-layout-preview-status{display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--ws-border);border-radius:20px;background:var(--ws-surface);color:var(--ws-text);font-size:12px}
+.ws-preview-comparison{max-width:100%;box-sizing:border-box;flex-wrap:wrap;justify-content:center;gap:5px 10px}
+.ws-preview-comparison>span,.ws-preview-comparison-options{display:inline-flex;align-items:center;gap:5px}
+.ws-image-placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:94px;gap:6px;padding:8px;box-sizing:border-box;border:1px dashed var(--ws-border);border-radius:6px;background:var(--ws-surface);color:var(--ws-text);text-align:center}
+.ws-image-placeholder-title{display:flex;gap:5px;align-items:center;max-width:100%;overflow-wrap:anywhere;font-size:13px}
+.ws-image-placeholder .ws-row{justify-content:center;flex-wrap:wrap;gap:4px}
 .ws-layout-candidates{gap:10px}
 .ws-layout-description p{margin:4px 0}
 .ws-artwork-editor{padding:6px 8px;border:1px solid var(--ws-border);border-radius:8px}
@@ -519,6 +524,7 @@ const STUDIO_CSS = `
 .ws-visual-reviews>li>div{display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
 .ws-visual-reviews p{margin:4px 0}.ws-visual-reviews ul{margin:3px 0 0;padding-inline-start:1.2em;font-size:12px}
 .ws-initial-design{gap:10px}.ws-initial-direction{margin:0;line-height:1.55;overflow-wrap:anywhere}
+.ws-initial-design textarea{width:100%;min-height:50px;resize:vertical}
 .ws-initial-question{display:grid;gap:6px;min-width:0}.ws-initial-question label{font-weight:600}
 .ws-initial-question input{width:100%;min-width:0;box-sizing:border-box}
 .ws-reference-colors{display:inline-flex;align-items:center;gap:4px}
