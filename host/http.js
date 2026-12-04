@@ -1,9 +1,7 @@
 /**
  * HTTP 协议层工具：读 JSON 请求体、写 JSON 响应、同源信任检查、错误转响应。
  *
- * 这个路由挂在本地 WebServer 上，任何本机进程都能访问，所以除了请求格式
- * 还要做来源检查：DSH 连接层先检查一遍，这里再用插件自己的请求头和
- * Origin/Host 对比兜一层，挡住跨站页面和 DNS rebinding。
+ * DSH 先检查连接，本插件再限制回环网卡、Host 和同源浏览器请求。
  */
 
 import { WechatApiError, mapWechatError } from './wechat.js'
@@ -24,22 +22,21 @@ export class HttpError extends Error {
   }
 }
 
-/** 本机回环主机名：只接受这三种写法。 */
-const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
+const LOOPBACK_AUTHORITY = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i
+const LOOPBACK_PEER = /^(?:::1|(?:[:]{2}ffff:)?127(?:\.\d{1,3}){3})$/i
 
 /** 读取单个请求头（Node 把小写键放在 req.headers，值可能是字符串数组）。 */
 function readHeader(headers, name) {
   if (headers === undefined || headers === null) return undefined
   const value = headers[name] ?? headers[name.toLowerCase()]
-  if (Array.isArray(value)) return value[0]
   return typeof value === 'string' ? value : undefined
 }
 
 /** 解析 `host:port` 形式的 authority，失败返回 undefined。 */
-function parseAuthority(authority) {
-  if (typeof authority !== 'string' || authority.trim() === '') return undefined
+function parseAuthority(authority, encrypted) {
+  if (typeof authority !== 'string' || !LOOPBACK_AUTHORITY.test(authority)) return undefined
   try {
-    return new URL(`http://${authority.trim()}`)
+    return new URL(`${encrypted ? 'https' : 'http'}://${authority}`)
   } catch {
     return undefined
   }
@@ -88,8 +85,8 @@ export function readJsonBody(req, { maxBytes = 32 * 1024 * 1024 } = {}) {
       }
     })
 
-    req.on('error', (error) => {
-      fail(new HttpError(400, 'request-aborted', `读取请求体失败：${error instanceof Error ? error.message : String(error)}`))
+    req.on('error', () => {
+      fail(new HttpError(400, 'request-aborted', '读取请求体失败'))
     })
 
     req.on('aborted', () => {
@@ -118,6 +115,7 @@ export function sendJson(res, status, value) {
     'content-type': 'application/json; charset=utf-8',
     'content-length': String(body.length),
     'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
   })
   res.end(body)
 }
@@ -138,15 +136,18 @@ function forbidden(message, status = 403) {
  */
 export function rejectCrossSite(req, ctx) {
   const headers = req?.headers ?? {}
+  const peer = req?.socket?.remoteAddress
+  if (peer && !LOOPBACK_PEER.test(peer)) return forbidden('排版接口只接受来自本机回环网卡的连接')
 
   // 第一层：DSH 连接层的 Host/Origin/浏览器认证检查。
   const connection = typeof ctx?.get === 'function' ? ctx.get('connection') : undefined
+  let checkedByConnection = false
   if (connection !== undefined && connection !== null && typeof connection.requestRejection === 'function') {
     let rejection
     try {
       rejection = connection.requestRejection({ headers })
-    } catch (error) {
-      return forbidden(`连接层没有完成来源检查（${error instanceof Error ? error.message : String(error)}），已拒绝请求`)
+    } catch {
+      return forbidden('DSH 连接层没有完成来源检查，已拒绝请求')
     }
     if (typeof rejection === 'number') {
       return {
@@ -157,6 +158,7 @@ export function rejectCrossSite(req, ctx) {
           : 'DSH 连接层拒绝了这次请求：来源地址或浏览器校验没有通过',
       }
     }
+    checkedByConnection = true
   }
 
   // 第二层：插件自己的检查。
@@ -167,39 +169,25 @@ export function rejectCrossSite(req, ctx) {
   }
 
   const host = readHeader(headers, 'host')
-  const hostUrl = parseAuthority(host)
+  const hostUrl = parseAuthority(host, req?.socket?.encrypted === true)
   if (hostUrl === undefined) {
-    return forbidden(`请求缺少合法的 Host 头（${typeof host === 'string' ? host : '空'}），无法确认是本机页面，已拒绝`)
-  }
-  if (!LOOPBACK_HOSTNAMES.has(hostUrl.hostname.toLowerCase())) {
-    return forbidden(`请求的 Host（${host}）不是本机地址（127.0.0.1、localhost 或 [::1]），已拒绝`)
+    return forbidden('请求缺少合法的本机 Host，已拒绝')
   }
 
   const site = readHeader(headers, 'sec-fetch-site')
   if (typeof site === 'string') {
     const normalized = site.toLowerCase()
     if (normalized === 'cross-site' || normalized === 'same-site') {
-      return forbidden(`请求来自其他站点（sec-fetch-site: ${normalized}），已拒绝`)
+      return forbidden('请求来自其他站点，已拒绝')
     }
   }
 
   const origin = readHeader(headers, 'origin')
-  if (typeof origin === 'string' && origin !== '') {
-    if (origin === 'null') {
-      return forbidden('请求的 Origin 是 null（不透明来源），已拒绝')
-    }
-    let originUrl
-    try {
-      originUrl = new URL(origin)
-    } catch {
-      return forbidden(`请求的 Origin（${origin}）无法解析，已拒绝`)
-    }
-    if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') {
-      return forbidden(`请求的 Origin（${origin}）不是 http(s) 地址，已拒绝`)
-    }
-    if (originUrl.host !== hostUrl.host) {
-      return forbidden(`请求的 Origin（${origin}）与 Host（${host}）不是同一个地址，已拒绝`)
-    }
+  if (!origin) {
+    return checkedByConnection ? undefined : forbidden('请求缺少 Origin，无法确认页面来源')
+  }
+  if (origin !== hostUrl.origin) {
+    return forbidden('请求的 Origin 与本机接口不是同一个地址，已拒绝')
   }
 
   return undefined
@@ -225,6 +213,5 @@ export function toErrorResponse(error) {
     if (error.detail !== undefined) body.detail = error.detail
     return { status: 200, body }
   }
-  const reason = error instanceof Error ? error.message : String(error)
-  return { status: 200, body: { ok: false, code: 'internal', message: `插件内部错误：${reason}` } }
+  return { status: 200, body: { ok: false, code: 'internal', message: '插件内部错误，请重试' } }
 }

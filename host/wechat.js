@@ -73,21 +73,20 @@ function extractIp(errmsg) {
  */
 export function mapWechatError(error) {
   if (!(error instanceof WechatApiError)) {
-    const reason = error instanceof Error ? error.message : String(error)
-    return { code: 'internal', message: `微信接口调用失败：${reason}` }
+    return { code: 'internal', message: '微信接口调用失败' }
   }
-  const location = { endpoint: error.endpoint, errcode: error.errcode, errmsg: error.errmsg }
+  const location = { endpoint: error.endpoint, errcode: error.errcode }
   if (error.kind === 'network') {
     return {
       code: 'network-error',
       message: '无法连接微信服务器，请检查网络后重试',
-      detail: { endpoint: error.endpoint, reason: error.errmsg },
+      detail: location,
     }
   }
   if (error.kind === 'response') {
     return {
       code: 'wechat-bad-response',
-      message: `微信接口返回的数据不完整：${error.errmsg}`,
+      message: '微信接口返回的数据不完整，请重试',
       detail: location,
     }
   }
@@ -105,7 +104,7 @@ export function mapWechatError(error) {
   }
   return {
     code: `wechat-${error.errcode}`,
-    message: `微信接口返回错误（errcode=${error.errcode}）：${error.errmsg === '' ? '没有错误说明' : error.errmsg}`,
+    message: `微信接口返回错误（errcode=${error.errcode}）`,
     detail: location,
   }
 }
@@ -168,6 +167,7 @@ export function createWechatClient({ fetchImpl = fetch, timeoutMs = DEFAULT_TIME
     try {
       response = await fetchImpl(url, {
         method,
+        redirect: 'error',
         ...(body === undefined ? {} : { body }),
         ...(headers === undefined ? {} : { headers }),
         signal: AbortSignal.timeout(timeoutMs),
@@ -175,20 +175,19 @@ export function createWechatClient({ fetchImpl = fetch, timeoutMs = DEFAULT_TIME
     } catch (error) {
       const reason = isTimeoutError(error)
         ? `请求微信接口超时（${Math.round(timeoutMs / 1000)} 秒）`
-        : `网络请求失败：${error instanceof Error ? error.message : String(error)}`
-      throw new WechatApiError({ errcode: null, errmsg: reason, endpoint, kind: 'network', cause: error })
+        : '微信网络请求失败'
+      throw new WechatApiError({ errcode: null, errmsg: reason, endpoint, kind: 'network' })
     }
 
     let text
     try {
       text = await response.text()
-    } catch (error) {
+    } catch {
       throw new WechatApiError({
         errcode: null,
-        errmsg: `读取微信响应失败：${error instanceof Error ? error.message : String(error)}`,
+        errmsg: '读取微信响应失败',
         endpoint,
         kind: 'network',
-        cause: error,
       })
     }
 
@@ -196,14 +195,14 @@ export function createWechatClient({ fetchImpl = fetch, timeoutMs = DEFAULT_TIME
     if (data !== undefined && data !== null && typeof data === 'object' && typeof data.errcode === 'number' && data.errcode !== 0) {
       throw new WechatApiError({
         errcode: data.errcode,
-        errmsg: typeof data.errmsg === 'string' ? data.errmsg : '',
+        errmsg: data.errcode === 40164 ? extractIp(data.errmsg) : '',
         endpoint,
       })
     }
     if (!response.ok) {
       throw new WechatApiError({
         errcode: null,
-        errmsg: `微信返回 HTTP ${response.status}：${text.slice(0, 200)}`,
+        errmsg: `微信返回 HTTP ${response.status}`,
         endpoint,
         kind: 'network',
       })
@@ -211,7 +210,7 @@ export function createWechatClient({ fetchImpl = fetch, timeoutMs = DEFAULT_TIME
     if (data === undefined) {
       throw new WechatApiError({
         errcode: null,
-        errmsg: `微信返回了无法解析的内容：${text.slice(0, 200)}`,
+        errmsg: '微信返回了无法解析的内容',
         endpoint,
         kind: 'response',
       })

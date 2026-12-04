@@ -17,6 +17,7 @@ const DOC_STYLE_STORE = 'styleEvents'
 const DOC_CHAT_STORE = 'aiMessages'
 const DOC_DESIGN_STYLE_STORE = 'designStyles'
 const DOC_ROW_ID = 'docs'
+const DRAFT_HISTORY_STORES = [DOC_SNAPSHOT_STORE, DOC_LEDGER_STORE, DOC_STYLE_STORE, DOC_CHAT_STORE]
 
 let docDbPromise
 let studioDocRevision
@@ -101,14 +102,36 @@ export async function loadDocsFromDb() {
   return items.length === 0 ? null : items
 }
 
-/** Persist the full draft array as one record. */
-export async function saveDocsToDb(items, activeId) {
-  if (!Array.isArray(items)) return false
+async function saveLocalDraftDeletion(row, removedDrafts) {
+  const db = await openDocDb()
+  if (db === null) return false
+  return new Promise(resolve => {
+    const tx = db.transaction([DOC_STORE_NAME, ...DRAFT_HISTORY_STORES], 'readwrite')
+    tx.oncomplete = () => resolve(true)
+    tx.onabort = tx.onerror = () => resolve(false)
+    tx.objectStore(DOC_STORE_NAME).put(row)
+    const removed = new Set(removedDrafts)
+    for (const name of DRAFT_HISTORY_STORES) {
+      const cursor = tx.objectStore(name).openCursor()
+      cursor.onsuccess = () => {
+        const entry = cursor.result
+        if (entry === null) return
+        const id = name === DOC_CHAT_STORE ? String(entry.key).split('/', 1)[0] : entry.value?.docId
+        if (removed.has(id)) entry.delete()
+        entry.continue()
+      }
+    }
+  }).catch(() => false)
+}
+
+/** Commit a draft and its related history deletion in one storage transaction. */
+export async function saveDocsToDb(items, activeId, removedDrafts = []) {
+  if (!Array.isArray(items) || removedDrafts.some(id => typeof id !== 'string' || items.some(item => item?.id === id))) return false
   const row = { id: DOC_ROW_ID, items, activeId, updatedAt: Date.now() }
   if (hasStudioStorage()) {
     const write = studioDocWrite.then(async () => {
       if (studioDocRevision === undefined) return false
-      const next = await withDocStore('readwrite', store => store.put({ ...row, revision: studioDocRevision }))
+      const next = await withDocStore('readwrite', store => store.put({ ...row, revision: studioDocRevision, ...(removedDrafts.length ? { removedDrafts } : {}) }))
       if (!Number.isSafeInteger(next)) return false
       studioDocRevision = next
       studioActiveId = activeId ?? ''
@@ -117,6 +140,7 @@ export async function saveDocsToDb(items, activeId) {
     studioDocWrite = write
     return write
   }
+  if (removedDrafts.length > 0) return saveLocalDraftDeletion(row, removedDrafts)
   const result = await withDocStore('readwrite', store => store.put(row))
   return result !== null && result !== undefined
 }

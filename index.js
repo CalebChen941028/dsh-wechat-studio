@@ -6,7 +6,7 @@
  * 再把动作交给 host/service.js，最后统一包成 { ok, value } / { ok, code, message }。
  */
 
-import { createAiEditor } from './host/ai.js'
+import { AiError, createAiEditor } from './host/ai.js'
 import { createDraftTool } from './host/tool-draft.js'
 import { createStudioService, StudioError } from './host/service.js'
 import { WechatApiError } from './host/wechat.js'
@@ -106,7 +106,8 @@ export function apply(ctx, config) {
     res.once?.('close', disconnect)
     res.statusCode = 200
     res.setHeader('content-type', 'text/event-stream; charset=utf-8')
-    res.setHeader('cache-control', 'no-cache')
+    res.setHeader('cache-control', 'no-store')
+    res.setHeader('x-content-type-options', 'nosniff')
     res.setHeader('connection', 'keep-alive')
     res.setHeader('x-accel-buffering', 'no')
     if (typeof res.flushHeaders === 'function') res.flushHeaders()
@@ -131,10 +132,11 @@ export function apply(ctx, config) {
       })
       send({ type: 'done', value })
     } catch (error) {
+      const expected = error instanceof AiError || ['text-required', 'visual-audit-image', 'visual-audit-reviewers'].includes(error?.code)
       send({
         type: 'error',
-        code: error !== null && typeof error === 'object' && typeof error.code === 'string' ? error.code : 'ai-failed',
-        message: error instanceof Error ? error.message : String(error),
+        code: expected ? error.code : 'ai-failed',
+        message: expected ? error.message : '模型服务未完成请求，请重试。',
       })
     } finally {
       res.off?.('close', disconnect)
@@ -180,7 +182,7 @@ export function apply(ctx, config) {
         sendJson(res, response.status, response.body)
         return
       }
-      console.error('[wechat-studio] 动作执行时出现未预期错误：', error)
+      console.error(`[wechat-studio] 动作 ${action} 执行失败`)
       sendJson(res, 200, { ok: false, code: 'internal', message: '插件内部错误，请查看 DSH 日志排查' })
     }
   }
@@ -203,8 +205,8 @@ export function apply(ctx, config) {
         return
       }
       await handleAction(req, res)
-    } catch (error) {
-      console.error('[wechat-studio] 处理请求时出现未预期错误：', error)
+    } catch {
+      console.error('[wechat-studio] 处理本机接口请求失败')
       if (res.headersSent !== true) {
         sendJson(res, 200, { ok: false, code: 'internal', message: '插件内部错误，请查看 DSH 日志排查' })
       }

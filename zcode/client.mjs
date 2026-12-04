@@ -8,7 +8,6 @@ import { READ_ACTIONS, READ_TOOL, STORAGE_TOOL, WRITE_TOOL } from './protocol.mj
 
 const app = new App({ name: 'wechat-studio', version: STUDIO_VERSION }, {}, { autoResize: false })
 const drafts = new Set()
-const previewImages = new Map()
 let stagedDraft = null
 let Panel
 let locale = 'zh-CN'
@@ -30,9 +29,26 @@ app.ontoolresult = result => {
 }
 
 const connection = app.connect().then(syncHostContext)
-connection.catch(error => {
-  document.getElementById('connection-status').textContent = `ZCode 连接失败：${error.message}`
+connection.catch(() => {
+  document.getElementById('connection-status').textContent = 'ZCode 连接失败，请重新打开工作台。'
 })
+
+async function sampleWithZCode({ system, maxTokens = 3000 }, content, options) {
+  try {
+    return await app.createSamplingMessage({
+      systemPrompt: system, messages: [{ role: 'user', content }], maxTokens, includeContext: 'none',
+    }, options)
+  } catch (error) {
+    if (options.signal?.aborted) throw new AiError('ai-aborted', '这次修改已取消。')
+    if (/timed out|timeout|deadline exceeded/i.test(error?.message)) {
+      throw new AiError('zcode-sampling-timeout', 'ZCode 侧栏等待模型超时。可降低当前任务的思考强度后重试，或在对话中用 /wechat-layout 排版。')
+    }
+    if (Array.isArray(content) && content.some(item => item.type === 'image') && /image|vision|modality|图片|视觉|多模态/i.test(error?.message)) {
+      throw new AiError('image-model-unsupported', '当前模型没有读取图片，请检查模型的图片输入能力。')
+    }
+    throw new AiError('model-failed', '模型调用失败，请检查提供方配置或稍后重试。')
+  }
+}
 
 globalThis.wechatStudioHost = {
   async storage(store, operations) {
@@ -48,30 +64,15 @@ globalThis.wechatStudioHost = {
     return () => drafts.delete(receive)
   },
   dismissDraft(draft) { if (stagedDraft === draft) stagedDraft = null },
-  previewImageFallback(source) {
-    if (!previewImages.has(source)) {
-      if (previewImages.size >= 12) previewImages.delete(previewImages.keys().next().value)
-      const image = globalThis.wechatStudioHost.call('fetchRemoteImage', { url: source }, { timeoutMs: 30000 })
-        .then(value => value.dataUrl)
-        .catch(error => {
-          if (previewImages.get(source) === image) previewImages.delete(source)
-          throw error
-        })
-      previewImages.set(source, image)
-    }
-    return previewImages.get(source)
-  },
   async call(action, payload, options = {}) {
     await connection
     const requestOptions = { timeout: options.timeoutMs ?? 45000, signal: options.signal }
     if (action === 'visualAudit' || action === 'initialDesignBrief') {
       if (!app.getHostCapabilities()?.sampling) throw new AiError('no-llm', '当前 ZCode 任务无法从侧栏调用模型。')
-      const sample = async ({ system, prompt }, image) => {
-        const text = { type: 'text', text: prompt }
+      const sample = async (request, image) => {
+        const text = { type: 'text', text: request.prompt }
         const content = image ? [text, { type: 'image', mimeType: 'image/jpeg', data: image }] : text
-        const result = await app.createSamplingMessage({
-          systemPrompt: system, messages: [{ role: 'user', content }], maxTokens: 3000, includeContext: 'none',
-        }, requestOptions)
+        const result = await sampleWithZCode(request, content, requestOptions)
         const reply = Array.isArray(result.content) ? result.content : [result.content]
         return { output: reply.filter(item => item?.type === 'text').map(item => item.text).join(''), model: result.model }
       }
@@ -93,30 +94,16 @@ globalThis.wechatStudioHost = {
         { type: 'text', text: `正文第 ${item.index} 块的缩略图` },
         { type: 'image', mimeType: 'image/jpeg', data: item.data },
       ])
-      const sample = async (attempt, content) => {
-        try {
-          return await app.createSamplingMessage({
-            systemPrompt: attempt.system,
-            messages: [{ role: 'user', content }],
-            maxTokens: attempt.maxTokens, includeContext: 'none',
-          }, requestOptions)
-        } catch (failure) {
-          if (!requestOptions.signal?.aborted && /timed out|timeout|deadline exceeded/i.test(failure.message)) {
-            throw new AiError('zcode-sampling-timeout', 'ZCode 侧栏等待模型超时。可降低当前任务的思考强度后重试，或在对话中用 /wechat-layout 排版。')
-          }
-          throw failure
-        }
-      }
       let usedThumbnails = thumbnails.length > 0
       const edited = await requestAiEdit(request, async attempt => {
         const prompt = { type: 'text', text: attempt.prompt }
         let result
         try {
-          result = await sample(attempt, usedThumbnails ? [prompt, ...thumbnails] : prompt)
+          result = await sampleWithZCode(attempt, usedThumbnails ? [prompt, ...thumbnails] : prompt, requestOptions)
         } catch (failure) {
-          if (!usedThumbnails || requestOptions.signal?.aborted || !/image|vision|modality|图片|视觉|多模态/i.test(failure.message)) throw failure
+          if (!usedThumbnails || failure.code !== 'image-model-unsupported') throw failure
           usedThumbnails = false
-          result = await sample(attempt, prompt)
+          result = await sampleWithZCode(attempt, prompt, requestOptions)
         }
         if (result.stopReason === 'maxTokens') throw new AiError('response-truncated', '模型输出被截断，请缩小排版范围后重试。')
         const content = Array.isArray(result.content) ? result.content : [result.content]
@@ -125,9 +112,15 @@ globalThis.wechatStudioHost = {
       return { ...edited, ...(thumbnails.length > 0 ? { usedThumbnails } : {}) }
     }
     const name = READ_ACTIONS.includes(action) ? READ_TOOL : WRITE_TOOL
-    const response = await app.callServerTool({ name, arguments: { action, payload } }, requestOptions)
+    let response
+    try {
+      response = await app.callServerTool({ name, arguments: { action, payload } }, requestOptions)
+    } catch {
+      if (requestOptions.signal?.aborted) throw new AiError('cancelled', '已取消')
+      throw new AiError('host-error', '无法完成排版服务请求，请重新打开工作台后重试。')
+    }
     const envelope = response.structuredContent
-    if (envelope?.ok !== true) throw new AiError(envelope?.code ?? 'host-error', envelope?.message ?? response.content?.[0]?.text ?? '排版服务未返回结果。')
+    if (envelope?.ok !== true) throw new AiError(envelope?.code ?? 'host-error', envelope?.message ?? '排版服务未返回结果。')
     return envelope.value
   },
   async download(filename, content, mimeType) {
@@ -145,8 +138,8 @@ globalThis.wechatStudioHost = {
       link.download = filename
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch (error) {
-      await app.sendLog({ level: 'warning', data: `导出失败: ${error.message}` }).catch(() => {})
+    } catch {
+      await app.sendLog({ level: 'warning', data: '排版稿件导出失败' }).catch(() => {})
     }
   },
 }

@@ -154,7 +154,7 @@ function TopBar(props) {
           h('button', { type: 'button', onClick: exportJson }, h(Icon, { name: 'download', size: 14 }), t('导出草稿 JSON')),
           h('button', { type: 'button', onClick: () => fileRef.current?.click() }, h(Icon, { name: 'upload', size: 14 }), t('导入 .md / .txt / .json')),
           h('div', { className: 'ws-menu-sep' }),
-          h('button', { type: 'button', className: 'danger', onClick: () => { setMenuOpen(false); store.removeDoc(store.doc.id); toast(t('草稿已删除')) } }, h(Icon, { name: 'trash', size: 14 }), t('删除当前草稿')),
+          h('button', { type: 'button', className: 'danger', onClick: () => { setMenuOpen(false); store.removeDoc(store.doc.id) } }, h(Icon, { name: 'trash', size: 14 }), t('删除当前草稿')),
         )
         : null,
     ),
@@ -426,7 +426,7 @@ function DocRail(props) {
         h(IconButton, { icon: 'chat', title: t('AI 对话修改'), onClick: onOpenAi }),
         h(IconButton, { icon: 'upload', title: t('上传文档（.md / .txt / .docx / .html）'), onClick: () => uploadRef.current?.click() }),
         h(IconButton, { icon: 'plus', title: t('新建草稿'), onClick: () => { store.addDoc(''); setSelectedBlock(null); toast(t('已新建草稿')) } }),
-        h(IconButton, { icon: 'trash', title: t('删除当前草稿'), onClick: () => { store.removeDoc(doc.id); setSelectedBlock(null); toast(t('草稿已删除')) } }),
+        h(IconButton, { icon: 'trash', title: t('删除当前草稿'), onClick: () => { if (store.removeDoc(doc.id)) setSelectedBlock(null) } }),
         h('input', {
           ref: uploadRef,
           type: 'file',
@@ -708,6 +708,34 @@ function PreviewStage(props) {
   const { article, design, doc, parsed, features, selectedBlock, setSelectedBlock, store, toast, narrow, date, onImagesChanged, device, setDevice } = props
   const previewImageRef = React.useRef(null)
   const pendingReplaceRef = React.useRef(null)
+  const [loadedImages, setLoadedImages] = React.useState(() => new Map())
+  const [loadingImages, setLoadingImages] = React.useState(false)
+  const imageLoad = React.useRef(null)
+  React.useEffect(() => () => { imageLoad.current = null }, [])
+  const imageSource = source => localImageSource(source) || loadedImages.get(source) || ''
+  const pendingImages = collectArticleImages(article.nodes).filter(source => /^https?:\/\//i.test(source) && !loadedImages.has(source))
+  const loadExternalImages = async () => {
+    const run = {}
+    imageLoad.current = run
+    setLoadingImages(true)
+    const loaded = new Map(loadedImages)
+    let blocked = false
+    for (let i = 0; i < pendingImages.length && imageLoad.current === run; i += 3) {
+      const results = await Promise.allSettled(pendingImages.slice(i, i + 3).map(async source => {
+        const { dataUrl } = await callHost('fetchRemoteImage', { url: source }, { timeoutMs: 20000 })
+        const image = localImageSource(dataUrl)
+        if (image) loaded.set(source, image)
+      }))
+      if (imageLoad.current !== run) return
+      blocked ||= results.some(result => result.status === 'rejected' && result.reason?.code === 'image-url-invalid')
+      if (results.some(result => result.status === 'fulfilled')) setLoadedImages(new Map(loaded))
+    }
+    if (imageLoad.current !== run) return
+    setLoadingImages(false)
+    if (pendingImages.some(source => !loaded.has(source))) {
+      toast(t(blocked ? '部分外链图片没有解析到可用的公网地址，可上传本地图片。' : '部分外链图片无法载入，请检查图片链接。'), 'error')
+    }
+  }
   React.useEffect(() => {
     if (selectedBlock === null) return
     const element = document.querySelector(`.ws-article [data-block="${selectedBlock}"]`)
@@ -922,7 +950,7 @@ function PreviewStage(props) {
   const surfaceTitle = doc.meta.title.trim() || parsed.title || t('未命名文章')
   const firstParagraph = parsed.blocks.find(block => block.type === 'paragraph')
   const surfaceDigest = doc.meta.digest.trim() || (firstParagraph === undefined ? '' : firstParagraph.text.replace(/\s+/g, ' ').trim().slice(0, 80))
-  const surfaceCover = doc.meta.coverDataUrl || ''
+  const surfaceCover = localImageSource(doc.meta.coverDataUrl)
   const surfaceAccount = brand
   const surfaceWarnings = []
   if (surface !== 'article') {
@@ -939,7 +967,7 @@ function PreviewStage(props) {
         h(Icon, { name: 'palette', size: 14 }), t('正在预览 {name}', { name: props.layoutPreview })) : null,
       h(WechatPhoneChrome, { brand: surfaceBrand, source: surface === 'article' ? source : '', empty: doc.text.trim() === '' && surface === 'article', device, surface },
         surface === 'article' ? h(ArticleBody, {
-          root, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage,
+          root, sourceBlocks, imageSource, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage,
           captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption,
           dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage,
           aiHashes, lockedHashes, toggleLock, onOpenComponents: props.onOpenComponents,
@@ -973,6 +1001,9 @@ function PreviewStage(props) {
           }, label)),
         ),
         h('button', { type: 'button', className: 'ws-mini-btn', onClick: () => previewImageRef.current?.click() }, t('插入图片')),
+        surface === 'article' && (pendingImages.length > 0 || loadingImages) ? h('button', {
+          type: 'button', className: 'ws-mini-btn', disabled: loadingImages, onClick: loadExternalImages,
+        }, t(loadingImages ? '正在加载外链图片…' : '加载外链图片')) : null,
         h('button', { type: 'button', className: 'ws-mini-btn', onClick: props.onOpenComponents }, t('组件库')),
         props.markedBlocks ? h('span', { className: 'ws-stage-chip' }, t('已选 {count} 块', { count: props.markedBlocks[1] - props.markedBlocks[0] + 1 })) : null,
         h('div', { className: 'ws-device-switch' },
@@ -1043,7 +1074,7 @@ function SurfacePreview({ surface, title, digest, cover, account, date }) {
 }
 
 function ArticleBody(props) {
-  const { root, sourceBlocks, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage, captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption, dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage, aiHashes, lockedHashes, toggleLock, onOpenComponents } = props
+  const { root, sourceBlocks, imageSource, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage, captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption, dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage, aiHashes, lockedHashes, toggleLock, onOpenComponents } = props
   const [hovered, setHovered] = React.useState(null)
   const children = root.children
 
@@ -1115,17 +1146,8 @@ function ArticleBody(props) {
     ),
     )
   }
-  const previewImageFallback = globalThis.wechatStudioHost?.previewImageFallback
-  const onImageError = typeof previewImageFallback !== 'function' ? undefined : event => {
-    const target = event.target
-    const source = target.tagName === 'IMG' ? target.getAttribute('src') : ''
-    if (!/^https?:\/\//i.test(source ?? '')) return
-    previewImageFallback(source).then(url => {
-      if (target.isConnected && target.getAttribute('src') === source && safeImageSource(url)) target.src = url
-    }).catch(() => {})
-  }
-  return h('div', { className: 'ws-article', style: articleNodeStyle(root), onError: onImageError }, children.map((child, index) => {
-    const [content] = nodesToReact([child], h, decorate)
+  return h('div', { className: 'ws-article', style: articleNodeStyle(root, imageSource) }, children.map((child, index) => {
+    const [content] = nodesToReact([child], h, decorate, imageSource)
     if (child.component && child.componentRange?.includes(selectedBlock) && props.onAdjustComponent && child.componentRange.length > 1) {
       const spec = child.componentSpec
       const split = spec.layout === 'columns' && spec.columns !== 3

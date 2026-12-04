@@ -91,3 +91,25 @@ test('style memory 记录采用与放弃', async () => {
   await clearStyleEvents()
   assert.deepEqual(await listStyleEvents(), [])
 })
+
+test('删除本地稿件时同时清理该稿的版本、校样和对话', async () => {
+  const deleted = { id: 'remove-a', text: '本地试稿' }
+  const survivor = { id: 'remove-a1', text: '另一篇本地试稿' }
+  assert.equal(await saveDocsToDb([deleted, survivor], deleted.id), true)
+  for (const doc of [deleted, survivor]) {
+    const docId = doc.id
+    await saveSnapshot({ docId, text: doc.text })
+    await appendLedgerEvent({ docId, text: doc.text })
+    await appendStyleEvent({ docId, instruction: doc.text })
+    await saveAiMessage(createAiMessage(docId, { role: 'user', content: doc.text }))
+  }
+  assert.equal(await saveDocsToDb([deleted, survivor], deleted.id, [deleted.id]), false)
+  assert.equal((await listAiMessages(deleted.id)).length, 1)
+  assert.equal(await saveDocsToDb([survivor], survivor.id, [deleted.id]), true)
+  assert.deepEqual(await loadDocsFromDb(), [survivor])
+  for (const list of [listAiMessages, listSnapshots, listLedgerEvents]) {
+    assert.deepEqual(await list(deleted.id), [])
+    assert.equal((await list(survivor.id)).length, 1)
+  }
+  assert.deepEqual((await listStyleEvents()).map(item => item.docId), [survivor.id])
+})

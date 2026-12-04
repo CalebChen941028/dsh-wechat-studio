@@ -12,6 +12,7 @@ import { Readable } from 'node:stream'
 import { createWechatClient, mapWechatError, WechatApiError } from '../host/wechat.js'
 import { HttpError, readJsonBody, rejectCrossSite, sendJson, toErrorResponse } from '../host/http.js'
 import { createStudioService, StudioError } from '../host/service.js'
+import { publicImageLookup } from '../host/public-image.js'
 import { apply } from '../index.js'
 
 const APP_ID = 'wx1234567890abcdef'
@@ -236,6 +237,20 @@ test('错误映射：网络失败 → network-error', async () => {
       return true
     },
   )
+})
+
+test('微信接口禁止自动跳转，失败响应保留状态码并省略原始内容', async () => {
+  const { fetchImpl, calls } = routeFetch([
+    ['/cgi-bin/stable_token', () => jsonResponse({ errcode: 40125, errmsg: `secret=${APP_SECRET}` })],
+  ])
+  await assert.rejects(createWechatClient({ fetchImpl }).getAccessToken({ appId: APP_ID, appSecret: APP_SECRET }), error => {
+    assert.equal(mapWechatError(error).code, 'invalid-secret')
+    assert.equal(mapWechatError(error).detail.errcode, 40125)
+    assert.doesNotMatch(`${error.message} ${JSON.stringify(mapWechatError(error))}`, new RegExp(APP_SECRET))
+    return true
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].init.redirect, 'error')
 })
 
 // ---------------------------------------------------------------------------
@@ -481,26 +496,29 @@ test('importImages：按输入顺序转存外链图片', async () => {
   })
   assert.equal(uploaded, 2)
   const downloadCall = calls.find((call) => call.url === 'https://cdn.example.com/a.png')
-  assert.equal(downloadCall.init.redirect, 'follow')
+  assert.equal(downloadCall.init.redirect, 'manual')
+  assert.equal(downloadCall.init.credentials, 'omit')
+  assert.equal(downloadCall.init.referrerPolicy, 'no-referrer')
+  assert.equal(typeof downloadCall.init.dispatcher.dispatch, 'function')
   assert.ok(downloadCall.init.signal instanceof AbortSignal, '下载必须带超时信号')
 })
 
-test('importImages：返回内容类型不对抛 image-fetch-failed 并带 URL', async () => {
+test('importImages：拒绝不支持的格式，错误信息不带原链接', async () => {
   const { service } = makeService({
     routes: [['cdn.example.com/page.png', () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } })]],
   })
   await assert.rejects(
-    () => service.importImages({ urls: ['https://cdn.example.com/page.png'] }),
+    () => service.importImages({ urls: ['https://cdn.example.com/page.png?signature=demo-private'] }),
     (error) => {
       assert.equal(error.code, 'image-fetch-failed')
-      assert.match(error.message, /https:\/\/cdn\.example\.com\/page\.png/)
-      assert.match(error.message, /text\/html/)
+      assert.doesNotMatch(error.message, /cdn\.example\.com|demo-private/)
+      assert.match(error.message, /第 1 张.*PNG 或 JPEG/)
       return true
     },
   )
 })
 
-test('importImages：下载 HTTP 失败抛 image-fetch-failed 并带 URL', async () => {
+test('importImages：保留下载的 HTTP 状态和图片顺序', async () => {
   const { service } = makeService({
     routes: [['cdn.example.com/missing.png', () => new Response('not found', { status: 404 })]],
   })
@@ -508,8 +526,7 @@ test('importImages：下载 HTTP 失败抛 image-fetch-failed 并带 URL', async
     () => service.importImages({ urls: ['https://cdn.example.com/missing.png'] }),
     (error) => {
       assert.equal(error.code, 'image-fetch-failed')
-      assert.match(error.message, /https:\/\/cdn\.example\.com\/missing\.png/)
-      assert.match(error.message, /HTTP 404/)
+      assert.match(error.message, /第 1 张.*HTTP 404/)
       return true
     },
   )
@@ -583,23 +600,40 @@ test('importImages：拒绝本机、内网与元数据地址，不发起请求',
   assert.equal(calls.filter(call => call.url.includes('cdn') || call.url.includes('127.0.0.1')).length, 0)
 })
 
-test('importImages：重定向后的地址也要通过内网校验', async () => {
-  const { service } = makeService({
-    routes: [['cdn.example.com/redirect.png', () => ({
-      ok: true,
-      status: 200,
-      url: 'http://127.0.0.1/secret.png',
-      headers: new Headers({ 'content-type': 'image/png' }),
-    })]],
+test('外链图片：预览和转存都先校验跳转目的地，再决定是否连接', async () => {
+  const source = 'https://cdn.example.com/redirect.png'
+  const { service, calls } = makeService({
+    routes: [[source, () => new Response(null, { status: 302, headers: { location: 'https://localhost/placeholder.png' } })]],
   })
-  await assert.rejects(
-    () => service.importImages({ urls: ['https://cdn.example.com/redirect.png'] }),
-    (error) => {
-      assert.equal(error.code, 'image-fetch-failed')
-      assert.match(error.message, /本机或内网/)
-      return true
-    },
-  )
+  await assert.rejects(service.importImages({ urls: [source] }), { code: 'image-fetch-failed', message: /本机或内网/ })
+  await assert.rejects(service.fetchRemoteImage({ url: source }), { code: 'image-url-invalid', message: /本机或内网/ })
+  assert.deepEqual(calls.map(call => call.url), [source, source])
+})
+
+test('外链图片：允许公网相对跳转并限定预览位图格式', async () => {
+  const { service, calls } = makeService({ routes: [
+    ['/lead.png', () => new Response(null, { status: 302, headers: { location: '/cover.webp' } })],
+    ['/cover.webp', () => binaryResponse('image/webp', [1, 2, 3])],
+    ['/non-raster', () => binaryResponse('image/svg+xml', [1, 2, 3])],
+  ] })
+  assert.deepEqual(await service.fetchRemoteImage({ url: 'https://cdn.example.com/lead.png' }), { dataUrl: 'data:image/webp;base64,AQID', mime: 'image/webp' })
+  assert.deepEqual(calls.map(call => call.url), ['https://cdn.example.com/lead.png', 'https://cdn.example.com/cover.webp'])
+  await assert.rejects(service.fetchRemoteImage({ url: 'https://cdn.example.com/non-raster' }), { code: 'image-fetch-failed' })
+})
+
+test('外链图片连接只使用经过校验的 DNS 查询结果', async () => {
+  const ipv4 = { address: '93.184.216.34', family: 4 }
+  const ipv6 = { address: '2606:4700::1111', family: 6 }
+  const check = (result, all) => new Promise((resolve, reject) => {
+    publicImageLookup((host, options, callback) => {
+      assert.equal(host, 'cdn.example.com')
+      assert.equal(options.all, true)
+      callback(null, result)
+    })('cdn.example.com', { all }, (error, ...addresses) => error ? reject(error) : resolve(addresses))
+  })
+  assert.deepEqual(await check([ipv4, ipv6], true), [[ipv4, ipv6]])
+  assert.deepEqual(await check([ipv4], false), [ipv4.address, 4])
+  await assert.rejects(check([ipv4, { address: '192.168.0.1', family: 4 }], true), { code: 'image-url-invalid' })
 })
 
 test('listDrafts：读取草稿箱并映射标题与时间', async () => {
@@ -882,6 +916,18 @@ test('rejectCrossSite：正常同源请求放行', () => {
     fakeCtx(),
   )
   assert.equal(rejection, undefined)
+})
+
+test('本机接口拒绝外部网卡、不同协议来源和未经连接层确认的无来源请求', () => {
+  const request = mockRequest({ headers: { ...SAME_ORIGIN_HEADERS } })
+  request.socket = { remoteAddress: '192.0.2.1' }
+  assert.equal(rejectCrossSite(request, fakeCtx())?.status, 403)
+  request.socket = { remoteAddress: '::ffff:127.0.0.1' }
+  request.headers.origin = 'https://127.0.0.1:52889'
+  assert.equal(rejectCrossSite(request, fakeCtx())?.status, 403)
+  delete request.headers.origin
+  assert.equal(rejectCrossSite(request, fakeCtx())?.status, 403)
+  assert.equal(rejectCrossSite(request, fakeCtx({ connection: { requestRejection: () => undefined } })), undefined)
 })
 
 test('rejectCrossSite：localhost 与 [::1] 都算本机', () => {
@@ -1268,6 +1314,7 @@ test('多账号：新增、切换、删除并迁移旧单账号记录', async ()
   const migrated = await service.listAccounts()
   assert.equal(migrated.accounts.length, 1)
   assert.equal(migrated.accounts[0].appIdPreview, 'wx1234…cdef')
+  assert.equal(credentials.store.has('wechat-studio/account'), false)
 
   const second = await service.saveAccount({ name: '第二个号', appId: 'wxabcdef1234567890', appSecret: APP_SECRET, activate: true })
   assert.equal(second.accounts.length, 2)
@@ -1282,4 +1329,9 @@ test('多账号：新增、切换、删除并迁移旧单账号记录', async ()
   const removed = await service.removeAccount({ id: second.accounts.find(item => item.name === '第二个号').id })
   assert.equal(removed.accounts.length, 1)
   assert.equal(removed.activeId, firstId)
+  // A pre-upgrade credential can still exist if the old host failed to remove it.
+  credentials.store.set('wechat-studio/account', ACCOUNT_RECORD)
+  credentials.deleteRecord = async () => { throw new Error('credential store is read-only for legacy keys') }
+  assert.equal((await service.removeAccount({ id: firstId })).accounts.length, 0)
+  assert.equal((await service.status()).configured, false)
 })

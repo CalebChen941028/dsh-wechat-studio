@@ -30,11 +30,15 @@ const node = (tag, style, children = [], attrs = {}) => ({
 const text = value => String(value ?? '')
 const span = (style, children, attrs) => node('span', style, children, attrs)
 const section = (style, children, attrs) => node('section', style, children, attrs)
-const image = (attrs, style) => node('img', style, [], { ...attrs, src: safeImageSource(attrs.src) })
+const image = (attrs, style) => node('img', style, [], { ...attrs, src: safeImageSource(attrs.src), referrerPolicy: 'no-referrer' })
+
+export function localImageSource(source) {
+  return typeof source === 'string' && /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,[a-z0-9+/=]+$/i.test(source) ? source : ''
+}
 
 export function safeImageSource(source) {
   if (typeof source !== 'string') return ''
-  if (/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,[a-z0-9+/=]+$/i.test(source)) return source
+  if (localImageSource(source)) return source
   try {
     const url = new URL(source)
     if (['https:', 'http:'].includes(url.protocol) && url.username === '' && url.password === '') return source
@@ -1262,14 +1266,14 @@ function serializeNode(current, options, inherited = {}) {
  * @param {Function} h React.createElement.
  * @returns {any[]} React children.
  */
-export function nodesToReact(nodes, h, decorate) {
+export function nodesToReact(nodes, h, decorate, imageSource = safeImageSource) {
   return nodes.map((current, index) => {
     if (typeof current === 'string') return current
     if (current === null || current === undefined) return null
-    const props = { key: index, ...(current.attrs ?? {}), style: reactStyle(articleNodeStyle(current)) }
+    const props = { key: index, ...(current.attrs ?? {}), style: reactStyle(articleNodeStyle(current, imageSource)) }
     const element = current.tag === 'img'
-      ? h('img', { ...props, src: props.src || undefined, loading: 'lazy', decoding: 'async' })
-      : h(current.tag, props, ...nodesToReact(current.children, h, decorate))
+      ? h('img', { ...props, src: imageSource(props.src) || undefined, loading: 'lazy', decoding: 'async' })
+      : h(current.tag, props, ...nodesToReact(current.children, h, decorate, imageSource))
     return Number.isInteger(current.sourceIndex) && decorate !== undefined ? decorate(element, current.sourceIndex) : element
   })
 }

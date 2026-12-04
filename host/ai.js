@@ -22,6 +22,7 @@ import { ARTICLE_ARTWORK_SLOTS, describesArtwork, designArtworkBrief, editorialA
 import { referenceLayoutLabels } from '../src/reference-layout.mjs'
 import { createVisualAuditRequest, runVisualReviewers } from '../src/visual-audit.mjs'
 import { parseInitialDesignBrief, prepareInitialDesignBrief } from '../src/initial-design.mjs'
+import { maskAiSources } from '../src/ai-source.mjs'
 
 /** 装饰选项。与浏览器端 render/decor 选项一致。 */
 const DECOR_OPTIONS = {
@@ -305,13 +306,7 @@ export function prepareAiEdit(payload) {
   if (payload.purpose === undefined && isLayoutInstruction(instruction)) payload = { ...payload, purpose: 'layout' }
   const sourceText = typeof payload?.text === 'string' ? payload.text : ''
   if (sourceText.trim() === '') throw new AiError('text-required', '编辑区还是空的，先写点内容再让模型改。')
-  const embedded = new Map()
-  const text = sourceText.replace(/(!\[[^\]\r\n]*\]\()(data:image\/[a-z0-9+.-]+;base64,[a-z0-9+/=]+)(\))/gi, (_, open, image, close) => {
-    let id = `wsimg://inline-${embedded.size + 1}`
-    while (sourceText.includes(id)) id += '-'
-    embedded.set(id, image)
-    return `${open}${id}${close}`
-  })
+  const { text, mask, restore } = maskAiSources(sourceText)
   if (text.length > 120000) throw new AiError('text-too-long', '正文字数超出上限，先拆分文章再对话修改。')
   const parsed = parseArticle(sourceText)
   const options = layoutOptions(payload, parsed.blocks.filter(block => block.type !== 'title'))
@@ -328,7 +323,7 @@ export function prepareAiEdit(payload) {
   const creativeBrief = payload.purpose === 'layout' || /设计|版式|排版|风格|海报|画册|杂志|创意|审美|模板|好看|丑/.test(instruction)
   const draftTokens = Math.min(MAX_MAX_TOKENS, Math.max(MIN_MAX_TOKENS, Math.ceil(text.length * 1.8) + 600))
   return {
-    system: SYSTEM_PROMPT, prompt, sourceText, embedded, designOnly,
+    system: SYSTEM_PROMPT, prompt: `${mask(prompt)}\n若正文含链接或图片地址占位符，请照原样保留。`, sourceText, restore, designOnly,
     layoutOnly: payload.purpose === 'layout', copyOnly: payload.purpose === 'copy',
     ...options, priorCustom, priorOverrides: mode === 'fresh' ? {} : asAiRecord(payload.design?.overrides),
     originalDesign: partial ? {
@@ -348,7 +343,7 @@ export function readAiEditResult(output, request, model) {
 
   const result = { reply: typeof parsed.reply === 'string' && parsed.reply.trim() !== '' ? parsed.reply.trim().slice(0, 500) : '已按你的要求修改。', model }
   if (!request.designOnly && typeof parsed.text === 'string' && parsed.text.trim() !== '') {
-    const text = parsed.text.replace(/wsimg:\/\/[a-z0-9_-]+/gi, ref => request.embedded.get(ref) ?? ref)
+    const text = request.restore(parsed.text)
     if (text !== request.sourceText) result.text = text
   }
   if (!request.copyOnly) {
@@ -650,7 +645,7 @@ export function createAiEditor({ ctx }) {
             } else if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') {
               const failure = chunk.reason.failure
               if (didModelTimeOut(failure)) throw timeoutError()
-              throw new AiError('model-failed', `模型返回失败：${failure?.message ?? '未知原因'}`)
+              throw new AiError('model-failed', '模型调用失败，请检查提供方配置或稍后重试。')
             } else if (chunk?.type === 'finish' && chunk.reason?.kind === 'aborted') {
               if (timeout.aborted && !hooks.signal?.aborted) throw timeoutError()
               throw new AiError('ai-aborted', '这次修改被中止了，重新发一次即可。')
@@ -662,7 +657,7 @@ export function createAiEditor({ ctx }) {
           if (error instanceof AiError) throw error
           if (hooks.signal?.aborted) throw new AiError('ai-aborted', '这次修改已取消。')
           if (timeout.aborted || didModelTimeOut(error)) throw timeoutError()
-          throw new AiError('model-failed', `模型调用失败：${error instanceof Error ? error.message : String(error)}`)
+          throw new AiError('model-failed', '模型调用失败，请检查提供方配置或稍后重试。')
         }
         if (truncated) throw new AiError('response-truncated', '模型输出被截断。可以缩小排版范围，或把文章拆成两段再试。')
         return { output, model }

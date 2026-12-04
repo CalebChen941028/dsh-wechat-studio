@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
-import { createStudioService } from '../host/service.js'
+import { createStudioService, StudioError } from '../host/service.js'
 import { prepareAiEdit } from '../host/ai.js'
 import { componentBlocks, normalizeCustomDesign } from '../src/engine.mjs'
 import { resolveComponents } from '../src/composition.mjs'
@@ -16,6 +16,8 @@ const server = new McpServer({ name: 'wechat-studio', version: STUDIO_VERSION })
 const appId = process.env.WS_WECHAT_APP_ID?.trim() ?? ''
 const secret = process.env.WS_WECHAT_APP_SECRET?.trim() ?? ''
 const proxy = process.env.WS_WECHAT_PROXY?.trim() ?? ''
+delete process.env.WS_WECHAT_APP_SECRET
+delete process.env.WS_WECHAT_PROXY
 const account = /^[0-9A-Za-z]{6,64}$/.test(appId) && /^[0-9A-Za-z]{16,128}$/.test(secret)
   ? { activeId: 'zcode', accounts: [{ id: 'zcode', name: 'ZCode', appId, appSecret: secret }] } : null
 const credentials = {
@@ -56,7 +58,7 @@ registerAppResource(server, 'WeChat Studio', STUDIO_URI, {}, async () => ({
   contents: [{
     uri: STUDIO_URI, mimeType: RESOURCE_MIME_TYPE,
     text: await readFile(join(dirname(process.argv[1]), 'studio.html'), 'utf8'),
-    _meta: { ui: { csp: { resourceDomains: ['https://mmbiz.qpic.cn', 'https://mmbiz.qlogo.cn', 'https://wx.qlogo.cn'] } } },
+    _meta: { ui: { csp: {} } },
   }],
 }))
 
@@ -105,7 +107,8 @@ async function callStudio({ action, payload }) {
     if (action === 'status') value = { ...value, externalCredentials: true }
     return { content: [], structuredContent: { ok: true, value: value ?? null } }
   } catch (error) {
-    const failure = { ok: false, code: error.code ?? 'studio-failed', message: error.message ?? '排版操作失败' }
+    const expected = error instanceof StudioError
+    const failure = { ok: false, code: expected ? error.code : 'studio-failed', message: expected ? error.message : '排版操作失败，请重试。' }
     return { content: [{ type: 'text', text: failure.message }], structuredContent: failure, isError: true }
   }
 }
@@ -123,7 +126,7 @@ registerAppTool(server, WRITE_TOOL, {
   _meta: { ui: { visibility: ['app'] } },
 }, callStudio)
 
-server.connect(new StdioServerTransport()).catch(error => {
-  console.error(`WeChat Studio MCP: ${error.message}`)
+server.connect(new StdioServerTransport()).catch(() => {
+  console.error('WeChat Studio MCP connection failed')
   process.exitCode = 1
 })

@@ -17,6 +17,7 @@ export function createZCodeStorage(dataDir, workspace) {
     try {
       chmodSync(database, 0o600)
       connection.exec(`PRAGMA busy_timeout = 4000;
+        PRAGMA secure_delete = ON;
         CREATE TABLE IF NOT EXISTS entries (
           store TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (store, id)
         );`)
@@ -55,7 +56,15 @@ export function createZCodeStorage(dataDir, workspace) {
             if (store === 'state' && id === 'docs') {
               const revision = get(id)?.revision ?? 0
               if (row.revision !== revision) throw new Error('storage-conflict')
-              row = { ...row, revision: revision + 1 }
+              const { removedDrafts = [], ...data } = row
+              if (!Array.isArray(removedDrafts) || removedDrafts.some(docId => typeof docId !== 'string' || !docId || docId.includes('/')
+                || data.items?.some(item => item.id === docId))) throw new Error('storage-operation')
+              for (const docId of removedDrafts) {
+                const prefix = `${docId}/`
+                connection.prepare("DELETE FROM entries WHERE store = 'aiMessages' AND id >= ? AND id < ?").run(prefix, `${prefix}\uffff`)
+                connection.prepare("DELETE FROM entries WHERE store IN ('snapshots', 'ledger', 'styleEvents') AND json_extract(value, '$.docId') = ?").run(docId)
+              }
+              row = { ...data, revision: revision + 1 }
             }
             const value = JSON.stringify(row)
             if (Buffer.byteLength(value) > 24 * 1024 * 1024) throw new Error('storage-limit')

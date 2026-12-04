@@ -1582,20 +1582,56 @@ test('拖拽可以把后一段移到前一段之前', async () => {
   }
 })
 
-test('诊断报告显示存储与最近错误', async () => {
+test('诊断报告保留错误类型并清除旧报告中的原始消息与堆栈', async () => {
   const { dom, window, container, root } = await mountPanel()
   try {
-    window.dispatchEvent(new window.ErrorEvent('error', { error: new Error('boom-test'), message: 'boom-test' }))
+    const key = 'dsh.wechat-studio.errors.v1'
+    window.localStorage.setItem(key, JSON.stringify([{ at: new Date().toISOString(), source: 'render',
+      message: 'private-old-error', stack: 'RangeError: private-old-stack' }]))
+    window.dispatchEvent(new window.ErrorEvent('error', { error: new TypeError('private-new-error') }))
     await new Promise(resolve => setTimeout(resolve, 80))
     const diagnostics = [...container.querySelectorAll('.ws-modal button')].find(button => button.textContent.trim() === '诊断报告')
     assert.ok(diagnostics)
     diagnostics.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await new Promise(resolve => setTimeout(resolve, 150))
     assert.ok(container.textContent.includes('浏览器存储'))
-    assert.ok(container.textContent.includes('boom-test'))
+    assert.match(container.textContent, /window · TypeError/)
+    assert.match(container.textContent, /render · RangeError/)
+    assert.doesNotMatch(window.localStorage.getItem(key), /private-|"message"|"stack"/)
+    assert.doesNotMatch(container.textContent, /private-/)
   } finally {
     root.unmount()
     dom.window.close()
+  }
+})
+
+test('外链图片在点击加载前只显示占位，加载后浏览器使用本地位图', async () => {
+  const source = 'https://cdn.example.org/image.png?signature=local-test'
+  const image = createCanvas(8, 6).toDataURL('image/png')
+  const fetched = []
+  const panel = await mountPanel({
+    seedDocs: [{ ...blockSeed[0], id: 'remote-preview', text: `# 图片隐私测试\n\n![测试插图](${source})` }],
+    fetchImpl: async (_url, init) => {
+      const payload = JSON.parse(init.body)
+      if (payload.action === 'fetchRemoteImage') fetched.push(payload.url)
+      return Response.json({ ok: true, value: payload.action === 'fetchRemoteImage' ? { dataUrl: image } : {} })
+    },
+  })
+  try {
+    const { container, window } = panel
+    const preview = () => container.querySelector('img[alt="测试插图"]')
+    assert.ok(preview())
+    assert.equal(preview().hasAttribute('src'), false)
+    assert.deepEqual(fetched, [])
+    const load = [...container.querySelectorAll('button')].find(button => button.textContent === '加载外链图片')
+    assert.ok(load)
+    load.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    assert.deepEqual(fetched, [source])
+    assert.equal(preview().getAttribute('src'), image)
+  } finally {
+    panel.root.unmount()
+    panel.dom.window.close()
   }
 })
 
