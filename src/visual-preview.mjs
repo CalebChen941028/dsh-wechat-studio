@@ -4,8 +4,14 @@ import { collectArticleImages, buildArticle, rewriteImageSources, serializeNodes
 
 const VISUAL_PAGE_WIDTH = 375
 const VISUAL_PAGE_HEIGHT = 680
+const VISUAL_CONTINUOUS_HEIGHT = 1920
 const VISUAL_MARGIN = 12
 const VISUAL_SHEET_FOOTER = 60
+
+export function visualAuditViews(total) {
+  if (total <= VISUAL_CONTINUOUS_HEIGHT) return { height: total, offsets: [0] }
+  return { height: VISUAL_PAGE_HEIGHT, offsets: [0, Math.round((total - VISUAL_PAGE_HEIGHT) / 2), total - VISUAL_PAGE_HEIGHT] }
+}
 
 /** Capture the actual rendered article at phone width, without workbench chrome. */
 export async function makeVisualAuditSheet(doc, candidate, resolveImage, { date, signal } = {}) {
@@ -46,11 +52,7 @@ export async function makeVisualAuditSheet(doc, candidate, resolveImage, { date,
     signal?.throwIfAborted()
     const total = Math.ceil(frame.getBoundingClientRect().height)
     if (total < 1) throw new Error('预览还未排好，无法生成审计图。')
-    const pageCount = total <= VISUAL_PAGE_HEIGHT * 2 ? 1 : 3
-    const height = pageCount === 1 ? total : Math.min(VISUAL_PAGE_HEIGHT, Math.ceil(total / pageCount))
-    const offsets = total <= VISUAL_PAGE_HEIGHT * 3
-      ? Array.from({ length: pageCount }, (_, index) => index * height)
-      : [0, Math.round((total - height) / 2), total - height]
+    const { height, offsets } = visualAuditViews(total)
     const html = new XMLSerializer().serializeToString(frame)
     const canvas = document.createElement('canvas')
     canvas.width = offsets.length * (VISUAL_PAGE_WIDTH + VISUAL_MARGIN) + VISUAL_MARGIN

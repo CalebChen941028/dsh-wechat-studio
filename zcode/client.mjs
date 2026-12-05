@@ -2,11 +2,13 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from '@modelcontextprotocol/ext-apps'
 import { AiError, prepareAiEdit, requestAiEdit } from '../host/ai.js'
+import { aiRequestBudget } from '../src/ai-runtime.mjs'
 import { createVisualAuditRequest, runVisualReviewers } from '../src/visual-audit.mjs'
-import { parseInitialDesignBrief, prepareInitialDesignBrief } from '../src/initial-design.mjs'
+import { prepareInitialDesignBrief, requestInitialDesignBrief } from '../src/initial-design.mjs'
 import { READ_ACTIONS, READ_TOOL, STORAGE_TOOL, WRITE_TOOL } from './protocol.mjs'
 
 const app = new App({ name: 'wechat-studio', version: STUDIO_VERSION }, {}, { autoResize: false })
+const taskModel = { kind: 'zcode', contextBudget: 65_536, outputLimit: 8192 }
 const drafts = new Set()
 let stagedDraft = null
 let Panel
@@ -33,21 +35,34 @@ connection.catch(() => {
   document.getElementById('connection-status').textContent = 'ZCode 连接失败，请重新打开工作台。'
 })
 
-async function sampleWithZCode({ system, maxTokens = 3000 }, content, options) {
+async function sampleWithZCode(request, content, options) {
+  const { system } = request
+  const budget = aiRequestBudget(taskModel, 3000)
   try {
-    return await app.createSamplingMessage({
-      systemPrompt: system, messages: [{ role: 'user', content }], maxTokens, includeContext: 'none',
-    }, options)
+    const result = await app.createSamplingMessage({
+      systemPrompt: system, messages: [{ role: 'user', content }], maxTokens: request.maxTokens ?? budget.maxTokens, includeContext: 'none',
+    }, { signal: options.signal, timeout: request.timeoutMs ?? budget.timeoutMs })
+    if (result.stopReason === 'maxTokens') throw new AiError('response-truncated', '模型输出触及上限。可降低任务的思考强度，或缩小改动范围。')
+    return result
   } catch (error) {
     if (options.signal?.aborted) throw new AiError('ai-aborted', '这次修改已取消。')
+    if (error instanceof AiError) throw error
     if (/timed out|timeout|deadline exceeded/i.test(error?.message)) {
       throw new AiError('zcode-sampling-timeout', 'ZCode 侧栏等待模型超时。可降低当前任务的思考强度后重试，或在对话中用 /wechat-layout 排版。')
     }
     if (Array.isArray(content) && content.some(item => item.type === 'image') && /image|vision|modality|图片|视觉|多模态/i.test(error?.message)) {
       throw new AiError('image-model-unsupported', '当前模型没有读取图片，请检查模型的图片输入能力。')
     }
+    if (/context(?: window| length).{0,32}(?:exceeded|limit|overflow)|maximum context length/i.test(error?.message ?? '')) {
+      throw new AiError('context-limit', '模型报告上下文超限，请缩小改动范围后重试。')
+    }
     throw new AiError('model-failed', '模型调用失败，请检查提供方配置或稍后重试。')
   }
+}
+
+function sampledText(result) {
+  const reply = Array.isArray(result.content) ? result.content : [result.content]
+  return reply.filter(item => item?.type === 'text').map(item => item.text).join('')
 }
 
 globalThis.wechatStudioHost = {
@@ -67,29 +82,26 @@ globalThis.wechatStudioHost = {
   async call(action, payload, options = {}) {
     await connection
     const requestOptions = { timeout: options.timeoutMs ?? 45000, signal: options.signal }
+    if (action === 'aiModel') return { ...taskModel, available: Boolean(app.getHostCapabilities()?.sampling) }
     if (action === 'visualAudit' || action === 'initialDesignBrief') {
       if (!app.getHostCapabilities()?.sampling) throw new AiError('no-llm', '当前 ZCode 任务无法从侧栏调用模型。')
       const sample = async (request, image) => {
         const text = { type: 'text', text: request.prompt }
         const content = image ? [text, { type: 'image', mimeType: 'image/jpeg', data: image }] : text
         const result = await sampleWithZCode(request, content, requestOptions)
-        const reply = Array.isArray(result.content) ? result.content : [result.content]
-        return { output: reply.filter(item => item?.type === 'text').map(item => item.text).join(''), model: result.model }
+        return { output: sampledText(result), model: result.model }
       }
       if (action === 'visualAudit') {
         const { image, code, reviewerIds } = createVisualAuditRequest(payload)
         return runVisualReviewers(request => sample(request, image), code, { sequential: true, signal: requestOptions.signal, reviewerIds })
       }
-      const { output } = await sample(prepareInitialDesignBrief(payload))
-      const brief = parseInitialDesignBrief(output)
-      if (!brief) throw new AiError('invalid-design-brief', '模型没有返回完整提案，请重新拟方案。')
-      return brief
+      return requestInitialDesignBrief(prepareInitialDesignBrief(payload, taskModel), sample, () => options.onPhase?.('retry'))
     }
     if (action === 'aiEdit') {
       if (!app.getHostCapabilities()?.sampling) {
         throw new AiError('no-llm', '当前 ZCode 任务无法从侧栏调用模型。可在 ZCode 对话中用 /wechat-layout 排版。')
       }
-      const request = prepareAiEdit(payload)
+      const request = prepareAiEdit(payload, taskModel)
       const thumbnails = request.images.filter(item => item.data).flatMap(item => [
         { type: 'text', text: `正文第 ${item.index} 块的缩略图` },
         { type: 'image', mimeType: 'image/jpeg', data: item.data },
@@ -105,10 +117,8 @@ globalThis.wechatStudioHost = {
           usedThumbnails = false
           result = await sampleWithZCode(attempt, prompt, requestOptions)
         }
-        if (result.stopReason === 'maxTokens') throw new AiError('response-truncated', '模型输出被截断，请缩小排版范围后重试。')
-        const content = Array.isArray(result.content) ? result.content : [result.content]
-        return { output: content.filter(item => item?.type === 'text').map(item => item.text).join(''), model: { model: result.model } }
-      })
+        return { output: sampledText(result), model: { model: result.model } }
+      }, () => options.onPhase?.('retry'))
       return { ...edited, ...(thumbnails.length > 0 ? { usedThumbnails } : {}) }
     }
     const name = READ_ACTIONS.includes(action) ? READ_TOOL : WRITE_TOOL

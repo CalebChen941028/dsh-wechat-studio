@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { createAiEditor, prepareAiEdit, readAiEditResult } from '../host/ai.js'
+import { createAiEditor, prepareAiEdit, readAiEditResult, requestAiEdit } from '../host/ai.js'
 import { createStudioService } from '../host/service.js'
 import { encodeArtworkImage } from '../src/artwork.mjs'
-import { composeDesign, parseArticle } from '../src/engine.mjs'
-import { buildArticle } from '../src/render.mjs'
+import { composeDesign, defaultDesign, parseArticle } from '../src/engine.mjs'
+import { buildArticle, serializeNodes } from '../src/render.mjs'
 
 /** Build a fake Cordis context with just the services the AI editor reads. */
-function fakeContext({ selection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }, chunks = [], failAt = -1 } = {}) {
+function fakeContext({ selection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }, exactModel, chunks = [], failAt = -1 } = {}) {
   const calls = []
   const llm = {
     async listProviders() {
@@ -26,6 +26,7 @@ function fakeContext({ selection = { provider: 'deepseek-official', model: 'deep
       }
     },
   }
+  if (exactModel) llm.resolveModelInfo = async () => exactModel
   const ctx = {
     get(name) {
       if (name === 'llm') return llm
@@ -47,6 +48,45 @@ function fakeContext({ selection = { provider: 'deepseek-official', model: 'deep
 }
 
 const ARTICLE = '# 旧标题\n\n第一段内容。\n\n## 小节\n\n正文。'
+
+test('新 AI 版式用干净首屏并让晚出现的图片留在正文', () => {
+  const text = '# 插画笔记\n\n昨晚试了一次套色。\n\n## 上墨\n\n![滚筒](https://example.org/roller.png)\n\n收笔时留一片暖灰。'
+  const { blocks } = parseArticle(text)
+  const reply = JSON.stringify({ design: { custom: { options: { eyebrow: '插画笔记', showEyebrow: true }, blueprint: { cover: { enabled: true, masthead: '插画笔记', image: 'first',
+    lines: ['昨晚试了一次套色。', '收笔时留一片暖灰。', '虚构的引语'] } } } } })
+  const result = readAiEditResult(reply, prepareAiEdit({ purpose: 'layout', instruction: '按手记的方式印排', text, design: defaultDesign(blocks, text) }), null)
+  const { cover } = result.design.custom.blueprint
+  assert.equal(cover.image, 'none')
+  assert.equal(cover.masthead, '')
+  assert.deepEqual(cover.lines, ['收笔时留一片暖灰。'])
+  assert.equal(result.design.custom.options.showFooter, false)
+  assert.equal(result.design.custom.options.showEyebrow, false)
+  assert.equal(result.design.custom.options.dropCap, false)
+  assert.equal(result.design.custom.options.strongStyle, 'weight')
+  assert.equal(result.design.custom.titleStyle, 'plain')
+  assert.equal(result.design.custom.sectionStyle, 'plain')
+  const article = buildArticle({ blocks, design: composeDesign(result.design) })
+  assert.ok(article.blockMap.includes(2))
+  assert.doesNotMatch(serializeNodes(article.nodes), /EDITION|>END<|虚构的引语/)
+})
+
+test('AI 可单独去掉范围内的卡片，保留范围外与含本地图的组件', () => {
+  const art = encodeArtworkImage({ width: 1, height: 1, data: new Uint8Array([14, 91, 103, 255]) }, '本地图')
+  const text = '# 印刷\n\n墨是昨天开的。\n\n## 压印\n\n滚筒贴上纸面。\n\n木刻干透了。'
+  const design = { custom: { blueprint: { components: [
+    { start: 1, layout: 'stack', style: { fill: 'card' } },
+    { start: 3, layout: 'stack', style: { fill: 'soft' } },
+    { start: 4, layout: 'stack', artwork: art },
+  ] } } }
+  const request = prepareAiEdit({ purpose: 'layout', instruction: '压印一节只保留有图的装饰', text, design, layoutScope: { start: 2, end: 4 } })
+  const output = JSON.stringify({ design: { custom: { blueprint: { removeComponents: [1, 3, 4] } } } })
+  const result = readAiEditResult(output, request, null)
+  const components = result.design.custom.blueprint.components
+  assert.equal(components.length, 2)
+  assert.equal(components[0].style.fill, 'card')
+  assert.deepEqual(components[1].artwork, art)
+  assert.equal(result.text, undefined)
+})
 
 test('参考图可只发送配色，局部排版保留上传背景和范围外组件', async () => {
   const art = encodeArtworkImage({ width: 2, height: 1, data: new Uint8Array([14, 91, 103, 255, 250, 240, 215, 255]) }, '仅供本机的文件名')
@@ -238,7 +278,7 @@ test('排版输出不完整时自动重试一次，继续使用原稿与视觉�
     : jsonReply({ reply: '加了浅青色纸纹', text: '模型不应覆盖原稿', design: { custom: { surface: { pattern: 'paper' } } } }) })
   const result = await createAiEditor({ ctx }).edit({ purpose: 'layout', instruction, text: ARTICLE })
   assert.equal(calls.length, 2)
-  assert.match(calls[1].messages[0].content[0].text, /上次返回的版式无效/)
+  assert.match(calls[1].messages[0].content[0].text, /上次未能交付版式/)
   assert.ok(calls[1].messages[0].content[0].text.includes(instruction))
   assert.ok(calls[1].messages[0].content[0].text.includes(ARTICLE))
   assert.equal(result.design.custom.surface.pattern, 'paper')
@@ -262,14 +302,14 @@ test('识别少一层封装的版式，微调时沿用现有正文和装饰', as
   }
 })
 
-test('AI 精修可只更改正文图注的颜色与对齐', async () => {
+test('AI 精修可单独调整正文图注的字号、颜色与对齐', async () => {
   const text = '# 小记\n\n![原图说明](https://example.com/image.png)'
   const prior = { custom: { palette: { bg: '#F4F1E9', secondary: '#624E3F' }, imageStyle: 'plain', options: { imageWidth: 70, imageAlign: 'right' } } }
-  const { ctx, calls } = fakeContext({ chunks: jsonReply({ reply: '图注改成深灰绿并左齐', design: {
-    custom: { options: { captionColor: '#384B40', captionAlign: 'left' } },
+  const { ctx, calls } = fakeContext({ chunks: jsonReply({ reply: '图注改成 15px 深灰绿并左齐', design: {
+    custom: { options: { captionColor: '#384B40', captionAlign: 'left', captionSize: 15 } },
   } }) })
-  const result = await createAiEditor({ ctx }).edit({ purpose: 'layout', mode: 'refine', instruction: '只把图注改为深灰绿并左齐', text, design: prior })
-  assert.match(calls[0].system, /captionColor.*captionAlign/)
+  const result = await createAiEditor({ ctx }).edit({ purpose: 'layout', mode: 'refine', instruction: '只把图注改为 15px 深灰绿并左齐', text, design: prior })
+  assert.match(calls[0].system, /captionColor.*captionAlign.*captionSize/)
   assert.equal(result.text, undefined)
   const design = composeDesign(result.design)
   assert.deepEqual(design.colors, composeDesign(prior).colors)
@@ -280,6 +320,8 @@ test('AI 精修可只更改正文图注的颜色与对齐', async () => {
   assert.deepEqual(caption.children, ['原图说明'])
   assert.equal(caption.style.color, '#384B40')
   assert.equal(caption.style.textAlign, 'left')
+  assert.equal(caption.style.fontSize, '15px')
+  assert.equal(composeDesign({ ...result.design, overrides: { captionSize: null } }).decor.captionSize, undefined)
 })
 
 test('解析正文里保留 Markdown 代码围栏的完整 JSON 回复', async () => {
@@ -354,37 +396,84 @@ test('aiEdit prompt carries content analysis and a custom-only design brief', as
   assert.equal(result.design.custom.palette.bg, '#F7F4EE')
 })
 
-const MIN_EXPECTED = 4096
+const LONG_ARTICLE = `# 山间步道试稿\n\n${'起点路牌注明了路线。'.repeat(900)}\n\n## 中段石桥\n\n${'桥下能听见水声。'.repeat(800)}\n\n## 终点石屋\n\n终点标记在门边。`
 
-test('aiEdit scales maxTokens with article length, capped at 8192', async () => {
-  const short = await (async () => {
-    const { ctx, calls } = fakeContext({ chunks: jsonReply({ reply: 'ok', design: { themeId: 'ink', overrides: { bodySize: 16 } } }) })
-    await createAiEditor({ ctx }).edit({ instruction: '只改版式', text: ARTICLE })
-    return calls[0].maxTokens
-  })()
-  assert.equal(short, MIN_EXPECTED)
-
-  const { ctx, calls } = fakeContext({ chunks: jsonReply({ reply: 'ok', design: { themeId: 'ink', overrides: { bodySize: 16 } } }) })
-  const medium = '# 长文\n\n' + '字'.repeat(3000)
-  await createAiEditor({ ctx }).edit({ instruction: '只改版式', text: medium })
-  assert.ok(calls[0].maxTokens > 4096, `got ${calls[0].maxTokens}`)
-  assert.ok(calls[0].maxTokens <= 8192, `got ${calls[0].maxTokens}`)
+test('按原生等级预留推理输出，并拒绝已失效的模型选择', async () => {
+  const exactModel = { name: '测试模型', context: { contextWindow: 1_000_000 }, defaultMaxTokens: 24_000,
+    reasoning: { efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }, { id: 'max', name: '最高' }], defaultEffort: 'low' } }
+  const selection = { provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'low' }
+  const phases = []
+  const { ctx, calls } = fakeContext({ selection, exactModel, chunks: [{ type: 'reasoning-delta', text: '内部推理不进入工作台' },
+    ...jsonReply({ reply: '用浅纸色', design: { custom: { palette: { bg: '#F8F4EC' } } } })] })
+  const editor = createAiEditor({ ctx })
+  const profile = await editor.modelInfo()
+  assert.equal(profile.contextWindow, 1_000_000)
+  assert.equal(profile.reasoningEffort, 'low')
+  assert.deepEqual(profile.efforts.map(item => item.id), ['low', 'high', 'max'])
+  const request = { purpose: 'layout', instruction: '用纸色排版', text: LONG_ARTICLE }
+  const result = await editor.edit({ ...request, modelOptions: { ...selection, effort: 'max' } }, { onPhase: phase => phases.push(phase) })
+  assert.equal(calls[0].reasoningEffort, 'max')
+  assert.ok(calls[0].maxTokens > 8192 && calls[0].maxTokens <= 24_000)
+  assert.ok(calls[0].messages[0].content[0].text.includes(LONG_ARTICLE))
+  assert.equal(result.articleContext, 'full')
+  assert.doesNotMatch(JSON.stringify(result), /内部推理不进入工作台/)
+  assert.deepEqual(phases, ['reasoning'])
+  await assert.rejects(editor.edit({ ...request, modelOptions: { ...selection, model: 'other', effort: 'max' } }), { code: 'model-selection-changed' })
+  await assert.rejects(editor.edit({ ...request, modelOptions: { ...selection, effort: 'invented' } }), { code: 'reasoning-unavailable' })
+  assert.equal(calls.length, 1)
 })
 
-test('aiEdit 对长文只允许改版式并丢弃返回的正文', async () => {
-  const { ctx, calls } = fakeContext({
-    chunks: jsonReply({ reply: '按长文处理', text: '# 新的标题\n\n被截断的正文', design: { themeId: 'column', variantId: 'essay' } }),
+test('长稿可用大上下文改写，小模型会明确提示分段', async () => {
+  const request = { purpose: 'copy', instruction: '润色全文', text: LONG_ARTICLE }
+  const insufficient = fakeContext()
+  await assert.rejects(createAiEditor(insufficient).edit(request), { code: 'rewrite-limit' })
+  assert.equal(insufficient.calls.length, 0)
+
+  const rewritten = LONG_ARTICLE.replace('中段石桥', '步道中段的石桥')
+  const sufficient = fakeContext({ exactModel: { context: { contextWindow: 1_000_000 }, defaultMaxTokens: 32_000 },
+    chunks: jsonReply({ reply: '调整了小标题', text: rewritten }) })
+  const result = await createAiEditor(sufficient).edit(request)
+  assert.equal(result.text, rewritten)
+  assert.ok(sufficient.calls[0].messages[0].content[0].text.includes(LONG_ARTICLE))
+  assert.ok(sufficient.calls[0].maxTokens > 8192)
+  assert.equal(result.articleContext, 'full')
+})
+
+test('长稿超出上下文时保留中段小节、全文块号和图注', () => {
+  const request = prepareAiEdit({ purpose: 'layout', instruction: '调一下手机排版', text: `${LONG_ARTICLE}\n\n![终点门牌](https://image.test/file?signature=private)` },
+    { contextWindow: 8200, outputLimit: 2000 })
+  assert.equal(request.articleContext, 'outline')
+  assert.match(request.prompt, /2 HEADING 中段石桥/)
+  assert.match(request.prompt, /4 HEADING 终点石屋/)
+  assert.match(request.prompt, /6 IMAGE 终点门牌/)
+  assert.doesNotMatch(request.prompt, /signature=private|<<<ARTICLE/)
+  assert.ok(request.maxTokens <= 2000)
+})
+
+test('ZCode 长稿收到无效版式后缩短请求并保留中段标题和用户约束', async () => {
+  const instruction = '保留全文，给中段石桥做浅青通栏卡'
+  const request = prepareAiEdit({ purpose: 'layout', instruction, text: LONG_ARTICLE,
+    designIntent: { constraints: '正文使用单栏' } }, { kind: 'zcode', contextBudget: 65_536, outputLimit: 8192 })
+  const attempts = []
+  const result = await requestAiEdit(request, async attempt => {
+    attempts.push(attempt)
+    const output = attempts.length === 1 ? '{"reply":"版式说明"}'
+      : JSON.stringify({ reply: '用浅青底标出中段石桥', design: { custom: { palette: { bg: '#E9F2F1' } } } })
+    return { output, model: 'test' }
   })
-  const longText = '# 长文\n\n' + '字'.repeat(8000)
-  const result = await createAiEditor({ ctx }).edit({ instruction: '改一下标题', text: longText })
-  assert.equal(calls[0].maxTokens, 2048)
-  assert.match(calls[0].messages[0].content[0].text, /只允许修改 design/)
+  assert.equal(attempts.length, 2)
+  assert.ok(attempts[0].prompt.includes(LONG_ARTICLE))
+  assert.ok(attempts[1].prompt.length < attempts[0].prompt.length * 0.7)
+  assert.match(attempts[1].prompt, /2 HEADING 中段石桥/)
+  assert.match(attempts[1].prompt, /正文使用单栏/)
+  assert.ok(attempts[1].prompt.includes(instruction))
+  assert.equal(result.articleContext, 'outline')
+  assert.equal(result.design.custom.palette.bg, '#E9F2F1')
   assert.equal(result.text, undefined)
-  assert.match(result.reply, /只应用了版式修改/)
 })
 
 test('aiEdit 在模型 max-tokens 截断时给出可执行的错误', async () => {
-  const { ctx } = fakeContext({
+  const { ctx, calls } = fakeContext({
     chunks: [
       { type: 'text-delta', text: '{"reply":"写到一半' },
       { type: 'finish', reason: { kind: 'max-tokens' } },
@@ -394,10 +483,23 @@ test('aiEdit 在模型 max-tokens 截断时给出可执行的错误', async () =
     () => createAiEditor({ ctx }).edit({ instruction: '改正文', text: ARTICLE }),
     (error) => {
       assert.equal(error.code, 'response-truncated')
-      assert.match(error.message, /拆成两段/)
+      assert.match(error.message, /推理等级|缩小改动范围/)
       return true
     },
   )
+  assert.equal(calls.length, 2)
+  assert.ok(calls[1].maxTokens > calls[0].maxTokens)
+})
+
+test('截断后只采用新返回的完整结果', async () => {
+  const edited = ARTICLE.replace('第一段内容', '修订后的第一段')
+  const { ctx, calls } = fakeContext({ chunks: turn => turn === 1
+    ? [{ type: 'text-delta', text: `{"text":"${edited.slice(0, 12)}` }, { type: 'finish', reason: { kind: 'max-tokens' } }]
+    : jsonReply({ reply: '全文精修完成', text: edited }) })
+  const result = await createAiEditor({ ctx }).edit({ purpose: 'copy', instruction: '润色原文', text: ARTICLE })
+  assert.equal(result.text, edited)
+  assert.equal(calls.length, 2)
+  assert.ok(calls[1].maxTokens > calls[0].maxTokens)
 })
 
 

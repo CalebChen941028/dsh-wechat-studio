@@ -13,6 +13,13 @@ import { localizeError, t } from './i18n.mjs'
 const API_PATH = '/wechat-studio/api'
 const DEFAULT_TIMEOUT_MS = 45000
 
+function hostRequestDeadline(options) {
+  const controller = new AbortController()
+  const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+  return { signal, timedOut: () => controller.signal.aborted, clear: () => clearTimeout(timer) }
+}
+
 /**
  * Call one Host action.
  * @param {string} action action name understood by the Host service.
@@ -22,27 +29,25 @@ const DEFAULT_TIMEOUT_MS = 45000
  */
 export async function callHost(action, payload = {}, options = {}) {
   if (globalThis.wechatStudioHost?.call) return globalThis.wechatStudioHost.call(action, payload, options)
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const controller = typeof AbortController === 'function' ? new AbortController() : undefined
-  const timer = controller === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs)
-  let response
+  const deadline = hostRequestDeadline(options)
   try {
-    response = await fetch(new URL(API_PATH, location.origin).toString(), {
+    const response = await fetch(new URL(API_PATH, location.origin).toString(), {
       method: 'POST', redirect: 'error', cache: 'no-store',
       headers: { 'content-type': 'application/json', 'x-wechat-studio': '1' },
       body: JSON.stringify({ action, ...payload }),
-      signal: controller?.signal,
+      signal: deadline.signal,
     })
+    if (response.status === 404) throw bridgeError('host-missing', '排版服务的接口没有注册，插件可能未启用或需要刷新页面')
+    if (!response.ok) throw bridgeError('host-http', `排版服务返回 HTTP ${response.status}`)
+    return await readHostEnvelope(response)
   } catch (error) {
-    if (error && error.name === 'AbortError') throw bridgeError('host-timeout', '与排版服务通信超时，请重试')
+    if (options.signal?.aborted) throw bridgeError('cancelled', '已取消')
+    if (deadline.timedOut()) throw bridgeError('host-timeout', '与排版服务通信超时，请重试')
+    if (error instanceof BridgeError) throw error
     throw bridgeError('host-unreachable', '连不上公众号排版服务，确认插件已启用后刷新页面再试')
   } finally {
-    if (timer !== undefined) clearTimeout(timer)
+    deadline.clear()
   }
-
-  if (response.status === 404) throw bridgeError('host-missing', '排版服务的接口没有注册，插件可能未启用或需要刷新页面')
-  if (!response.ok) throw bridgeError('host-http', `排版服务返回 HTTP ${response.status}`)
-  return readHostEnvelope(response)
 }
 
 async function readHostEnvelope(response) {
@@ -72,40 +77,41 @@ async function readHostEnvelope(response) {
  */
 export async function callHostStream(action, payload = {}, options = {}) {
   if (globalThis.wechatStudioHost?.call) return globalThis.wechatStudioHost.call(action === 'aiEditStream' ? 'aiEdit' : action, payload, options)
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const externalSignal = options.signal !== undefined && options.signal !== null && typeof options.signal.aborted === 'boolean' ? options.signal : undefined
-  const controller = externalSignal === undefined && typeof AbortController === 'function' ? new AbortController() : undefined
-  const timer = controller === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs)
+  const deadline = hostRequestDeadline(options)
   let response
   try {
     response = await fetch(new URL(API_PATH, location.origin).toString(), {
       method: 'POST', redirect: 'error', cache: 'no-store',
       headers: { 'content-type': 'application/json', 'x-wechat-studio': '1', accept: 'text/event-stream' },
       body: JSON.stringify({ action, ...payload }),
-      signal: externalSignal ?? controller?.signal,
+      signal: deadline.signal,
     })
   } catch (error) {
-    if (timer !== undefined) clearTimeout(timer)
-    if (externalSignal?.aborted === true) throw bridgeError('cancelled', '已取消')
-    if (error && error.name === 'AbortError') throw bridgeError('host-timeout', '模型响应超时，重试或把文章拆短一点')
+    deadline.clear()
+    if (options.signal?.aborted) throw bridgeError('cancelled', '已取消')
+    if (deadline.timedOut()) throw bridgeError('host-timeout', '工作台等待模型响应超时，请重试。')
     throw bridgeError('host-unreachable', '连不上公众号排版服务，确认插件已启用后刷新页面再试')
   }
 
   if (/^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {
     try {
       return await readHostEnvelope(response)
+    } catch (error) {
+      if (options.signal?.aborted) throw bridgeError('cancelled', '已取消')
+      if (deadline.timedOut()) throw bridgeError('host-timeout', '工作台等待模型响应超时，请重试。')
+      throw error
     } finally {
-      if (timer !== undefined) clearTimeout(timer)
+      deadline.clear()
     }
   }
   if (!response.ok) {
-    if (timer !== undefined) clearTimeout(timer)
+    deadline.clear()
     throw bridgeError('host-http', `排版服务返回 HTTP ${response.status}`)
   }
   const stream = response.body
   if (stream === null || stream === undefined || typeof stream.getReader !== 'function') {
-    if (timer !== undefined) clearTimeout(timer)
-    return callHost(action, payload, options)
+    deadline.clear()
+    throw bridgeError('host-format', '工作台未能读取模型响应，请重试。')
   }
 
   const reader = stream.getReader()
@@ -132,6 +138,7 @@ export async function callHostStream(action, payload = {}, options = {}) {
           }
           if (event !== null && typeof event === 'object') {
             if (event.type === 'progress' && typeof event.chars === 'number') options.onProgress?.(event.chars)
+            else if (event.type === 'phase' && ['reasoning', 'retry'].includes(event.phase)) options.onPhase?.(event.phase)
             else if (event.type === 'done') value = event.value
             else if (event.type === 'error') failure = bridgeError(event.code ?? 'ai-failed', event.message ?? 'AI 修改失败')
           }
@@ -140,22 +147,27 @@ export async function callHostStream(action, payload = {}, options = {}) {
       }
     }
   } catch (error) {
-    if (externalSignal?.aborted === true) throw bridgeError('cancelled', '已取消')
-    if (error && error.name === 'AbortError') throw bridgeError('host-timeout', '模型响应超时，重试或把文章拆短一点')
-    throw error
+    if (options.signal?.aborted) throw bridgeError('cancelled', '已取消')
+    if (deadline.timedOut()) throw bridgeError('host-timeout', '工作台等待模型响应超时，请重试。')
+    throw bridgeError('host-unreachable', '模型连接中断，请重试。')
   } finally {
-    if (timer !== undefined) clearTimeout(timer)
+    deadline.clear()
   }
   if (failure !== undefined) throw failure
   if (value === undefined) throw bridgeError('host-format', 'AI 流式响应提前结束，请重试')
   return value
 }
 
+class BridgeError extends Error {
+  constructor(code, message) {
+    super(localizeError(code, message))
+    this.code = code
+  }
+}
+
 function bridgeError(code, message) {
   if (code === 'unknown-action') message = '排版服务不支持此操作。升级后请重启 DeepSeek Harness，再打开工作台。'
-  const error = new Error(localizeError(code, message))
-  error.code = code
-  return error
+  return new BridgeError(code, message)
 }
 
 /**

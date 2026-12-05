@@ -28,6 +28,21 @@ test('审校按实际排版识别过窄的正文栏，并精确定位', () => {
     ['narrow-text', 1], ['narrow-text', 2],
   ])
   assert.deepEqual(reviewLayoutInput({ markdown, custom: design('panel') }).issues, [])
+
+  const shortChapter = '# 留一页给下一个读者\n\n## 留一盏灯\n\n书架尽头是张窄桌。小灯照亮的范围刚够摊开两本书。读完手边这一页再起身。'
+  const split = { type: { bodySize: 16, paddingX: 20 }, blueprint: { components: [{ start: 1, end: 2, layout: 'columns', split: 62 }] } }
+  assert.deepEqual(reviewLayoutInput({ markdown: shortChapter, custom: split }).issues.map(({ code, block }) => [code, block]), [['narrow-text', 2]])
+  assert.deepEqual(reviewLayoutInput({ markdown: shortChapter, custom: {} }).issues, [])
+})
+
+test('审校指出第三处同款强调卡片，保留只用一处强调的稿件', () => {
+  const markdown = '# 晚灯\n\n读者推门。\n\n书灯忽然亮了。\n\n桌面很静。'
+  const style = { fill: 'soft', radius: 8, padding: 14 }
+  const check = indices => reviewLayoutInput({ markdown, custom: { blueprint: {
+    components: indices.map(start => ({ start, layout: 'stack', style })),
+  } } })
+  assert.deepEqual(check([2]).issues, [])
+  assert.deepEqual(check([1, 2, 3]).issues.map(({ code, block, level }) => [code, block, level]), [['repeated-cards', 3, 'warning']])
 })
 
 test('无插画的杂志封面可以审校，并检查明确要求的开场插画', () => {

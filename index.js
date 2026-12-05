@@ -50,6 +50,7 @@ const KNOWN_ACTIONS = new Set([
   'publishStatus',
   'aiEdit',
   'aiEditStream',
+  'aiModel',
   'visualAudit',
   'initialDesignBrief',
 ])
@@ -111,14 +112,17 @@ export function apply(ctx, config) {
     res.setHeader('connection', 'keep-alive')
     res.setHeader('x-accel-buffering', 'no')
     if (typeof res.flushHeaders === 'function') res.flushHeaders()
-    const send = (event) => {
-      if (controller.signal.aborted) return
+    const write = (chunk) => {
+      if (controller.signal.aborted || res.destroyed || res.writableEnded) return
       try {
-        res.write(`data: ${JSON.stringify(event)}\n\n`)
+        res.write(chunk)
       } catch {
-        // The page went away; nothing else to do.
+        controller.abort()
       }
     }
+    const send = event => write(`data: ${JSON.stringify(event)}\n\n`)
+    const keepAlive = setInterval(() => write(': keep-alive\n\n'), 15_000)
+    keepAlive.unref?.()
     let lastReported = 0
     try {
       const value = await generate(payload, {
@@ -129,16 +133,21 @@ export function apply(ctx, config) {
             send({ type: 'progress', chars })
           }
         },
+        onPhase: (phase) => {
+          if (phase === 'retry') lastReported = 0
+          send({ type: 'phase', phase })
+        },
       })
       send({ type: 'done', value })
     } catch (error) {
-      const expected = error instanceof AiError || ['text-required', 'visual-audit-image', 'visual-audit-reviewers'].includes(error?.code)
+      const expected = error instanceof AiError || ['text-required', 'text-too-long', 'context-limit', 'invalid-design-brief', 'visual-audit-image', 'visual-audit-reviewers'].includes(error?.code)
       send({
         type: 'error',
         code: expected ? error.code : 'ai-failed',
         message: expected ? error.message : '模型服务未完成请求，请重试。',
       })
     } finally {
+      clearInterval(keepAlive)
       res.off?.('close', disconnect)
       if (!controller.signal.aborted) res.end()
     }
@@ -174,9 +183,13 @@ export function apply(ctx, config) {
     }
 
     try {
-      const value = await studio[action](payload)
+      const value = action === 'aiModel' ? await ai.modelInfo() : await studio[action](payload)
       sendJson(res, 200, { ok: true, value: value === undefined ? null : value })
     } catch (error) {
+      if (error instanceof AiError) {
+        sendJson(res, 200, { ok: false, code: error.code, message: error.message })
+        return
+      }
       if (error instanceof StudioError || error instanceof WechatApiError || error instanceof HttpError) {
         const response = toErrorResponse(error)
         sendJson(res, response.status, response.body)

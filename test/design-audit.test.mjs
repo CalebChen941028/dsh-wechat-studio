@@ -3,8 +3,14 @@ import assert from 'node:assert/strict'
 import { createAiEditor } from '../host/ai.js'
 import { prepareInitialDesignBrief, parseInitialDesignBrief } from '../src/initial-design.mjs'
 import { VISUAL_AUDIT_REVIEWERS, parseVisualReview, runVisualReviewers, visualAuditPassed } from '../src/visual-audit.mjs'
+import { visualAuditViews } from '../src/visual-preview.mjs'
 
 const response = (seen, score) => JSON.stringify({ seen, score, summary: '标题与插画的左边线一致。', fixes: ['略收紧标题下方留白。'] })
+
+test('中等长度用连续手机校样，长文从首屏、中段和末段取样', () => {
+  assert.deepEqual(visualAuditViews(1640), { height: 1640, offsets: [0] })
+  assert.deepEqual(visualAuditViews(2440), { height: 680, offsets: [0, 880, 1760] })
+})
 
 test('审核逐位验证实际画面验证码，必须有三位评审且每位严格高于 8', async () => {
   const code = '6R9G'
@@ -13,6 +19,7 @@ test('审核逐位验证实际画面验证码，必须有三位评审且每位�
   let requested = 0
   const result = await runVisualReviewers(async ({ prompt }) => {
     assert.ok(!prompt.includes(code), '图上验证码不写进文字提示')
+    assert.match(prompt, /底部审计码和截图边框属于工作台/)
     const score = requested++ === 0 ? 8 : 9
     return { output: response(code, score), model: 'vision' }
   }, code)
@@ -72,6 +79,7 @@ test('DSH 每位评审单独调用同一视觉模型，各用独立会话和同�
 
 test('初始排版模型只读文稿文字，不接收图片字节或链接，问题须有效且互异', () => {
   const req = prepareInitialDesignBrief({ text: '# 周末小书铺\n\n![孩子做的书签](data:image/png;base64,abcd)\n\n![店面](https://example.org/private.png)' })
+  assert.match(req.system, /提案和每个选项都保留全部原文、原图、图注和先后顺序/)
   assert.match(req.prompt, /孩子做的书签/)
   assert.doesNotMatch(req.prompt, /private\.png|data:image|abcd/)
   const mockQuestion = { question: '读者是谁？', options: ['家长', '社区读者'] }
