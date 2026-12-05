@@ -267,6 +267,10 @@ function AiSection(props) {
   const { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, visible } = props
   const [messages, setMessages] = React.useState([])
   const [input, setInput] = React.useState('')
+  const [modelInfo, setModelInfo] = React.useState(null)
+  const [modelRevision, refreshModel] = React.useReducer(value => value + 1, 0)
+  const [modelChoice, setModelChoice] = React.useState(null)
+  const [failedRequest, setFailedRequest] = React.useState(null)
   const [working, setBusy] = React.useState(false)
   const [historyLoading, setHistoryLoading] = React.useState(true)
   const [historyError, setHistoryError] = React.useState(false)
@@ -304,6 +308,24 @@ function AiSection(props) {
   const listRef = React.useRef(null)
   const inputRef = React.useRef(null)
   const referenceInput = React.useRef(null)
+
+  React.useEffect(() => {
+    if (!visible) return undefined
+    const controller = new AbortController()
+    callHost('aiModel', {}, { timeoutMs: 10_000, signal: controller.signal }).then(value => {
+      if (!controller.signal.aborted) setModelInfo(value)
+    }).catch(() => {
+      if (!controller.signal.aborted) setModelInfo(null)
+    })
+    return () => controller.abort()
+  }, [visible, modelRevision])
+  const modelOptions = modelChoice && modelInfo && modelChoice.provider === modelInfo.provider && modelChoice.model === modelInfo.model
+    && modelInfo.efforts?.some(item => item.id === modelChoice.effort) ? modelChoice : undefined
+
+  const showModelPhase = phase => {
+    setProgress(0)
+    setPhase(t(phase === 'retry' ? '正在重试模型请求…' : '模型正在推理…'))
+  }
 
   React.useEffect(() => {
     live.current = true
@@ -373,6 +395,8 @@ function AiSection(props) {
     sourceBlocks[effectiveScope[1]].lines[1] + 1,
   )
   const scopeText = scopeLines === null ? '' : scopeLines.join('\n')
+  const sourceEstimate = React.useMemo(() => visible ? estimateAiTokens(maskAiSources(scopeLines === null ? doc.text : scopeText).text) : 0,
+    [visible, scopeLines === null, doc.text, scopeText])
   const lockedHashes = Array.isArray(doc.meta.lockedHashes) ? doc.meta.lockedHashes : []
   const isLockedBlock = (block) => lockedHashes.includes(hashBlock(block.text))
   const scopeLocked = effectiveScope !== null && sourceBlocks.slice(effectiveScope[0], effectiveScope[1] + 1).some(isLockedBlock)
@@ -384,7 +408,12 @@ function AiSection(props) {
     ? pinnedSections.filter(value => value !== activeSectionKey) : [...pinnedSections, activeSectionKey] })
   const locks = layoutLocks(doc)
   const { pending, alternate } = React.useMemo(() => {
-    const restore = saved => saved?.design ? { ...saved, layoutOnly: true, baseId: doc.id, baseText: doc.text, baseDesign: doc.design, locks } : null
+    const restore = saved => {
+      if (!saved?.design) return null
+      const audited = saved.visualFrame?.revision === VISUAL_AUDIT_REVISION
+      return { ...saved, layoutOnly: true, baseId: doc.id, baseText: doc.text, baseDesign: doc.design, locks,
+        ...(audited ? {} : { visualFrame: undefined, visualAudit: undefined, visualRound: 0 }) }
+    }
     return { pending: restore(doc.aiLayouts?.first) ?? rewrite, alternate: restore(doc.aiLayouts?.second) }
   }, [doc.aiLayouts, doc.id, doc.text, doc.design, locks, rewrite])
   const hasLockedLayout = documentLocked || pinnedSections.length > 0
@@ -456,18 +485,22 @@ function AiSection(props) {
     briefAbort.current = controller
     setBriefRunning(true)
     try {
-      const value = await callHostStream('initialDesignBrief', { title: doc.meta.title, text: doc.text }, { timeoutMs: 145000, signal: controller.signal })
+      const value = await callHostStream('initialDesignBrief', { title: doc.meta.title, text: doc.text, modelOptions },
+        { timeoutMs: AI_HOST_TIMEOUT_MS, signal: controller.signal, onPhase: showModelPhase })
       if (!live.current || controller.signal.aborted) return
       const current = store.getDoc()
       if (current.id !== doc.id || current.text !== doc.text || current.meta.title !== doc.meta.title) throw new Error(t('草稿在生成期间有改动，请重新生成'))
       const brief = normalizeInitialDesignBrief(value)
       if (!brief) throw new Error(t('模型没有返回完整提案，请重新拟方案。'))
-      store.updateMeta({ initialDesignBrief: { source: initialBriefKey, data: brief } }, { history: false })
+      store.updateMeta({ initialDesignBrief: { source: initialBriefKey, data: brief, articleContext: value.articleContext } }, { history: false })
     } catch (error) {
-      if (!controller.signal.aborted && live.current) toast(t(error.message || '初始设计提案失败'), 'error')
+      if (!controller.signal.aborted && live.current) {
+        if (['model-selection-changed', 'reasoning-unavailable'].includes(error.code)) refreshModel()
+        toast(t(error.message || '初始设计提案失败'), 'error')
+      }
     } finally {
       briefAbort.current = null
-      if (live.current) setBriefRunning(false)
+      if (live.current) { setBriefRunning(false); setPhase('') }
     }
   }
   React.useEffect(() => {
@@ -525,7 +558,8 @@ function AiSection(props) {
     setInput('')
     const sentText = doc.text
     scrollToLatest()
-    appendMessage({ role: 'user', content: instruction })
+    if (!settings.retry) appendMessage({ role: 'user', content: instruction })
+    setFailedRequest(null)
     setHandoff(null)
     setHandoffText('')
     setBusy(true)
@@ -535,7 +569,9 @@ function AiSection(props) {
     abortRef.current = controller
     try {
       let value
-      const useChunks = !layoutOnly && selectionLines === null && chunked && doc.text.length > LONG_TEXT_CHUNK_THRESHOLD
+      const modelRequest = (payload, onProgress) => callHostStream('aiEditStream', { ...payload, modelOptions },
+        { timeoutMs: AI_HOST_TIMEOUT_MS, signal: controller?.signal, onProgress, onPhase: onProgress ? showModelPhase : undefined })
+      const useChunks = !layoutOnly && selectionLines === null && (settings.chunked || chunked && doc.text.length > LONG_TEXT_CHUNK_THRESHOLD)
       if (useChunks) {
         const chunks = splitMarkdownChunks(doc.text, 3200)
         if (chunks.length === 0) throw Object.assign(new Error(t('文章为空，无法分段')), { code: 'text-required' })
@@ -544,7 +580,7 @@ function AiSection(props) {
         for (let index = 0; index < chunks.length; index += 1) {
           if (controller?.signal.aborted) return
           setPhase(t('第 {index}/{total} 段改写中', { index: index + 1, total: chunks.length }))
-          const part = await callHost('aiEdit', {
+          const part = await modelRequest({
             draftId: doc.id,
             instruction: `${instruction}\n\n${styleInstruction}\n\n（这是全文第 ${index + 1}/${chunks.length} 段。只改写这一段，保持 Markdown 结构；不要输出 design；不要添加原文没有的事实。）`,
             text: chunks[index],
@@ -555,11 +591,12 @@ function AiSection(props) {
             history: [],
             styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
             styleMemory,
-          }, { timeoutMs: 150000, signal: controller?.signal })
-          if (typeof part.text !== 'string' || part.text.trim() === '') {
+          })
+          if (part.textUnchanged === true) rewritten.push(chunks[index])
+          else if (typeof part.text === 'string' && part.text.trim() !== '') rewritten.push(part.text.trim())
+          else {
             throw Object.assign(new Error(`第 ${index + 1} 段没有返回改写结果，已取消，正文未改。`), { code: 'chunk-missing' })
           }
-          rewritten.push(part.text.trim())
         }
         value = { reply: `分段改写完成（${chunks.length} 段），版式未改。`, text: rewritten.join('\n\n') }
       } else {
@@ -571,7 +608,7 @@ function AiSection(props) {
         ].filter(Boolean).join('\n\n')
         const imageHints = layoutOnly ? await layoutImageHints(sourceBlocks, includeThumbnail ? selectedBlock : -1) : []
         if (controller?.signal.aborted) return
-        value = await callHostStream('aiEditStream', {
+        value = await modelRequest({
           draftId: doc.id,
           instruction: effectiveInstruction,
           text: selectionLines === null ? doc.text : scopeText,
@@ -580,7 +617,7 @@ function AiSection(props) {
           design: refiningPreview ? activeSuggestion.design : doc.design,
           meta: { author: doc.meta.author, digest: doc.meta.digest },
           history: messages.filter(message => !message.notice && ['user', 'assistant'].includes(message.role))
-            .slice(-6).map(({ role, content }) => ({ role, content })),
+            .slice(-12).map(({ role, content }) => ({ role, content })),
           styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
           styleMemory,
           mode: layoutScope || refiningPreview ? 'refine' : fresh || settings.initial ? 'fresh' : 'refine',
@@ -588,7 +625,7 @@ function AiSection(props) {
             designIntent: settings.initial ? undefined : doc.meta.designIntent,
             visual: settings.poster ? 'poster' : describesArtwork(instruction) ? 'illustration' : undefined,
             variation: settings.variation === true } : {}),
-        }, { timeoutMs: 150000, onProgress: chars => setProgress(chars), signal: controller?.signal })
+        }, setProgress)
       }
 
       if (controller?.signal.aborted || !live.current) return
@@ -597,7 +634,7 @@ function AiSection(props) {
         throw new Error(t('草稿在生成期间有改动，请重新生成'))
       }
       let nextText
-      if (selectionLines !== null) {
+      if (selectionLines !== null && value.textUnchanged !== true) {
         if (typeof value.text !== 'string' || value.text.trim() === '') {
           throw Object.assign(new Error(t('AI 没有返回选中段落的改写结果')), { code: 'selection-empty' })
         }
@@ -646,6 +683,7 @@ function AiSection(props) {
           localArtwork: value.localArtwork === true,
           openingArtwork: value.openingArtwork === true,
           usedThumbnails: value.usedThumbnails,
+          articleContext: value.articleContext,
           changes,
         }
         if (layoutProposal) {
@@ -677,7 +715,12 @@ function AiSection(props) {
     } catch (error) {
       if (!controller?.signal.aborted && live.current) {
         appendMessage({ role: 'error', content: t(error.message || '修改失败'), code: error.code })
-        if (layoutOnly && globalThis.wechatStudioHost?.call && ['zcode-sampling-timeout', 'no-llm', 'invalid-layout-response', 'response-truncated'].includes(error.code)) {
+        if (['model-selection-changed', 'reasoning-unavailable'].includes(error.code)) refreshModel()
+        if (!settings.initial && ['model-failed', 'ai-timeout', 'host-timeout', 'host-unreachable', 'zcode-sampling-timeout',
+          'response-truncated', 'invalid-layout-response', 'rewrite-limit', 'context-limit', 'model-selection-changed', 'reasoning-unavailable'].includes(error.code)) {
+          setFailedRequest({ doc, instruction, layoutOnly, settings, selectionLines, selectedBlock, scopeMode, layoutTarget, layoutChoice, activeSuggestion, code: error.code })
+        }
+        if (layoutOnly && globalThis.wechatStudioHost?.call && ['zcode-sampling-timeout', 'no-llm', 'invalid-layout-response', 'response-truncated', 'context-limit'].includes(error.code)) {
           setHandoff({ source: doc, instruction, layoutScope, lockedBlocks, styleReference,
             design: refiningPreview ? activeSuggestion.design : doc.design,
             refine: Boolean(layoutScope || refiningPreview || lockedBlocks.length || !fresh), poster: settings.poster === true })
@@ -693,6 +736,12 @@ function AiSection(props) {
       }
     }
   }
+
+  const canRetry = failedRequest && sameLayoutSource(failedRequest.doc, doc) && failedRequest.doc.id === doc.id
+    && failedRequest.selectedBlock === selectedBlock && failedRequest.scopeMode === scopeMode && failedRequest.layoutTarget === layoutTarget
+    && failedRequest.layoutChoice === layoutChoice && failedRequest.activeSuggestion === activeSuggestion
+  const retryLastRequest = chunkedRetry => send(failedRequest.instruction, failedRequest.layoutOnly,
+    { ...failedRequest.settings, retry: true, ...(chunkedRetry && { chunked: true }) })
 
   const submit = () => canRefinePreview ? send(input, true, { refinePreview: true }) : send(input, layoutChapter !== undefined)
   const confirmInitialBrief = async (draft) => {
@@ -742,14 +791,16 @@ function AiSection(props) {
         const needsRevision = visualAuditNeedsRevision(previous)
         if (needsRevision) {
           setVisualProgress({ phase: 'revision', round: round + 1 })
-          const fixes = normalizeVisualAudit(candidate.visualAudit).flatMap(review => review?.fixes ?? []).map(text => `- ${text}`).join('\n')
+          const fixes = previous.filter(review => review && review.score <= VISUAL_AUDIT_PASS_SCORE)
+            .map(review => `- ${review.summary.slice(0, 100)}\n${review.fixes.map(fix => `  - ${fix.slice(0, 140)}`).join('\n')}`).join('\n')
           const revised = await callHostStream('aiEditStream', {
             draftId: base.id, text: candidate.text ?? base.text, purpose: 'layout', mode: 'refine',
-            instruction: `按以下视觉评审意见修订本版。保留标题、原文、已上传图片和锁定范围。先解决影响阅读的问题。只修改与意见直接相关的字段，原有同级标题统一处理。\n${fixes}`,
+            instruction: `按未过线的评审意见修订本版。沿用生成候选时的用户要求，评审意见与用户要求冲突时以用户要求为准。保留标题、原文、已上传图片、锁定范围和原有章节层级。节标题与本节正文保持在同一阅读列。优先解决阅读问题，只改意见涉及的字段和组件。\n${fixes}`,
             design: candidate.design, meta: { title: candidate.meta?.title ?? base.meta.title, author: base.meta.author, digest: candidate.meta?.digest ?? base.meta.digest },
+            history: candidate.instruction ? [{ role: 'user', content: candidate.instruction }] : [],
             layoutScope: candidate.layoutScope, lockedBlocks, styleReference, styleGuide: base.meta.styleGuide,
-            designIntent: base.meta.designIntent, adjustArtworkPlacement: true,
-          }, { timeoutMs: 150000, signal })
+            designIntent: base.meta.designIntent, adjustArtworkPlacement: true, modelOptions,
+          }, { timeoutMs: AI_HOST_TIMEOUT_MS, signal })
           checkSource()
           if (!revised?.design?.custom || JSON.stringify(revised.design) === JSON.stringify(candidate.design)) {
             throw new Error(t('模型没有交付新版式，当前方案仍待通过审计。'))
@@ -772,7 +823,7 @@ function AiSection(props) {
           const rendered = await makeVisualAuditSheet(base, candidate, expandImageRefs, { date: formatDate(base.updatedAt), signal })
           checkSource()
           const frameId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
-          const visualFrame = { frameId, slot: selected === 'second' ? 'second' : 'first' }
+          const visualFrame = { frameId, slot: selected === 'second' ? 'second' : 'first', revision: VISUAL_AUDIT_REVISION }
           sheet = { ...visualFrame, ...rendered }
           if (candidate.layoutOnly) await saveAuditSheet(base.id, sheet).catch(() => false)
           checkSource()
@@ -781,14 +832,15 @@ function AiSection(props) {
         }
         checkSource()
         setVisualSheet(sheet)
-        const result = await callHostStream('visualAudit', { code: sheet.code, image: sheet.dataUrl.split(',')[1], reviewerIds }, { timeoutMs: 145000, signal })
+        const result = await callHostStream('visualAudit', { code: sheet.code, image: sheet.dataUrl.split(',')[1], reviewerIds, modelOptions },
+          { timeoutMs: AI_HOST_TIMEOUT_MS, signal })
         checkSource()
         const returned = Array.isArray(result?.reviews) ? result.reviews : []
         const reviews = normalizeVisualAudit([...(sameSheet ? previous.filter(Boolean) : []), ...returned]).filter(Boolean)
         candidate = { ...candidate, visualAudit: reviews, visualRound: round }
         keepCandidate(false)
         if (reviews.length < VISUAL_AUDIT_REVIEWERS.length && !visualAuditNeedsRevision(reviews)) {
-          toast(t('评审结果不齐。请用支持图片输入的模型重试审美审计。'), 'error')
+          toast(t(reviews.length > 0 ? '有评审未返回。补评会沿用这张校样和已有评分。' : '评审结果不齐。请用支持图片输入的模型重试审美审计。'), 'error')
           break
         }
         const scores = reviews.map(review => review.score).join(' / ')
@@ -898,10 +950,13 @@ function AiSection(props) {
     h('div', { className: 'ws-card-head' },
       h(Icon, { name: 'chat', size: 14 }),
       h('span', null, t('AI 对话修改')),
-      h('span', { className: 'ws-badge', title: t('发送后，当前稿件的相关内容会交给宿主选定的模型。') }, working ? t('修改中') : t('走当前默认模型')),
+      working ? h('span', { className: 'ws-badge' }, t('修改中')) : null,
     ),
+    h(AiModelControls, { model: modelInfo, choice: modelOptions?.effort ?? '', busy,
+      onRefresh: refreshModel, onEffort: effort => setModelChoice(effort ? { provider: modelInfo.provider, model: modelInfo.model, effort } : null) }),
     pending === null && doc.text.trim() !== '' && !doc.meta.initialDesignClosed ? (
       briefOpen ? h(InitialDesignCard, { key: initialBriefKey, brief: savedBrief, draft: briefRecord?.draft, onEdit: updateBriefDraft, working: briefRunning, busy,
+        phase, articleContext: briefRecord?.articleContext,
         onStart: startInitialBrief, onConfirm: confirmInitialBrief,
         onSkip: () => { briefAbort.current?.abort(); setBriefOpen(false); store.updateMeta({ initialDesignClosed: true }, { history: false }) } })
         : h(Button, { icon: 'sparkles', variant: 'ghost', disabled: busy, onClick: startInitialBrief }, t('拟初始方案'))
@@ -930,9 +985,6 @@ function AiSection(props) {
         messages.map((message, index) => h('div', { key: message.id, className: 'ws-msg ' + message.role },
           h('div', { className: 'ws-msg-body' }, message.content),
           h('button', { type: 'button', className: 'ws-link ws-copy-message', onClick: () => copyMessage(message.content) }, t('复制消息')),
-          message.role === 'error' && (message.code === 'model-failed' || message.code === 'ai-timeout' || message.code === 'response-truncated')
-            ? h('div', { className: 'ws-msg-model' }, t('可以缩小改动范围再试一次；连续失败就去「设置 → 模型」检查当前默认模型。'))
-            : null,
           message.applied && message.applied.length > 0
             ? h('div', { className: 'ws-msg-tags' },
               message.applied.map(tag => h('span', { key: tag, className: 'ws-msg-tag' }, tag)),
@@ -953,6 +1005,11 @@ function AiSection(props) {
         ),
       ),
     h('div', { className: 'ws-chat-compose' },
+      canRetry ? h('div', { className: 'ws-row ws-ai-retry' },
+        h(Button, { variant: 'ghost', disabled: busy, onClick: () => retryLastRequest(false) }, t('重试上次请求')),
+        !failedRequest.layoutOnly && failedRequest.selectionLines === null && doc.text.length > LONG_TEXT_CHUNK_THRESHOLD
+          ? h(Button, { variant: 'ghost', disabled: busy, onClick: () => retryLastRequest(true) }, t('分段重试')) : null,
+      ) : null,
       h('textarea', {
         ref: inputRef,
         className: 'ws-input ws-textarea',
@@ -1019,6 +1076,7 @@ function AiSection(props) {
           }, label))),
         layoutChoice === 'current' ? null : h('div', { className: 'ws-layout-description' },
           h('p', null, activeSuggestion.reply),
+          activeSuggestion.articleContext === 'outline' ? h('p', { className: 'ws-hint' }, t('本轮按全稿提纲和摘句排版。')) : null,
           activeSuggestion.localArtwork ? h('p', { className: 'ws-hint' }, t('主视觉由本地插画补全')) : null,
           activeSuggestion.skippedComponents ? h('p', { className: 'ws-hint' }, t('{count} 个组件范围无效或触及锁定内容，已略过', { count: activeSuggestion.skippedComponents })) : null,
           activeSuggestion.usedThumbnails === false ? h('p', { className: 'ws-hint' }, t('当前模型使用了图片尺寸和图注')) : null,
@@ -1105,7 +1163,7 @@ function AiSection(props) {
           ? h('p', { className: 'ws-hint ws-error-text' }, scopeLocked ? t('范围里有锁定段落；先在预览里解锁') : t('全文有锁定段落；先解锁或只改选中段/本节'))
           : null,
         h('p', { className: 'ws-hint' }, t('预估约 {tokens} tokens（按字符粗算）', {
-          tokens: Math.ceil(((scopeLines === null ? doc.text.length : scopeText.length) + input.length) / 2),
+          tokens: (sourceEstimate + estimateAiTokens(input)).toLocaleString(),
         })),
       )
       : null,
@@ -1138,7 +1196,27 @@ function AiSection(props) {
         h('button', { type: 'button', className: 'ws-link', onClick: () => { clearStyleEvents().then(refreshMemory).catch(() => {}) } }, t('清空记忆')),
       )
       : null,
-    h('p', { className: 'ws-hint' }, t('模型是当前会话的默认模型；要求改版式时只动版式与装饰，不会重写正文。')),
+  )
+}
+
+function AiModelControls({ model, choice, busy, onRefresh, onEffort }) {
+  const efforts = model?.efforts ?? []
+  const currentEffort = efforts.find(entry => entry.id === model?.reasoningEffort)
+  const name = model?.available === false ? t('当前宿主没有可用模型')
+    : model?.kind === 'zcode' ? t('ZCode 当前任务模型') : model?.name ?? t('宿主默认模型')
+  return h('section', { className: 'ws-ai-model', 'aria-label': t('模型与上下文') },
+    h('div', { className: 'ws-ai-model-head' },
+      h('strong', { title: name }, name),
+      h('button', { type: 'button', className: 'ws-link', disabled: busy, onClick: onRefresh }, t('刷新模型信息')),
+    ),
+    model?.contextWindow ? h('p', { className: 'ws-hint' }, t('模型上下文 {count} tokens', { count: model.contextWindow.toLocaleString() })) : null,
+    efforts.length > 0 ? h('label', { className: 'ws-ai-effort' },
+      h('span', null, t('工作台推理等级')),
+      h('select', { className: 'ws-input', value: choice, disabled: busy, onChange: event => onEffort(event.target.value) },
+        h('option', { value: '' }, currentEffort ? t('跟随宿主（{level}）', { level: currentEffort.name }) : t('跟随宿主')),
+        efforts.map(entry => h('option', { value: entry.id, key: entry.id }, entry.name)),
+      ),
+    ) : model?.kind === 'zcode' ? h('p', { className: 'ws-hint' }, t('推理等级随 ZCode 任务的模型设置。')) : null,
   )
 }
 
@@ -1153,15 +1231,16 @@ function loadDnaPresets() {
   }
 }
 
-function InitialDesignCard({ brief, draft, onEdit, working, busy, onStart, onConfirm, onSkip }) {
+function InitialDesignCard({ brief, draft, onEdit, working, busy, phase, articleContext, onStart, onConfirm, onSkip }) {
   const direction = draft?.direction ?? brief?.direction ?? ''
   const constraints = draft?.constraints ?? ''
   const answers = draft?.answers ?? {}
   const setAnswer = (index, value) => onEdit({ answers: { ...answers, [index]: value } })
   return h('section', { className: 'ws-visual-audit ws-initial-design', 'aria-label': t('初始排版提案') },
     h('div', { className: 'ws-card-head' }, h(Icon, { name: 'sparkles', size: 14 }), h('strong', null, t('初始排版提案'))),
-    working ? h('p', { className: 'ws-hint', role: 'status' }, t('AI 正在读稿并拟定方案…')) : null,
+    working ? h('p', { className: 'ws-hint', role: 'status' }, phase || t('AI 正在读稿并拟定方案…')) : null,
     brief ? h(React.Fragment, null,
+      articleContext === 'outline' ? h('p', { className: 'ws-hint' }, t('本提案依据全稿提纲和摘句。')) : null,
       h('label', { className: 'ws-field' }, h('span', null, t('设计方向')),
         h('textarea', { className: 'ws-input ws-initial-direction', value: direction, rows: 3, maxLength: 650, disabled: busy,
           onChange: event => onEdit({ direction: event.target.value }) })),
@@ -1494,7 +1573,7 @@ const TYPE_OVERRIDE_KEYS = ['titleSize', 'bodySize', 'lineHeight', 'letterSpacin
 const DECOR_OVERRIDE_KEYS = [
   'bg', 'bgStyle', 'ornament',
   'titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle',
-  'imageWidth', 'imageAlign', 'artworkAsImages',
+  'imageWidth', 'imageAlign', 'captionSize', 'strongStyle', 'artworkAsImages',
 ]
 
 /** Remove only the given override keys, leaving accent/type/decor/display intact. */
@@ -1508,8 +1587,8 @@ function TypeSection(props) {
   const { store, design, doc, parsed, article, toast, visible, onLocateReviewBlock } = props
   const [reviewWidth, setReviewWidth] = React.useState(320)
   const review = React.useMemo(() => visible && doc.text.trim() !== ''
-    ? reviewArticleLayout(article, parsed.blocks, { viewport: reviewWidth }) : null,
-  [visible, doc.text, article, parsed.blocks, reviewWidth])
+    ? reviewArticleLayout(article, parsed.blocks, { design, viewport: reviewWidth }) : null,
+  [visible, doc.text, article, parsed.blocks, design, reviewWidth])
   const set = (patch) => store.updateDesign(current => ({ ...current, overrides: { ...(current.overrides ?? {}), ...patch } }))
   const guide = normalizeStyleGuide(doc.meta.styleGuide)
   const updateGuide = (patch) => store.updateMeta({ styleGuide: normalizeStyleGuide({ ...guide, ...patch }) })
@@ -1519,6 +1598,8 @@ function TypeSection(props) {
     { key: 'lineHeight', label: t('正文行高'), value: design.type.lineHeight, min: 1.5, max: 2.4, step: 0.05, unit: '' },
     { key: 'letterSpacing', label: t('字间距'), value: design.type.letterSpacing, min: 0, max: 0.06, step: 0.005, unit: 'em' },
     { key: 'paraGap', label: t('段间距'), value: design.type.paraGap, min: 10, max: 40, step: 1, unit: 'px' },
+    { key: 'sectionGap', label: t('章节间距'), value: design.layout.sectionGap, min: 12, max: 48, step: 1, unit: 'px' },
+    { key: 'titleGap', label: t('标题间距'), value: design.layout.titleGap, min: 8, max: 40, step: 1, unit: 'px' },
     { key: 'paddingX', label: t('左右留白'), value: design.layout.paddingX, min: 8, max: 28, step: 1, unit: 'px' },
   ]
   const reset = () => {
@@ -1702,11 +1783,11 @@ function TypeSection(props) {
 
 const DECOR_OPTIONS = {
   titleStyle: [
-    ['rule', t('通栏细线')], ['kicker', t('刊头 + 大标题')], ['ribbon', t('色块标题')], ['tag', t('标签 + 标题')], ['boxed', t('边框卡片')],
+    ['plain', t('素排')], ['rule', t('通栏细线')], ['kicker', t('刊头 + 大标题')], ['ribbon', t('色块标题')], ['tag', t('标签 + 标题')], ['boxed', t('边框卡片')],
     ['vertical', t('左侧竖线')], ['underline', t('下划短线')], ['centered', t('居中 + 短线')], ['eyebrow', t('眉标 + 大标题')], ['poster', t('整版海报')], ['stacked', t('错位叠排')],
   ],
   sectionStyle: [
-    ['bar', t('左侧色条')], ['rule', t('横线 + 编号')], ['tag', t('色块标签')], ['numbered', t('章节编号')], ['line', t('居中细线')], ['dot', t('圆点')], ['ghost', t('大号数字')], ['brush', t('水彩横幅')], ['band', t('反白色带')], ['folio', t('页眉编号')],
+    ['plain', t('素排')], ['bar', t('左侧色条')], ['rule', t('横线 + 编号')], ['tag', t('色块标签')], ['numbered', t('章节编号')], ['line', t('居中细线')], ['dot', t('圆点')], ['ghost', t('大号数字')], ['brush', t('水彩横幅')], ['band', t('反白色带')], ['folio', t('页眉编号')],
   ],
   quoteStyle: [
     ['bar', t('左侧竖线')], ['pull', t('上下细线')], ['card', t('卡片')], ['center', t('居中引号')], ['tint', t('浅色底')], ['stamp', t('描边摘录')], ['poster', t('海报引文')], ['margin', t('页边注')],
@@ -1720,6 +1801,7 @@ const DECOR_OPTIONS = {
   imageStyle: [
     ['plain', t('直角')], ['rounded', t('圆角')], ['shadow', t('投影')], ['frame', t('细框')], ['polaroid', t('拍立得')], ['full', t('通栏出血')], ['plate', t('图版')],
   ],
+  strongStyle: [['weight', t('仅字重')], ['underline', t('字重加下划线')]],
 }
 
 const ARTWORK_POSITIONS = [
@@ -1878,7 +1960,7 @@ function DecorSection(props) {
       Object.entries(DECOR_OPTIONS).map(([key, options]) => h('label', { key, className: 'ws-field' },
         h('span', { className: 'ws-field-label' }, ({
           titleStyle: t('标题样式'), sectionStyle: t('章节样式'), quoteStyle: t('引用样式'),
-          dividerStyle: t('分割线'), listStyle: t('列表符号'), imageStyle: t('图片样式'),
+          dividerStyle: t('分割线'), listStyle: t('列表符号'), imageStyle: t('图片样式'), strongStyle: t('加粗样式'),
         })[key]),
         h('select', {
           className: 'ws-input',
@@ -1899,6 +1981,10 @@ function DecorSection(props) {
         h('select', { className: 'ws-input', value: design.decor.imageAlign, onChange: event => set({ imageAlign: event.target.value }) },
           [['center', t('居中')], ['left', t('左对齐')], ['right', t('右对齐')]].map(([value, label]) => h('option', { key: value, value }, label))),
       ),
+      h('label', { className: 'ws-field' },
+        h('span', { className: 'ws-field-label' }, t('图注字号')),
+        h('select', { className: 'ws-input', value: design.decor.captionSize ?? '', onChange: event => set({ captionSize: event.target.value === '' ? null : Number(event.target.value) }) },
+          h('option', { value: '' }, t('自动')), [11, 12, 13, 14, 15, 16].map(value => h('option', { key: value, value }, `${value} px`)))),
       h('p', { className: 'ws-hint' }, t('图片样式选「通栏」时会忽略宽度。悬停图片可以点工具条里的图标换图。')),
     ),
     h('div', { className: 'ws-group' },

@@ -170,8 +170,8 @@ function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
   const imageCaption = imageBlock !== null && String(imageBlock.alt ?? '').trim() !== ''
     ? section({ fontFamily: titleFont, fontStyle: 'italic', fontSize: '11px', lineHeight: 1.6, color: colors.secondary, marginTop: '8px' }, text(imageBlock.alt))
     : null
-  const label = color => section({ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px', fontSize: '10px', lineHeight: 1.4, letterSpacing: '0.22em', textTransform: 'uppercase', color }, [
-    span({}, text(cover.masthead || 'EDITION')),
+  const label = color => !cover.masthead && !cover.issue ? null : section({ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px', fontSize: '10px', lineHeight: 1.4, letterSpacing: '0.16em', marginBottom: '12px', color }, [
+    cover.masthead === '' ? null : span({}, text(cover.masthead)),
     cover.issue === '' ? null : span({}, text(cover.issue)),
   ])
   const kicker = cover.kicker === '' ? null : section({ fontSize: '11px', lineHeight: 1.6, letterSpacing: '0.14em', color: cover.style === 'poster' ? ink : colors.accent, textTransform: 'uppercase', margin: '18px 0 8px' }, text(cover.kicker))
@@ -179,13 +179,17 @@ function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
     span({ color: colors.accent, fontSize: '10px', letterSpacing: '0.08em' }, text(String(index + 1).padStart(2, '0'))),
     span({ color: colors.secondary, fontSize: '12px', lineHeight: 1.6 }, text(line)),
   ])))
-  const titleBlock = size => section({ fontFamily: titleFont, fontSize: `${size}px`, fontWeight: type.titleWeight, lineHeight: 0.98, letterSpacing: '-0.02em', margin: '0 0 14px', color: colors.text }, text(title))
+  const titleLength = Array.from(title).length
+  const coverGap = layout.titleGap
+  const titleBlock = (size, color = colors.text) => section({ fontFamily: titleFont,
+    fontSize: `${Math.min(size, titleLength > 20 ? 36 : 52)}px`, fontWeight: type.titleWeight, lineHeight: 1.17,
+    letterSpacing: type.titleTracking, textWrap: 'balance', margin: '0 0 14px', color }, text(title))
 
   if (cover.style === 'poster') {
-    return section({ margin: `0 -${padding} 28px`, background: colors.accent, padding: `24px ${padding} 28px`, textAlign: cover.align }, [
+    return section({ margin: `0 -${padding} ${coverGap}px`, background: colors.accent, padding: `24px ${padding} 28px`, textAlign: cover.align }, [
       label(ink),
       kicker,
-      section({ color: ink, fontFamily: titleFont, fontSize: `${Math.min(54, type.titleSize + 12)}px`, fontWeight: type.titleWeight, lineHeight: 0.96, letterSpacing: '-0.02em', margin: '0 0 14px' }, text(title)),
+      titleBlock(type.titleSize + 12, ink),
       cover.lines.length === 0 ? null : section({ textAlign: 'left', color: ink }, cover.lines.map((line, index) => section({ display: 'flex', gap: '10px', marginBottom: '7px', fontSize: '12px', lineHeight: 1.6 }, [
         span({ opacity: 0.6 }, text(String(index + 1).padStart(2, '0'))),
         span({}, text(line)),
@@ -194,8 +198,8 @@ function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
     ])
   }
 
-  if (cover.style === 'split') {
-    return section({ margin: `0 -${padding} 28px`, background: colors.card, padding: '18px' }, [
+  if (cover.style === 'split' && titleLength <= 16 && imageNode !== null) {
+    return section({ margin: `0 -${padding} ${coverGap}px`, background: colors.card, padding: '18px' }, [
       section({ display: 'flex', alignItems: 'stretch', gap: '14px' }, [
         section({ flex: '1', minWidth: 0 }, [
           label(colors.secondary),
@@ -203,13 +207,13 @@ function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
           titleBlock(Math.min(40, type.titleSize + 4)),
           lineList,
         ]),
-        imageNode === null ? null : section({ width: '44%', flexShrink: 0 }, [imageNode, imageCaption]),
+        section({ width: '44%', flexShrink: 0 }, [imageNode, imageCaption]),
       ]),
     ])
   }
 
   if (cover.style === 'minimal') {
-    return section({ margin: `0 -${padding} 30px`, background: colors.bg, padding: `18px ${padding} 0`, textAlign: cover.align === 'center' ? 'center' : 'left' }, [
+    return section({ margin: `0 -${padding} ${coverGap}px`, background: colors.bg, padding: `18px ${padding} 0`, textAlign: cover.align === 'center' ? 'center' : 'left' }, [
       label(colors.secondary),
       kicker,
       titleBlock(Math.min(44, type.titleSize + 6)),
@@ -219,7 +223,7 @@ function renderCoverBlock(title, cover, ctx, meta, imageBlock) {
     ])
   }
 
-  return section({ margin: `0 -${padding} 28px`, background: colors.card, padding: `22px 22px 24px`, borderTop: `6px solid ${colors.accent}` }, [
+  return section({ margin: `0 -${padding} ${coverGap}px`, background: colors.card, padding: `22px ${padding} 24px`, borderTop: `2px solid ${colors.accent}` }, [
     label(colors.secondary),
     kicker,
     titleBlock(Math.min(52, type.titleSize + 10)),
@@ -325,7 +329,7 @@ function renderIllustratedCover(title, cover, ctx, meta, illustration) {
   const picture = artworkImage(illustration, minimal ? { width: '85%', margin: '0 auto 12px' } : {})
   const deck = cover.lines.length === 0 ? null : section({ padding: `13px ${layout.paddingX + 5}px`, color: captionInk, fontSize: '13px', lineHeight: 1.6 },
     cover.lines.map(line => section({ margin: '3px 0' }, text(line))))
-  const frame = { margin: `0 ${minimal ? 0 : -layout.paddingX}px ${type.paraGap + 7}px`, backgroundColor: colorField,
+  const frame = { margin: `0 ${minimal ? 0 : -layout.paddingX}px ${layout.titleGap}px`, backgroundColor: colorField,
     borderTop: `${minimal ? 1 : 3}px solid ${ensureReadable(colors.accent, colorField)}`, boxSizing: 'border-box' }
   if (spread) {
     const side = width => ({ display: 'inline-block', width, verticalAlign: 'middle', boxSizing: 'border-box' })
@@ -437,7 +441,7 @@ export function buildArticle(input) {
     let child
     switch (block.type) {
       case 'heading':
-        headingIndex += 1
+        if (block.level !== 3) headingIndex += 1
         child = illustrateBlock(renderHeading(block, headingIndex, local), drawings?.headings, local)
         break
       case 'paragraph': {
@@ -652,6 +656,13 @@ function renderTitle(title, ctx, meta) {
 
   let inner = null
   switch (design.decor.titleStyle) {
+    case 'plain':
+      inner = section({ paddingTop: '12px' }, [
+        eyebrowText === '' ? null : eyebrow(),
+        section(titleBase, text(title)),
+        metaLine !== '' && design.decor.showMeta ? section(metaStyle, text(metaLine)) : null,
+      ])
+      break
     case 'kicker':
       inner = section({ borderTop: `1px solid ${colors.border}`, paddingTop: '16px' }, [
         ...(eyebrowText !== '' ? [section({
@@ -788,13 +799,23 @@ function metaLineText(meta) {
  * ------------------------------------------------------------------ */
 
 function renderHeading(block, index, ctx) {
-  const { design, colors, type } = ctx
+  const { design, colors, type, layout } = ctx
   const level = block.level ?? 2
   const style = design.decor.sectionStyle
-  const gap = `${Math.max(18, Math.round(type.paraGap * 1.4))}px 0 ${level === 3 ? '10px' : '14px'}`
+  const gap = `${layout.sectionGap}px 0 ${level === 3 ? '10px' : '14px'}`
   const headingStyle = level === 3
     ? { fontSize: '16px', fontWeight: 600, lineHeight: 1.7, letterSpacing: '0.02em', color: colors.text }
     : { fontSize: '19px', fontWeight: 700, lineHeight: 1.6, letterSpacing: '0.02em', color: colors.text }
+
+  if (style === 'plain') {
+    const nested = level === 3
+    const top = nested ? Math.max(12, Math.round(layout.sectionGap * 0.62)) : layout.sectionGap
+    return section({ margin: `${top}px 0 ${nested ? 8 : 12}px` }, [
+      section({ ...headingStyle, fontFamily: nested ? ctx.bodyFont : ctx.titleFont,
+        fontSize: `${nested ? Math.max(15, type.bodySize) : Math.max(19, type.bodySize + 3)}px`,
+        lineHeight: 1.48, fontWeight: nested ? 600 : type.titleWeight, letterSpacing: type.titleTracking }, text(plainText(block.text))),
+    ])
+  }
 
   if (level === 3) {
     if (style === 'rule' || style === 'numbered') {
@@ -925,6 +946,7 @@ function renderQuote(block, ctx) {
     fontSize: `${type.bodySize + 0.5}px`,
     lineHeight: Math.round((type.lineHeight + 0.05) * 100) / 100,
     letterSpacing: `${type.letterSpacing}em`,
+    textWrap: 'balance',
     margin: 0,
   }
   const paragraphNodes = (style) => paragraphs.map((paragraph, index) => section(
@@ -966,6 +988,11 @@ function renderQuote(block, ctx) {
         ...paragraphNodes({ ...quoteText, color: colors.bg, fontSize: `${type.bodySize + 2}px`, fontWeight: 700, lineHeight: 1.5 }),
       ])
     case 'margin':
+      if (design.themeId === 'custom') {
+        return section({ margin: gap, paddingLeft: '17px', borderLeft: `1px solid ${colors.accent}` }, paragraphNodes({
+          ...quoteText, color: colors.secondary, fontFamily: ctx.titleFont,
+        }))
+      }
       return section({ margin: gap, paddingLeft: '18px', borderLeft: `1px solid ${colors.border}` }, [
         section({ fontSize: '10.5px', letterSpacing: '0.24em', color: colors.accent, marginBottom: '8px' }, text('NOTE')),
         ...paragraphNodes({ ...quoteText, color: colors.secondary, fontStyle: 'italic' }),
@@ -1044,7 +1071,8 @@ function renderImage(block, ctx) {
   const renderCaption = (style = {}) => {
     if (alt === '') return []
     const captionStyle = { ...imagePlacement, fontFamily: ctx.bodyFont, fontSize: `${Math.max(12, Math.round(type.bodySize * 0.85))}px`, lineHeight: 1.6,
-      color: captionColor, textAlign: design.decor.captionAlign ?? align, marginTop: '8px', ...style }
+      color: captionColor, textAlign: design.decor.captionAlign ?? align, marginTop: '8px', ...style,
+      ...(design.decor.captionSize && { fontSize: `${design.decor.captionSize}px` }) }
     if (citation === null) return [section(captionStyle, text(alt))]
     return [section(captionStyle, text(citation[1])), section({ ...captionStyle,
       fontFamily: ctx.bodyFont, fontStyle: 'normal', fontSize: '11px', letterSpacing: '0em', marginTop: '3px', textTransform: undefined,
@@ -1184,7 +1212,8 @@ function styledRuns(runs, design) {
   const out = []
   for (const run of runs) {
     if (run.kind === 'text') out.push(text(run.text))
-    else if (run.kind === 'strong') out.push(span({ fontWeight: 700, borderBottom: `2px solid ${design.colors.accent}` }, text(run.text)))
+    else if (run.kind === 'strong') out.push(span({ fontWeight: 700,
+      borderBottom: design.decor.strongStyle === 'weight' ? undefined : `2px solid ${design.colors.accent}` }, text(run.text)))
     else if (run.kind === 'em') out.push(span({ color: design.colors.accent }, text(run.text)))
     else if (run.kind === 'del') out.push(span({ textDecoration: 'line-through', color: design.colors.secondary }, text(run.text)))
     else if (run.kind === 'mark') out.push(span({

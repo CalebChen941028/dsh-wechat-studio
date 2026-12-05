@@ -163,6 +163,54 @@ test('工作台在 1280px 宽度下渲染三栏与 AI 设计入口', async () =>
   }
 })
 
+test('工作台显示原生推理等级，重试沿用原指令并允许更换等级', async () => {
+  const requests = []
+  const { container, window, root, dom } = await mountPanel({ fetchImpl: async (_url, init) => {
+    const payload = JSON.parse(init.body)
+    if (payload.action === 'aiModel') return Response.json({ ok: true, value: {
+      kind: 'dsh', available: true, provider: 'opencode-go', model: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash',
+      reasoningEffort: 'max', contextWindow: 1_000_000, efforts: [{ id: 'low', name: 'Low' }, { id: 'max', name: 'Max' }],
+    } })
+    if (payload.action === 'aiEditStream') {
+      requests.push(payload)
+      if (requests.length === 1) return Response.json({ ok: false, code: 'ai-timeout', message: '模型超时' })
+      return Response.json({ ok: true, value: { reply: '浅青单栏', design: { custom: { palette: { bg: '#F5FAF8' } } } } })
+    }
+    return Response.json({ ok: true, value: { configured: false } })
+  } })
+  const find = label => [...container.querySelectorAll('button')].find(button => button.textContent.trim() === label)
+  const wait = async predicate => {
+    for (let i = 0; i < 30; i++) {
+      if (predicate()) return
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    assert.fail('等待界面状态超时')
+  }
+  try {
+    flushSync(() => find('开始使用').click())
+    flushSync(() => find('AI').click())
+    await wait(() => container.querySelector('.ws-ai-effort select'))
+    const select = container.querySelector('.ws-ai-effort select')
+    assert.match(select.selectedOptions[0].textContent, /跟随宿主（Max）/)
+    assert.match(container.querySelector('.ws-ai-model').textContent, /1,000,000/)
+    const textarea = container.querySelector('.ws-chat-compose textarea')
+    flushSync(() => Simulate.change(textarea, { target: { value: '把整篇排成浅青单栏' } }))
+    flushSync(() => find('只排版').click())
+    await wait(() => find('重试上次请求'))
+    flushSync(() => Simulate.change(select, { target: { value: 'low' } }))
+    flushSync(() => find('重试上次请求').click())
+    await wait(() => requests.length === 2)
+    assert.equal(requests[0].modelOptions, undefined)
+    assert.equal(requests[1].modelOptions.effort, 'low')
+    assert.equal(requests[1].instruction, requests[0].instruction)
+    assert.equal(requests[1].text, requests[0].text)
+    assert.equal(requests[1].purpose, 'layout')
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
 test('工作台可以切换排版、装饰 tab 与外观皮肤', async () => {
   const { dom, window, container, root } = await mountPanel()
   try {
@@ -329,6 +377,7 @@ test('导入后先确认初始提案，低分触发修订，缺评时保持锁�
     await wait(() => find('补齐缺席评审') && !find('补齐缺席评审').disabled)
     assert.equal(reviewRequests.length, 2)
     assert.match(requests[2].instruction, /缩短首屏图与标题之间的空白/)
+    assert.deepEqual(requests[2].history, [{ role: 'user', content: requests[1].instruction }])
     assert.equal(requests[2].designIntent.constraints, '保留书铺铜铃和暖色纸纹。')
     assert.equal(find('应用所选版式').disabled, true)
     await wait(() => container.textContent.includes('本地已保存'))
@@ -350,6 +399,28 @@ test('导入后先确认初始提案，低分触发修订，缺评时保持锁�
     find('应用所选版式').click()
     await wait(() => /旧书铺第 2 版/.test(container.querySelector('.ws-brand .ws-badge').textContent))
     assert.equal(container.querySelector('.ws-editor').value, markdown)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('渲染升级后可预览旧候选，旧校样评分需要重审', async () => {
+  const design = { custom: { quoteStyle: 'margin' } }
+  const seedDocs = [{ id: 'old-review', text: '# 旧校样\n\n> 看完再折。',
+    meta: { title: '旧校样', author: '', digest: '', sourceUrl: '', brand: '' }, design, createdAt: 1, updatedAt: 1,
+    aiLayouts: { first: { design, reply: '页边注', visualRound: 1,
+      visualFrame: { frameId: 'a'.repeat(32), slot: 'first' },
+      visualAudit: VISUAL_AUDIT_REVIEWERS.map(({ id }) => ({ id, score: 9, summary: '旧版评分。', fixes: [] })),
+    } },
+  }]
+  const { dom, container, root } = await mountPanel({ seedDocs })
+  const find = label => [...container.querySelectorAll('button')].find(button => button.textContent.trim() === label)
+  try {
+    flushSync(() => find('AI').click())
+    flushSync(() => find('方案 A').click())
+    assert.ok(find('开始审美审计'))
+    assert.equal(find('应用所选版式').disabled, true)
   } finally {
     root.unmount()
     dom.window.close()

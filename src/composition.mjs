@@ -26,7 +26,7 @@ const COMPONENT_STYLES = {
   edge: ['none', 'all', 'top', 'left', 'ends'],
   line: ['solid', 'dashed', 'dotted'],
   marker: ['none', 'rule', 'dots', 'diamond', 'arch'],
-  heading: ['bar', 'rule', 'tag', 'numbered', 'line', 'dot', 'ghost', 'brush', 'band', 'folio'],
+  heading: ['plain', 'bar', 'rule', 'tag', 'numbered', 'line', 'dot', 'ghost', 'brush', 'band', 'folio'],
   quote: ['bar', 'pull', 'card', 'center', 'tint', 'stamp', 'poster', 'margin'],
   list: ['dot', 'num', 'square', 'arrow', 'dash'],
   image: ['plain', 'rounded', 'shadow', 'frame', 'polaroid', 'full', 'plate'],

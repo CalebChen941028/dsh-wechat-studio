@@ -552,7 +552,30 @@ test('AI 自定义设计不依赖主题库，并支持覆盖与兜底', () => {
   assert.equal(legacy.source, 'ai')
 })
 
-test('版式蓝图能生成杂志封面、目录，并把首图从正文中消费掉', () => {
+test('素排标题按各自留白渲染，引文和加粗保留原文', () => {
+  const { blocks } = parseArticle('# 折页\n\n## 印一张\n\n### 用纸\n\n先用**棉纸**试印。\n\n> 纸凉了再折。')
+  const custom = { titleStyle: 'plain', sectionStyle: 'plain', type: { sectionGap: 38, titleGap: 29, bodySize: 16 },
+    quoteStyle: 'margin', options: { strongStyle: 'weight', showFooter: false } }
+  const design = composeDesign({ custom })
+  const html = serializeNodes(buildArticle({ blocks, design }).nodes)
+  assert.match(html, /margin-bottom:29px/)
+  assert.match(html, /margin:38px 0 12px/)
+  assert.match(html, /margin:24px 0 8px/)
+  assert.match(html, /style="font-weight:700">棉纸/)
+  assert.match(html, /纸凉了再折。/)
+  assert.doesNotMatch(html, /▍|>END<|>NOTE</)
+  assert.equal(composeDesign({ custom, overrides: { sectionGap: 27 } }).layout.sectionGap, 27)
+})
+
+test('三级小标题不占用二级章节的连续序号', () => {
+  const { blocks } = parseArticle('# 小册\n\n## 入口\n\n## 借阅\n\n### 归还时\n\n## 收束')
+  const design = composeDesign({ custom: { titleStyle: 'plain', sectionStyle: 'folio', options: { showFooter: false } } })
+  const html = serializeNodes(buildArticle({ blocks, design }).nodes)
+  assert.deepEqual([...html.matchAll(/>(0\d)<\/span>/g)].map(match => match[1]), ['01', '02', '03'])
+  assert.match(html, /归还时/)
+})
+
+test('版式蓝图能生成杂志封面、目录，并把首图从正文中移入封面', () => {
   const source = `# 夜班车\n\n凌晨一点。\n\n![站台](https://example.com/a.png)\n\n## 路线\n\n二十七站。\n\n## 乘客\n\n代驾和护士。`
   const { blocks } = parseArticle(source)
   const custom = normalizeCustomDesign({

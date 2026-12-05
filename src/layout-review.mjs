@@ -33,10 +33,11 @@ export function compareLayoutDesigns(left, right, blocks) {
   }
 }
 const layoutFindings = {
-  'narrow-text': ['正文栏太窄，长段落会频繁折行', '改用单栏，或缩小侧边插画、增加文字栏宽度。'],
+  'narrow-text': ['正文栏太窄，文字会频繁折行', '改用单栏，或缩小侧边插画、增加文字栏宽度。'],
   'dense-table': ['表格在窄屏上会频繁折行', '合并次要列，或改用保留全部文字的逐项对照。'],
   'invalid-image': ['图片缺少有效地址', '等待本地素材载入，或在编辑区重新插入图片。'],
   'missing-opening-art': ['方案缺少要求的开场插画', '补绘开场插画，可放在封面内或主标题旁。'],
+  'repeated-cards': ['多处正文使用同款强调卡片', '保留承载重点的一张卡片，其余恢复为通栏正文。'],
   'html-limit': ['正文 HTML 已超过草稿接口限制', '简化嵌套组件或装饰样式，保留正文。'],
   'html-near-limit': ['正文 HTML 接近草稿接口上限', '缩减重复装饰后再检查可用空间。'],
 }
@@ -81,8 +82,10 @@ export function reviewArticleLayout(article, blocks, { design, openingArtwork = 
     const fontSize = parseFloat(style.fontSize) || parentSize
     if (tag === 'img' && !node.attrs?.src) add('invalid-image', blockIndex, 'error')
 
-    if (node.sourceIndex !== undefined && (inColumn || isColumn) && width < fontSize * 9
-      && ['paragraph', 'quote', 'list'].includes(body[blockIndex]?.type) && layoutTextUnits(node) >= 42) {
+    const lineCapacity = Math.max(1, width / fontSize)
+    if (node.sourceIndex !== undefined && (inColumn || isColumn) && lineCapacity < 9
+      && ['paragraph', 'quote', 'list'].includes(body[blockIndex]?.type)
+      && layoutTextUnits(node) >= Math.min(42, lineCapacity * 5)) {
       add('narrow-text', blockIndex)
     }
     if (tag === 'table' && body[blockIndex]?.columns >= 4) {
@@ -101,6 +104,17 @@ export function reviewArticleLayout(article, blocks, { design, openingArtwork = 
     const blueprint = design?.blueprint
     const coverArtwork = blueprint?.cover?.enabled === true && blueprint.cover.artwork
     if (!coverArtwork && !(article.title && blueprint?.artwork?.title)) add('missing-opening-art', null)
+  }
+
+  const cardStyles = new Map()
+  for (const { indexes, component } of resolveComponents(body, design?.blueprint?.components)) {
+    const style = component.style
+    if (component.layout !== 'stack' || component.artwork || !indexes.some(index => body[index].type === 'paragraph')) continue
+    if (style.edge !== 'all' && !style.background && !['card', 'soft', 'accent'].includes(style.fill)) continue
+    const key = JSON.stringify([style.background ?? style.fill, style.edge, style.radius, style.marker, style.padding])
+    const repeats = (cardStyles.get(key) ?? 0) + 1
+    cardStyles.set(key, repeats)
+    if (repeats === 3) add('repeated-cards', indexes[0])
   }
 
   const html = estimateWechatDraft(article.nodes)

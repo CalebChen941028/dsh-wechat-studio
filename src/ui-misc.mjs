@@ -488,6 +488,13 @@ const STUDIO_CSS = `
 .ws-menu button.danger{color:var(--ws-danger)}
 .ws-menu-sep{height:1px;margin:4px 6px;background:var(--ws-border)}
 .ws-chat{display:flex;flex-direction:column;gap:10px}
+.ws-ai-model{display:grid;gap:4px;padding:7px 9px;border:1px solid var(--ws-border);border-radius:8px;background:var(--ws-surface)}
+.ws-ai-model-head,.ws-ai-effort{display:flex;align-items:center;gap:8px;justify-content:space-between;min-width:0}
+.ws-ai-model-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.ws-ai-model-head button{flex:none}
+.ws-ai-model .ws-hint{margin:0}
+.ws-ai-effort{font-size:12px;color:var(--ws-muted)}
+.ws-ai-effort select{width:auto;min-width:0;max-width:66%}
 .ws-chat-empty{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px dashed var(--ws-border2);border-radius:10px}
 .ws-chat-empty p{margin:0;font-size:12px;line-height:1.7;color:var(--ws-muted)}
 .ws-chat-history{display:grid;gap:5px;min-width:0}

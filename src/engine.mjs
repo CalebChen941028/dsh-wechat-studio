@@ -14,8 +14,8 @@ import { normalizeReferenceLayout } from './reference-layout.mjs'
 /** Shared vocabulary for preset themes and AI-authored custom designs. */
 const DESIGN_BG_PATTERNS = ['none', 'paper', 'grid', 'dots', 'lines', 'wash', 'watercolor', 'halftone']
 const DESIGN_ORNAMENTS = ['none', 'corner', 'column', 'seal', 'leaf', 'sprig', 'star']
-const DESIGN_TITLE_STYLES = ['rule', 'kicker', 'ribbon', 'tag', 'boxed', 'vertical', 'underline', 'centered', 'eyebrow', 'poster', 'stacked']
-const DESIGN_SECTION_STYLES = ['bar', 'rule', 'tag', 'numbered', 'line', 'dot', 'ghost', 'brush', 'band', 'folio']
+const DESIGN_TITLE_STYLES = ['plain', 'rule', 'kicker', 'ribbon', 'tag', 'boxed', 'vertical', 'underline', 'centered', 'eyebrow', 'poster', 'stacked']
+const DESIGN_SECTION_STYLES = ['plain', 'bar', 'rule', 'tag', 'numbered', 'line', 'dot', 'ghost', 'brush', 'band', 'folio']
 const DESIGN_QUOTE_STYLES = ['bar', 'pull', 'card', 'center', 'tint', 'stamp', 'poster', 'margin']
 const DESIGN_DIVIDER_STYLES = ['dots', 'diamond', 'ornament', 'line', 'dash', 'none', 'star']
 const DESIGN_LIST_STYLES = ['dot', 'num', 'square', 'arrow', 'dash']
@@ -453,6 +453,8 @@ export function normalizeCustomDesign(raw) {
     letterSpacing: pickCustomEm(typeRaw.letterSpacing, base.type.letterSpacing, 0, 0.06),
     paraGap: Math.round(pickCustomNumber(typeRaw.paraGap, base.type.paraGap, 10, 40)),
     paddingX: Math.round(pickCustomNumber(typeRaw.paddingX, base.type.paddingX, 8, 28)),
+    ...(Number.isFinite(typeRaw.sectionGap) && { sectionGap: Math.round(pickCustomNumber(typeRaw.sectionGap, 24, 12, 48)) }),
+    ...(Number.isFinite(typeRaw.titleGap) && { titleGap: Math.round(pickCustomNumber(typeRaw.titleGap, 24, 8, 40)) }),
   }
   const surfaceRaw = raw.surface !== null && typeof raw.surface === 'object' && !Array.isArray(raw.surface) ? raw.surface : {}
   const surface = {
@@ -464,6 +466,7 @@ export function normalizeCustomDesign(raw) {
   const optionText = (key, max) => typeof optionsRaw[key] === 'string' ? optionsRaw[key].slice(0, max) : ''
   const captionColor = pickCustomHex(optionsRaw.captionColor, undefined)
   const captionAlign = pickCustomEnum(optionsRaw.captionAlign, ['left', 'center', 'right'], undefined)
+  const captionSize = Number.isFinite(optionsRaw.captionSize) ? Math.round(pickCustomNumber(optionsRaw.captionSize, 13, 11, 16)) : undefined
   const options = {
     dropCap: optionBool('dropCap', false),
     lead: optionBool('lead', true),
@@ -476,8 +479,10 @@ export function normalizeCustomDesign(raw) {
     footerSign: optionText('footerSign', 40),
     imageWidth: Math.round(pickCustomNumber(optionsRaw.imageWidth, 100, 40, 100)),
     imageAlign: pickCustomEnum(optionsRaw.imageAlign, ['left', 'center', 'right'], 'center'),
+    ...(['weight', 'underline'].includes(optionsRaw.strongStyle) && { strongStyle: optionsRaw.strongStyle }),
     ...(captionColor && { captionColor }),
     ...(captionAlign && { captionAlign }),
+    ...(captionSize && { captionSize }),
   }
   const blueprintRaw = raw.blueprint !== null && typeof raw.blueprint === 'object' && !Array.isArray(raw.blueprint) ? raw.blueprint : {}
   const coverRaw = blueprintRaw.cover !== null && typeof blueprintRaw.cover === 'object' && !Array.isArray(blueprintRaw.cover) ? blueprintRaw.cover : {}
@@ -608,8 +613,8 @@ export function composeDesign(stored) {
 
   const layout = {
     paddingX: Math.round(pick(overrides.paddingX, theme.type.paddingX, 8, 28)),
-    sectionGap: Math.round(pick(overrides.sectionGap, Math.max(20, Math.round(type.paraGap * 1.2)), 12, 48)),
-    titleGap: Math.round(pick(overrides.titleGap, Math.max(18, Math.round(type.paraGap * 0.9)), 8, 40)),
+    sectionGap: Math.round(pick(overrides.sectionGap, theme.type.sectionGap ?? Math.max(20, Math.round(type.paraGap * 1.4)), 12, 48)),
+    titleGap: Math.round(pick(overrides.titleGap, theme.type.titleGap ?? Math.max(18, Math.round(type.paraGap * 0.9)), 8, 40)),
   }
 
   const customOption = custom === null ? null : custom.options
@@ -627,6 +632,7 @@ export function composeDesign(stored) {
       : customOption !== null && typeof customOption[key] === 'number' && Number.isFinite(customOption[key]) ? customOption[key] : fallback
     return Math.round(Math.min(max, Math.max(min, value)))
   }
+  const captionSize = overrides.captionSize === null ? undefined : optionNumber('captionSize', undefined, 11, 16)
 
   const decor = {
     titleStyle: overrides.titleStyle ?? variant.titleStyle,
@@ -639,8 +645,10 @@ export function composeDesign(stored) {
     imageAlign: ['left', 'center', 'right'].includes(overrides.imageAlign)
       ? overrides.imageAlign
       : customOption?.imageAlign ?? 'center',
+    strongStyle: overrides.strongStyle ?? customOption?.strongStyle ?? 'underline',
     ...(customOption?.captionColor && { captionColor: customOption.captionColor }),
     ...(customOption?.captionAlign && { captionAlign: customOption.captionAlign }),
+    ...(captionSize && { captionSize }),
     showMeta: optionBool('showMeta', true),
     showFooter: optionBool('showFooter', true),
     showEyebrow: optionBool('showEyebrow', true),
@@ -705,6 +713,8 @@ export function customDesignFromLegacy(stored) {
       footerSign: composed.decor.footerSign,
       imageWidth: composed.decor.imageWidth,
       imageAlign: composed.decor.imageAlign,
+      strongStyle: composed.decor.strongStyle,
+      ...(composed.decor.captionSize && { captionSize: composed.decor.captionSize }),
     },
   }
 }
