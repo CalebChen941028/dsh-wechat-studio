@@ -136,7 +136,8 @@ export function compareDraftProof(proof, returned, owner = document) {
     const { title } = before
     const after = returned[index]
     if (after == null) return { title, issues: ['missing'] }
-    const checks = compareDraftParts(before.parts, inspectDraftHtml(after.content, owner))
+    const returnedParts = inspectDraftHtml(after.content, owner)
+    const checks = compareDraftParts(before.parts, returnedParts)
     const issues = []
     if (title.normalize('NFC') !== String(after.title ?? '').trim().normalize('NFC')) issues.push('title')
     if (!checks.articleTextKept) issues.push('text')
@@ -144,19 +145,27 @@ export function compareDraftProof(proof, returned, owner = document) {
     if (!checks.backgroundAssetsKept) issues.push('backgrounds')
     else if (!checks.backgroundPlacementKept) issues.push('placement')
     if (!checks.columnsKept || !checks.tableRowsKept) issues.push('structure')
+    let coverCheck = before.thumbMediaId ? 'material' : 'none'
     if (before.thumbMediaId !== after.thumbMediaId) {
       // WeChat sometimes returns only a resized or re-encoded thumbnail URL.
       const fallback = !after.thumbMediaId && isWechatImage(after.thumbUrl)
       const sameUrl = fallback && isWechatImage(before.thumbUrl) && sameDraftImage(before.thumbUrl, after.thumbUrl)
-      if (!sameUrl && !(fallback && compareCoverSamples(before.thumbSample, after.thumbSample))) {
-        issues.push(!after.thumbMediaId && before.thumbSample && !after.thumbSample ? 'cover-unverified' : 'cover')
+      if (sameUrl) coverCheck = 'url'
+      else if (fallback && compareCoverSamples(before.thumbSample, after.thumbSample)) coverCheck = 'crop'
+      else {
+        const unverified = !after.thumbMediaId && before.thumbSample && !after.thumbSample
+        coverCheck = unverified ? 'unverified' : 'changed'
+        issues.push(unverified ? 'cover-unverified' : 'cover')
       }
     }
     if (before.metadata) {
       const metadata = draftMetadata(after)
       for (const key of ['author', 'digest', 'source', 'comments']) if (before.metadata[key] !== metadata[key]) issues.push(key)
     }
-    return { title, issues }
+    return { title, issues, coverCheck,
+      images: { expected: before.parts.images.length, returned: returnedParts.images.length },
+      backgrounds: { expected: before.parts.imageBackgrounds.length, returned: returnedParts.imageBackgrounds.length },
+    }
   })
   return { expectedCount: articles.length, returnedCount: returned.length, articles,
     ok: articles.length === returned.length && articles.every(item => item.issues.length === 0) }

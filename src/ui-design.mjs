@@ -16,7 +16,8 @@ function DesignPanel(props) {
       h('div', { className: 'ws-pane' + (tab === 'ai' ? '' : ' ws-pane-hidden') },
         h(AiSection, { key: doc.id, store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, onLayoutPreview: props.onLayoutPreview,
           visible: props.visible && tab === 'ai', initialDesignRequest: props.initialDesignRequest,
-          onShowPreview: props.onShowPreview, candidateReview: props.candidateReview, onLocateReviewBlock: props.onLocateReviewBlock })),
+          onShowPreview: props.onShowPreview, candidateReview: props.candidateReview, onCandidateReviewWidth: props.onCandidateReviewWidth,
+          onLocateReviewBlock: props.onLocateReviewBlock })),
       h('div', { className: 'ws-pane' + (tab === 'theme' ? '' : ' ws-pane-hidden') },
         h(ThemeSection, { store, design, analysis, doc, toast, activePreview: props.activePreview })),
       h('div', { className: 'ws-pane' + (tab === 'type' ? '' : ' ws-pane-hidden') },
@@ -209,12 +210,15 @@ async function layoutImageHints(blocks, selectedImage) {
   return hints.filter(Boolean)
 }
 
-function LayoutReviewCard({ review, busy, onLocate, onRepair }) {
+function LayoutReviewCard({ review, busy, onWidth, onLocate, onRepair }) {
   const [expanded, setExpanded] = React.useState(false)
   const { issues, viewport } = review
   const visible = expanded ? issues : issues.slice(0, 4)
   return h('div', { className: 'ws-layout-review' },
     h('strong', null, t('版式审校 · {width}px', { width: viewport })),
+    onWidth ? h('div', { className: 'ws-row', role: 'group', 'aria-label': t('审校宽度') },
+      [320, 375, 414].map(width => h('button', { key: width, type: 'button', className: 'ws-chip' + (width === viewport ? ' on' : ''),
+        'aria-pressed': width === viewport, onClick: () => onWidth(width) }, `${width} px`))) : null,
     issues.length === 0 ? h('p', { className: 'ws-hint' }, t('窄屏、图片地址和 HTML 体积检查通过。')) : null,
     visible.length === 0 ? null : h('ul', null, visible.map(issue => h('li', { key: `${issue.code}:${issue.block}` },
       h('div', { className: issue.level === 'error' ? 'ws-error-text' : undefined },
@@ -231,6 +235,7 @@ function LayoutReviewCard({ review, busy, onLocate, onRepair }) {
 const LAYOUT_CHANGE_LABELS = {
   bg: '纸色', card: '卡片底色', text: '正文颜色', secondary: '次要文字颜色', accent: '强调色', accentSoft: '浅强调色', border: '边框色',
   titleFont: '标题字体', bodyFont: '正文字体', titleSize: '标题字号', titleWeight: '标题字重', bodySize: '正文字号', lineHeight: '行高',
+  sectionSize: '章节标题字号', subheadingSize: '小标题字号',
   letterSpacing: '字间距', titleTracking: '标题字距', paraGap: '段间距', paddingX: '左右留白', sectionGap: '章节间距', titleGap: '标题间距',
 }
 
@@ -781,14 +786,14 @@ function AiSection(props) {
       if (!candidate.layoutOnly) { setRewrite(candidate); return }
       if (revision) selected = 'second'
       layouts = { ...layouts, [selected]: candidate }
-      store.setAiLayouts(base, layouts)
+      store.setAiLayouts(base, layouts, { flush: true })
       if (revision) setLayoutChoice(selected)
     }
     try {
       for (let count = 0; count < 3; count++) {
         checkSource()
         const previous = normalizeVisualAudit(candidate.visualAudit)
-        const needsRevision = visualAuditNeedsRevision(previous)
+        const needsRevision = !previous.includes(null) && visualAuditNeedsRevision(previous)
         if (needsRevision) {
           setVisualProgress({ phase: 'revision', round: round + 1 })
           const fixes = previous.filter(review => review && review.score <= VISUAL_AUDIT_PASS_SCORE)
@@ -817,7 +822,7 @@ function AiSection(props) {
         const sameSheet = Boolean(sheet)
         const reviewerIds = sameSheet ? VISUAL_AUDIT_REVIEWERS.filter((_, index) => previous[index] === null).map(({ id }) => id) : undefined
         if (!sameSheet) round++
-        setVisualProgress({ phase: 'review', round, missing: reviewerIds?.length })
+        setVisualProgress({ phase: 'review', round })
         if (!sameSheet) {
           setVisualSheet(null)
           const rendered = await makeVisualAuditSheet(base, candidate, expandImageRefs, { date: formatDate(base.updatedAt), signal })
@@ -832,14 +837,21 @@ function AiSection(props) {
         }
         checkSource()
         setVisualSheet(sheet)
+        const recordReviews = returned => {
+          const current = store.getDoc()
+          if (signal.aborted || !live.current || current?.id !== base.id || !sameLayoutSource(base, current)) return
+          const existing = candidate.visualAudit ?? []
+          const reviews = normalizeVisualAudit([...existing, ...returned]).filter(Boolean)
+          if (reviews.length === existing.length) return
+          candidate = { ...candidate, visualAudit: reviews, visualRound: round }
+          keepCandidate(false)
+        }
         const result = await callHostStream('visualAudit', { code: sheet.code, image: sheet.dataUrl.split(',')[1], reviewerIds, modelOptions },
-          { timeoutMs: AI_HOST_TIMEOUT_MS, signal })
+          { timeoutMs: AI_HOST_TIMEOUT_MS, signal, onReview: review => recordReviews([review]) })
         checkSource()
-        const returned = Array.isArray(result?.reviews) ? result.reviews : []
-        const reviews = normalizeVisualAudit([...(sameSheet ? previous.filter(Boolean) : []), ...returned]).filter(Boolean)
-        candidate = { ...candidate, visualAudit: reviews, visualRound: round }
-        keepCandidate(false)
-        if (reviews.length < VISUAL_AUDIT_REVIEWERS.length && !visualAuditNeedsRevision(reviews)) {
+        recordReviews(Array.isArray(result?.reviews) ? result.reviews : [])
+        const reviews = candidate.visualAudit ?? []
+        if (reviews.length < VISUAL_AUDIT_REVIEWERS.length) {
           toast(t(reviews.length > 0 ? '有评审未返回。补评会沿用这张校样和已有评分。' : '评审结果不齐。请用支持图片输入的模型重试审美审计。'), 'error')
           break
         }
@@ -954,7 +966,7 @@ function AiSection(props) {
     ),
     h(AiModelControls, { model: modelInfo, choice: modelOptions?.effort ?? '', busy,
       onRefresh: refreshModel, onEffort: effort => setModelChoice(effort ? { provider: modelInfo.provider, model: modelInfo.model, effort } : null) }),
-    pending === null && doc.text.trim() !== '' && !doc.meta.initialDesignClosed ? (
+    pending === null && doc.text.trim() !== '' ? (
       briefOpen ? h(InitialDesignCard, { key: initialBriefKey, brief: savedBrief, draft: briefRecord?.draft, onEdit: updateBriefDraft, working: briefRunning, busy,
         phase, articleContext: briefRecord?.articleContext,
         onStart: startInitialBrief, onConfirm: confirmInitialBrief,
@@ -1085,11 +1097,11 @@ function AiSection(props) {
           other: alternate ? (layoutChoice === 'first' ? alternate.design : pending.design) : null,
           otherLabel: t(layoutChoice === 'first' ? '方案 B' : '方案 A'), blocks: sourceBlocks }),
         candidateReview === null ? null : h(LayoutReviewCard, {
-          key: layoutChoice, review: candidateReview, busy, onLocate: props.onLocateReviewBlock,
+          key: layoutChoice, review: candidateReview, busy, onWidth: props.onCandidateReviewWidth, onLocate: props.onLocateReviewBlock,
           onRepair: () => {
             const notes = candidateReview.issues.filter(issue => issue.designFix).slice(0, 12).map(issue =>
               `${issue.block === null ? '整篇' : `正文第 ${issue.block} 块`} ${issue.message}。${issue.suggestion}`)
-            send(`在当前方案上修整以下版式。保留标题、正文、图片及锁定范围。\n${notes.join('\n')}`, true, { refinePreview: true })
+            send(`修整当前方案在 ${candidateReview.viewport} px 手机宽度下的问题。保留标题、正文、图片及锁定范围。\n${notes.join('\n')}`, true, { refinePreview: true })
           },
         }),
         reviewCard,
@@ -1268,12 +1280,14 @@ function VisualAuditCard({ proposal, busy, progress, canResume, onReview, onCanc
   const reviews = normalizeVisualAudit(proposal.visualAudit)
   const passed = visualAuditPassed(reviews)
   const begun = proposal.visualRound > 0
+  const completed = reviews.filter(Boolean).length
   return h('section', { className: 'ws-visual-audit', 'aria-label': t('视觉审美审计') },
     h('div', { className: 'ws-card-head' }, h(Icon, { name: 'sparkles', size: 14 }),
       h('strong', null, t('视觉审美审计')),
       begun ? h('span', { className: 'ws-badge' + (passed ? ' ok' : '') }, t(passed ? '已通过' : '待通过')) : null),
-    progress ? h('p', { className: 'ws-hint', role: 'status' }, t(progress.phase === 'revision' ? '按评审意见修订第 {round} 版…'
-      : progress.missing ? '第 {round} 轮 · 补齐 {missing} 位评审…' : '第 {round} 轮 · 三位评审查看手机预览…', progress)) : null,
+    progress ? h('p', { className: 'ws-hint', role: 'status' }, progress.phase === 'revision'
+      ? t('按评审意见修订第 {round} 版…', progress)
+      : t('第 {round} 轮 · 已收到 {count}/{total} 份评审', { ...progress, count: completed, total: reviews.length })) : null,
     begun ? h('ul', { className: 'ws-visual-reviews' }, VISUAL_AUDIT_REVIEWERS.map(({ id, title }, index) => {
       const review = reviews[index]
       return h('li', { key: id },
@@ -1285,7 +1299,7 @@ function VisualAuditCard({ proposal, busy, progress, canResume, onReview, onCanc
     h('div', { className: 'ws-row' },
       progress ? h(Button, { onClick: onCancel }, t('停止审计'))
         : !passed ? h(Button, { variant: 'primary', disabled: busy, onClick: onReview },
-          t(canResume && begun && !visualAuditNeedsRevision(reviews) ? '补齐缺席评审' : begun ? '继续修订与审计' : '开始审美审计')) : null,
+          t(canResume && begun && reviews.includes(null) ? '补齐缺席评审' : begun ? '继续修订与审计' : '开始审美审计')) : null,
       onDownload ? h(Button, { variant: 'ghost', onClick: onDownload }, t('保存审计图')) : null,
     ),
   )
@@ -1569,7 +1583,7 @@ function formatSlider(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(value < 0.1 ? 3 : 2)
 }
 
-const TYPE_OVERRIDE_KEYS = ['titleSize', 'bodySize', 'lineHeight', 'letterSpacing', 'paraGap', 'paddingX', 'sectionGap', 'titleGap', 'titleTracking']
+const TYPE_OVERRIDE_KEYS = ['titleSize', 'sectionSize', 'subheadingSize', 'bodySize', 'lineHeight', 'letterSpacing', 'paraGap', 'paddingX', 'sectionGap', 'titleGap', 'titleTracking']
 const DECOR_OVERRIDE_KEYS = [
   'bg', 'bgStyle', 'ornament',
   'titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle',
@@ -1594,6 +1608,8 @@ function TypeSection(props) {
   const updateGuide = (patch) => store.updateMeta({ styleGuide: normalizeStyleGuide({ ...guide, ...patch }) })
   const rows = [
     { key: 'titleSize', label: t('标题字号'), value: design.type.titleSize, min: 20, max: 40, step: 1, unit: 'px' },
+    { key: 'sectionSize', label: t('章节标题字号'), value: sectionHeadingSize(design.type, design.decor.sectionStyle, 2), min: 15, max: 28, step: 0.5, unit: 'px' },
+    { key: 'subheadingSize', label: t('小标题字号'), value: sectionHeadingSize(design.type, design.decor.sectionStyle, 3), min: 13, max: 22, step: 0.5, unit: 'px' },
     { key: 'bodySize', label: t('正文字号'), value: design.type.bodySize, min: 13, max: 20, step: 0.5, unit: 'px' },
     { key: 'lineHeight', label: t('正文行高'), value: design.type.lineHeight, min: 1.5, max: 2.4, step: 0.05, unit: '' },
     { key: 'letterSpacing', label: t('字间距'), value: design.type.letterSpacing, min: 0, max: 0.06, step: 0.005, unit: 'em' },
@@ -1675,10 +1691,7 @@ function TypeSection(props) {
   return h('div', { className: 'ws-sections' },
     review ? h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('已应用版式审校'))),
-      h('div', { className: 'ws-row', role: 'group', 'aria-label': t('审校宽度') },
-        [320, 375, 414].map(width => h('button', { key: width, type: 'button', className: 'ws-chip' + (width === reviewWidth ? ' on' : ''),
-          'aria-pressed': width === reviewWidth, onClick: () => setReviewWidth(width) }, `${width} px`))),
-      h(LayoutReviewCard, { key: reviewWidth, review, onLocate: onLocateReviewBlock }),
+      h(LayoutReviewCard, { review, onWidth: setReviewWidth, onLocate: onLocateReviewBlock }),
     ) : null,
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('排版预设'))),
@@ -2024,6 +2037,11 @@ const DRAFT_PROOF_LABELS = {
   author: '作者有变化', digest: '摘要有变化', source: '原文链接有变化', comments: '评论设置有变化',
 }
 
+const DRAFT_COVER_CHECK_LABELS = {
+  material: '封面素材一致', url: '微信封面图一致', crop: '封面取景一致',
+  unverified: '微信封面暂未核对成功', changed: '封面素材有变化',
+}
+
 async function draftCoverSample(dataUrl) {
   try {
     const image = await loadImage(dataUrl)
@@ -2060,6 +2078,26 @@ function DraftProofDifferences({ report }) {
   )
 }
 
+function DraftProofReadback({ report }) {
+  return h('details', { className: 'ws-draft-proof-details' },
+    h('summary', null, t('逐篇核对结果')),
+    report.articles.map((item, index) => {
+      const { title, issues, images, backgrounds, coverCheck } = item
+      const facts = images && backgrounds ? [
+        issues.includes('text') ? t('正文文字有变化') : t('正文文字一致'),
+        issues.includes('images') ? t('配图有变化（回读 {returned} 张，保存 {expected} 张）', images) : t('配图 {count} 张一致', { count: images.returned }),
+        ...(issues.includes('backgrounds') ? [t('背景图有变化（回读 {returned} 张，保存 {expected} 张）', backgrounds)]
+          : issues.includes('placement') ? [t(DRAFT_PROOF_LABELS.placement)]
+            : backgrounds.expected > 0 ? [t('背景图与摆放位置一致（{count} 张）', { count: backgrounds.returned })] : []),
+        issues.includes('structure') ? t(DRAFT_PROOF_LABELS.structure) : t('分栏与表格一致'),
+        ...(DRAFT_COVER_CHECK_LABELS[coverCheck] ? [t(DRAFT_COVER_CHECK_LABELS[coverCheck])] : []),
+      ] : [t(DRAFT_PROOF_LABELS.missing)]
+      return h('section', { key: index }, h('strong', null, title),
+        h('ul', null, facts.map(fact => h('li', { key: fact }, fact))))
+    }),
+  )
+}
+
 function DraftProofPanel({ result, canRead, busy, accountScope, onMatched }) {
   const [state, setState] = React.useState({ phase: 'idle' })
   const read = async () => {
@@ -2086,6 +2124,7 @@ function DraftProofPanel({ result, canRead, busy, accountScope, onMatched }) {
         h('p', { className: 'ws-error-text' }, t('微信草稿与保存时有差异')),
         h(DraftProofDifferences, { report }),
       ) : null,
+      report ? h(DraftProofReadback, { report }) : null,
     ) : h('p', { className: 'ws-hint' }, t('切回保存时使用的公众号，再回读校样。')),
   )
 }

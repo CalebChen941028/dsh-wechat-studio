@@ -1149,6 +1149,7 @@ function ArticleBody(props) {
       key: `source-${blockIndex}`,
       className: 'ws-block' + (isSelected || marked ? ' selected' : '') + (hovered === blockIndex ? ' hovered' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
       'data-block': blockIndex,
+      'data-block-type': block.type,
       draggable: true,
       onDragStart: () => setDragIndex(blockIndex),
       onDragEnd: () => setDragIndex(null),

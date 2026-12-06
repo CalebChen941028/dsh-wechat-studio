@@ -8,7 +8,7 @@ const REUSABLE_ARTWORK = ['page', 'headings', 'divider']
 const REUSABLE_DECOR = ['titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle']
 const REUSABLE_OPTIONS = ['dropCap', 'lead', 'imageWidth', 'imageAlign', 'captionColor', 'captionAlign', 'captionSize', 'strongStyle']
 const REUSABLE_GAPS = ['sectionGap', 'titleGap']
-const STYLE_OVERRIDES = new Set(['accent', 'bg', 'bgStyle', 'ornament', 'titleSize', 'titleTracking', 'bodySize', 'lineHeight',
+const STYLE_OVERRIDES = new Set(['accent', 'bg', 'bgStyle', 'ornament', 'titleSize', 'sectionSize', 'subheadingSize', 'titleTracking', 'bodySize', 'lineHeight',
   'letterSpacing', 'paraGap', 'paddingX', ...REUSABLE_GAPS, ...REUSABLE_DECOR, ...REUSABLE_OPTIONS])
 
 function pickDesignFields(source, keys) {

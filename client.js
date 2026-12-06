@@ -80,8 +80,7 @@ const UI_EN = {
   '停止审计': 'Stop review',
   '保存审计图': 'Save review preview',
   '按评审意见修订第 {round} 版…': 'Revising version {round}…',
-  '第 {round} 轮 · 三位评审查看手机预览…': 'Round {round} · Three reviewers are inspecting the mobile preview…',
-  '第 {round} 轮 · 补齐 {missing} 位评审…': 'Round {round} · Waiting for {missing} remaining reviewer(s)…',
+  '第 {round} 轮 · 已收到 {count}/{total} 份评审': 'Round {round} · {count}/{total} reviews received',
   '审美审计第 {round} 轮 · {scores}': 'Visual review round {round} · {scores}',
   '评审结果不齐。请用支持图片输入的模型重试审美审计。': 'At least one review is missing. Retry with a model that accepts images.',
   '模型没有交付新版式，当前方案仍待通过审计。': 'The model did not deliver a revision. The current layout still needs to pass review.',
@@ -191,6 +190,16 @@ const UI_EN = {
   '正文图片仍在载入，请稍后重试。': 'Article images are still loading. Try again shortly.',
   '已应用版式审校': 'Applied layout review',
   '审校宽度': 'Review width',
+  '逐篇核对结果': 'Article-by-article checks',
+  '正文文字一致': 'Article text matched',
+  '配图 {count} 张一致': '{count} inline images matched',
+  '配图有变化（回读 {returned} 张，保存 {expected} 张）': 'Inline images differ ({returned} returned, {expected} saved)',
+  '背景图有变化（回读 {returned} 张，保存 {expected} 张）': 'Background images differ ({returned} returned, {expected} saved)',
+  '背景图与摆放位置一致（{count} 张）': 'Background images and placement matched ({count})',
+  '分栏与表格一致': 'Column and table structure matched',
+  '封面素材一致': 'Cover material matched',
+  '微信封面图一致': 'WeChat cover image matched',
+  '封面取景一致': 'Cover crop matched',
   '组件插画': 'Component artwork',
   '放置位置': 'Placement',
   '文字上方': 'Above the text',
@@ -457,6 +466,8 @@ const UI_EN = {
   '版式变体': 'Variants',
   '主色': 'Accent',
   '标题字号': 'Title size',
+  '章节标题字号': 'Section heading size',
+  '小标题字号': 'Subheading size',
   '正文字号': 'Body size',
   '正文行高': 'Line height',
   '字间距': 'Letter spacing',
@@ -1890,10 +1901,14 @@ function normalizeArticleArtwork(raw) {
 }
 
 /** Keep positions in the brief and leave uploaded pixels and filenames in the studio. */
-function designArtworkBrief(design) {
+function designArtworkBrief(design, { compact = false } = {}) {
   const custom = design?.custom
   if (!custom?.blueprint) return design
-  const art = artwork => artwork?.raster ? { uploaded: true } : artwork
+  const art = artwork => {
+    if (artwork?.raster) return { uploaded: true }
+    if (!compact || !artwork) return artwork
+    return { aspect: artwork.aspect, alt: artwork.alt, background: artwork.background }
+  }
   const placement = item => ({ ...item, artwork: art(item.artwork) })
   const blueprint = { ...custom.blueprint }
   if (blueprint.cover?.artwork) blueprint.cover = placement(blueprint.cover)
@@ -1908,9 +1923,9 @@ function describesArtwork(instruction) {
 
 function requestsOpeningArtwork(instruction = '') {
   const opening = /(?:开场|开头|题头|封面|首屏)(?:图|[^，、,.。；\n]{0,12}(?:主视觉|插[图画]|横幅|线描))|(?:插画|线描|线稿|水彩画)[^，、,.。；\n]{0,18}(?:放在|置于|用作|作)\s*(?:开场|开头|封面|首屏)|(?:opening|cover|hero) (?:illustration|artwork)/i
-  for (const phrase of instruction.split(/[。；;\n]/)) {
+  for (const phrase of instruction.split(/[。；;，,\n]/)) {
     if (!opening.test(phrase)) continue
-    if (/(?:不要|不用|无需|不加|去掉|删掉|删除|移除|取消)[^，、,.]{0,12}(?:开场|开头|题头|封面|首屏)|(?:remove|skip|without) (?:the )?(?:opening|cover|hero)/i.test(phrase)) continue
+    if (/(?:不要|不用|无需|不加|去掉|删掉|删除|移除|取消|关闭|隐藏|不显示).{0,32}(?:开场|开头|题头|封面|首屏|标题插[图画])|(?:remove|skip|hide|disable|without|no) (?:the )?(?:opening|cover|hero)/i.test(phrase)) continue
     return true
   }
   return false
@@ -2983,13 +2998,20 @@ const pickCustomEm = (value, fallback, min = 0, max = 0.08) => {
   return `${Math.round(safe * 1000) / 1000}em`
 }
 
-/**
- * Validate an AI-authored design into a complete token set. The model can
- * invent a palette, type scale and combination of layout primitives; values
- * are clamped and enum-checked so the renderer only sees safe inputs.
- * @param {object} raw custom design fragment.
- * @returns {object|null} complete custom design, or null when absent/empty.
- */
+const SECTION_FONT_BY_STYLE = { tag: 15.5, line: 17, brush: 18, band: 18, rule: 18 }
+
+function sectionHeadingSize(type, style, level) {
+  if (level === 3) {
+    if (type.subheadingSize !== undefined) return type.subheadingSize
+    if (style === 'plain') return Math.max(15, type.bodySize)
+    return ['rule', 'numbered', 'brush'].includes(style) ? 16.5 : 16
+  }
+  if (type.sectionSize !== undefined) return type.sectionSize
+  if (style === 'plain') return Math.max(19, type.bodySize + 3)
+  return SECTION_FONT_BY_STYLE[style] ?? 19
+}
+
+/** Validate a model-authored fragment before it is passed to the renderer. */
 function normalizeCustomDesign(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
   const meaningful = ['palette', 'type', 'surface', 'titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle', 'options', 'blueprint']
@@ -3014,6 +3036,8 @@ function normalizeCustomDesign(raw) {
     titleFont: pickCustomEnum(typeRaw.titleFont, DESIGN_FONT_KINDS, base.type.titleFont),
     bodyFont: pickCustomEnum(typeRaw.bodyFont, DESIGN_FONT_KINDS, base.type.bodyFont),
     titleSize: Math.round(pickCustomNumber(typeRaw.titleSize, base.type.titleSize, 20, 40)),
+    ...(Number.isFinite(typeRaw.sectionSize) && { sectionSize: Math.round(pickCustomNumber(typeRaw.sectionSize, 19, 15, 28) * 2) / 2 }),
+    ...(Number.isFinite(typeRaw.subheadingSize) && { subheadingSize: Math.round(pickCustomNumber(typeRaw.subheadingSize, 16, 13, 22) * 2) / 2 }),
     titleWeight: Math.round(pickCustomNumber(typeRaw.titleWeight, base.type.titleWeight, 300, 900) / 100) * 100,
     titleTracking: pickCustomEm(typeRaw.titleTracking, base.type.titleTracking, -0.02, 0.08),
     bodySize: Math.round(pickCustomNumber(typeRaw.bodySize, base.type.bodySize, 13, 20) * 2) / 2,
@@ -3177,6 +3201,11 @@ function composeDesign(stored) {
     lineHeight: Math.round(pick(overrides.lineHeight, theme.type.lineHeight, 1.5, 2.4) * 100) / 100,
     letterSpacing: Math.round(pick(overrides.letterSpacing, parseFloat(theme.type.letterSpacing) || 0, 0, 0.06) * 1000) / 1000,
     paraGap: Math.round(pick(overrides.paraGap, theme.type.paraGap, 10, 40)),
+  }
+  for (const [key, min, max] of [['sectionSize', 15, 28], ['subheadingSize', 13, 22]]) {
+    if (Number.isFinite(overrides[key]) || Number.isFinite(theme.type[key])) {
+      type[key] = Math.round(pick(overrides[key], theme.type[key], min, max) * 2) / 2
+    }
   }
 
   const layout = {
@@ -4626,17 +4655,17 @@ function renderHeading(block, index, ctx) {
   const { design, colors, type, layout } = ctx
   const level = block.level ?? 2
   const style = design.decor.sectionStyle
+  const fontSize = `${sectionHeadingSize(type, style, level)}px`
   const gap = `${layout.sectionGap}px 0 ${level === 3 ? '10px' : '14px'}`
   const headingStyle = level === 3
-    ? { fontSize: '16px', fontWeight: 600, lineHeight: 1.7, letterSpacing: '0.02em', color: colors.text }
-    : { fontSize: '19px', fontWeight: 700, lineHeight: 1.6, letterSpacing: '0.02em', color: colors.text }
+    ? { fontSize, fontWeight: 600, lineHeight: 1.7, letterSpacing: '0.02em', color: colors.text }
+    : { fontSize, fontWeight: 700, lineHeight: 1.6, letterSpacing: '0.02em', color: colors.text }
 
   if (style === 'plain') {
     const nested = level === 3
     const top = nested ? Math.max(12, Math.round(layout.sectionGap * 0.62)) : layout.sectionGap
     return section({ margin: `${top}px 0 ${nested ? 8 : 12}px` }, [
       section({ ...headingStyle, fontFamily: nested ? ctx.bodyFont : ctx.titleFont,
-        fontSize: `${nested ? Math.max(15, type.bodySize) : Math.max(19, type.bodySize + 3)}px`,
         lineHeight: 1.48, fontWeight: nested ? 600 : type.titleWeight, letterSpacing: type.titleTracking }, text(plainText(block.text))),
     ])
   }
@@ -4644,22 +4673,22 @@ function renderHeading(block, index, ctx) {
   if (level === 3) {
     if (style === 'rule' || style === 'numbered') {
       return section({ margin: gap }, [
-        section({ ...headingStyle, fontFamily: ctx.titleFont, fontSize: '16.5px', fontWeight: 600, letterSpacing: '0.03em' }, text(plainText(block.text))),
+        section({ ...headingStyle, fontFamily: ctx.titleFont, letterSpacing: '0.03em' }, text(plainText(block.text))),
       ])
     }
     if (style === 'brush') {
       return section({ margin: gap, textAlign: 'center' }, [
-        section({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, fontSize: '16.5px', fontWeight: 600, letterSpacing: '0.06em' }, text(plainText(block.text))),
+        section({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, letterSpacing: '0.06em' }, text(plainText(block.text))),
       ])
     }
     if (style === 'band') {
       return section({ margin: gap, background: colors.text, padding: '7px 12px' }, [
-        span({ ...headingStyle, color: colors.bg, fontSize: '16px' }, text(plainText(block.text))),
+        span({ ...headingStyle, color: colors.bg }, text(plainText(block.text))),
       ])
     }
     if (style === 'folio') {
       return section({ margin: gap }, [
-        span({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, fontSize: '16px', letterSpacing: '0.05em' }, text(plainText(block.text))),
+        span({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, letterSpacing: '0.05em' }, text(plainText(block.text))),
       ])
     }
     return section({ margin: gap }, [
@@ -4677,31 +4706,31 @@ function renderHeading(block, index, ctx) {
           borderRadius: '999px',
           padding: '7px 24px',
         }, [
-          section({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, fontSize: '18px', fontWeight: 700, letterSpacing: '0.08em', textAlign: 'center' }, text(plainText(block.text))),
+          section({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, letterSpacing: '0.08em', textAlign: 'center' }, text(plainText(block.text))),
         ]),
         section({ width: '54px', height: '2px', background: rgba(colors.accent, 0.35), borderRadius: '2px', margin: '10px auto 0' }),
       ])
     case 'band':
       return section({ margin: gap, background: colors.text, padding: '10px 14px' }, [
         span({ display: 'inline-block', color: ensureReadable(colors.accent, colors.text), fontSize: '11px', fontWeight: 700, letterSpacing: '0.18em', marginRight: '10px', verticalAlign: 'middle' }, text(String(index).padStart(2, '0'))),
-        span({ ...headingStyle, color: colors.bg, fontSize: '18px', verticalAlign: 'middle' }, text(plainText(block.text))),
+        span({ ...headingStyle, color: colors.bg, verticalAlign: 'middle' }, text(plainText(block.text))),
       ])
     case 'folio':
       return section({ margin: gap, borderTop: `1px solid ${colors.border}`, paddingTop: '12px' }, [
         span({ display: 'inline-block', color: colors.accent, fontSize: '11px', letterSpacing: '0.14em', marginRight: '10px', verticalAlign: 'top' }, text(String(index).padStart(2, '0'))),
-        span({ ...headingStyle, display: 'inline-block', fontFamily: ctx.titleFont, fontSize: '19px', letterSpacing: '0.04em', verticalAlign: 'top' }, text(plainText(block.text))),
+        span({ ...headingStyle, display: 'inline-block', fontFamily: ctx.titleFont, letterSpacing: '0.04em', verticalAlign: 'top' }, text(plainText(block.text))),
       ])
     case 'tag':
       return section({ margin: gap }, [
         section({
           display: 'inline-block', background: colors.accentSoft, color: colors.accent,
-          padding: '6px 12px', borderRadius: '6px', ...headingStyle, fontSize: '15.5px',
+          padding: '6px 12px', borderRadius: '6px', ...headingStyle,
         }, text(plainText(block.text))),
       ])
     case 'rule':
       return section({ margin: gap, borderTop: `1px solid ${colors.border}`, paddingTop: '13px' }, [
         section({ fontSize: '10.5px', letterSpacing: '0.26em', color: colors.accent, marginBottom: '7px' }, text(String(index).padStart(2, '0'))),
-        section({ ...headingStyle, fontSize: '18px', fontWeight: 600, letterSpacing: '0.03em' }, text(plainText(block.text))),
+        section({ ...headingStyle, fontWeight: 600, letterSpacing: '0.03em' }, text(plainText(block.text))),
       ])
     case 'numbered':
       return section({ margin: gap }, [
@@ -4714,7 +4743,7 @@ function renderHeading(block, index, ctx) {
     case 'line':
       return section({ margin: gap, textAlign: 'center' }, [
         span({ display: 'inline-block', width: '22px', height: '1px', background: colors.border, verticalAlign: 'middle', marginRight: '10px' }),
-        span({ ...headingStyle, fontSize: '17px', verticalAlign: 'middle' }, text(plainText(block.text))),
+        span({ ...headingStyle, verticalAlign: 'middle' }, text(plainText(block.text))),
         span({ display: 'inline-block', width: '22px', height: '1px', background: colors.border, verticalAlign: 'middle', marginLeft: '10px' }),
       ])
     case 'dot':
@@ -5265,9 +5294,13 @@ function compareLayoutDesigns(left, right, blocks) {
   const newComponents = componentMap(after)
   const components = [...new Set([...oldComponents.keys(), ...newComponents.keys()])]
     .filter(key => !equal(oldComponents.get(key), newComponents.get(key)))
+  const headingSizes = [['sectionSize', 2], ['subheadingSize', 3]].map(([key, level]) => ({ key,
+    before: sectionHeadingSize(before.type, before.decor.sectionStyle, level),
+    after: sectionHeadingSize(after.type, after.decor.sectionStyle, level),
+  })).filter(change => change.before !== change.after)
   return {
     palette: changed('colors', ['bg', 'card', 'text', 'secondary', 'accent', 'accentSoft', 'border']),
-    typography: changed('type', ['titleFont', 'bodyFont', 'titleSize', 'titleWeight', 'bodySize', 'lineHeight', 'letterSpacing', 'titleTracking', 'paraGap']),
+    typography: [...changed('type', ['titleFont', 'bodyFont', 'titleSize', 'titleWeight', 'bodySize', 'lineHeight', 'letterSpacing', 'titleTracking', 'paraGap']), ...headingSizes],
     spacing: changed('layout', ['paddingX', 'sectionGap', 'titleGap']),
     decoration: !equal(before.decor, after.decor) || !equal(before.surface, after.surface),
     cover: !equal(before.blueprint?.cover, after.blueprint?.cover)
@@ -5443,16 +5476,20 @@ function visualAuditNeedsRevision(reviews) {
   return normalizeVisualAudit(reviews).some(review => review !== null && review.score <= VISUAL_AUDIT_PASS_SCORE)
 }
 
-async function runVisualReviewers(generate, code, { sequential = false, signal, reviewerIds } = {}) {
+async function runVisualReviewers(generate, code, { sequential = false, signal, reviewerIds, onReview } = {}) {
   const reviewers = reviewerIds === undefined ? VISUAL_AUDIT_REVIEWERS : VISUAL_AUDIT_REVIEWERS.filter(({ id }) => reviewerIds.includes(id))
   const grade = async reviewer => {
+    let review
     try {
       signal?.throwIfAborted()
       const { output, model } = await generate(visualReviewerPrompt(reviewer))
-      return parseVisualReview(reviewer, output, code, model)
+      signal?.throwIfAborted()
+      review = parseVisualReview(reviewer, output, code, model)
     } catch {
       return null
     }
+    if (review) await onReview?.(review)
+    return review
   }
   const results = []
   if (sequential) {
@@ -5777,7 +5814,8 @@ function compareDraftProof(proof, returned, owner = document) {
     const { title } = before
     const after = returned[index]
     if (after == null) return { title, issues: ['missing'] }
-    const checks = compareDraftParts(before.parts, inspectDraftHtml(after.content, owner))
+    const returnedParts = inspectDraftHtml(after.content, owner)
+    const checks = compareDraftParts(before.parts, returnedParts)
     const issues = []
     if (title.normalize('NFC') !== String(after.title ?? '').trim().normalize('NFC')) issues.push('title')
     if (!checks.articleTextKept) issues.push('text')
@@ -5785,19 +5823,27 @@ function compareDraftProof(proof, returned, owner = document) {
     if (!checks.backgroundAssetsKept) issues.push('backgrounds')
     else if (!checks.backgroundPlacementKept) issues.push('placement')
     if (!checks.columnsKept || !checks.tableRowsKept) issues.push('structure')
+    let coverCheck = before.thumbMediaId ? 'material' : 'none'
     if (before.thumbMediaId !== after.thumbMediaId) {
       // WeChat sometimes returns only a resized or re-encoded thumbnail URL.
       const fallback = !after.thumbMediaId && isWechatImage(after.thumbUrl)
       const sameUrl = fallback && isWechatImage(before.thumbUrl) && sameDraftImage(before.thumbUrl, after.thumbUrl)
-      if (!sameUrl && !(fallback && compareCoverSamples(before.thumbSample, after.thumbSample))) {
-        issues.push(!after.thumbMediaId && before.thumbSample && !after.thumbSample ? 'cover-unverified' : 'cover')
+      if (sameUrl) coverCheck = 'url'
+      else if (fallback && compareCoverSamples(before.thumbSample, after.thumbSample)) coverCheck = 'crop'
+      else {
+        const unverified = !after.thumbMediaId && before.thumbSample && !after.thumbSample
+        coverCheck = unverified ? 'unverified' : 'changed'
+        issues.push(unverified ? 'cover-unverified' : 'cover')
       }
     }
     if (before.metadata) {
       const metadata = draftMetadata(after)
       for (const key of ['author', 'digest', 'source', 'comments']) if (before.metadata[key] !== metadata[key]) issues.push(key)
     }
-    return { title, issues }
+    return { title, issues, coverCheck,
+      images: { expected: before.parts.images.length, returned: returnedParts.images.length },
+      backgrounds: { expected: before.parts.imageBackgrounds.length, returned: returnedParts.imageBackgrounds.length },
+    }
   })
   return { expectedCount: articles.length, returnedCount: returned.length, articles,
     ok: articles.length === returned.length && articles.every(item => item.issues.length === 0) }
@@ -6994,7 +7040,7 @@ const REUSABLE_ARTWORK = ['page', 'headings', 'divider']
 const REUSABLE_DECOR = ['titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle']
 const REUSABLE_OPTIONS = ['dropCap', 'lead', 'imageWidth', 'imageAlign', 'captionColor', 'captionAlign', 'captionSize', 'strongStyle']
 const REUSABLE_GAPS = ['sectionGap', 'titleGap']
-const STYLE_OVERRIDES = new Set(['accent', 'bg', 'bgStyle', 'ornament', 'titleSize', 'titleTracking', 'bodySize', 'lineHeight',
+const STYLE_OVERRIDES = new Set(['accent', 'bg', 'bgStyle', 'ornament', 'titleSize', 'sectionSize', 'subheadingSize', 'titleTracking', 'bodySize', 'lineHeight',
   'letterSpacing', 'paraGap', 'paddingX', ...REUSABLE_GAPS, ...REUSABLE_DECOR, ...REUSABLE_OPTIONS])
 
 function pickDesignFields(source, keys) {
@@ -7146,7 +7192,7 @@ async function readHostEnvelope(response) {
  * Falls back to a normal JSON call when streaming is unavailable.
  * @param {string} action action name.
  * @param {object} payload action payload.
- * @param {{ timeoutMs?: number, onProgress?: (chars: number) => void }} options callbacks.
+ * @param {{ timeoutMs?: number, onProgress?: (chars: number) => void, onReview?: (review: object) => void }} options callbacks.
  * @returns {Promise<any>} final value.
  */
 async function callHostStream(action, payload = {}, options = {}) {
@@ -7213,6 +7259,7 @@ async function callHostStream(action, payload = {}, options = {}) {
           if (event !== null && typeof event === 'object') {
             if (event.type === 'progress' && typeof event.chars === 'number') options.onProgress?.(event.chars)
             else if (event.type === 'phase' && ['reasoning', 'retry'].includes(event.phase)) options.onPhase?.(event.phase)
+            else if (event.type === 'review' && event.review && !deadline.signal.aborted) options.onReview?.(event.review)
             else if (event.type === 'done') value = event.value
             else if (event.type === 'error') failure = bridgeError(event.code ?? 'ai-failed', event.message ?? 'AI 修改失败')
           }
@@ -7744,7 +7791,7 @@ function useDocumentStore() {
   const [storageMode, setStorageMode] = React.useState('local')
   const [remoteNotice, setRemoteNotice] = React.useState(null)
   const [layoutReview, setLayoutReview] = React.useState(null)
-  const saveQueue = React.useRef({ tail: Promise.resolve(), saved: null, latest: null, pending: null, failed: null, mounted: false, removedDrafts: new Set() })
+  const saveQueue = React.useRef({ tail: Promise.resolve(), saved: null, latest: null, pending: null, failed: null, mounted: false, flushNext: false, removedDrafts: new Set() })
   const channelRef = React.useRef(null)
   const tabIdRef = React.useRef(`tab-${Math.random().toString(36).slice(2, 9)}`)
   const docsRef = React.useRef(docs)
@@ -7867,14 +7914,17 @@ function useDocumentStore() {
     if (!hydrated) return undefined
     const queue = saveQueue.current
     if (queue.saved?.docs === docs && queue.saved.activeId === activeId && (queue.latest === null || queue.saved === queue.latest)) {
-      setSaveStatus('saved')
+      if (saveStatus !== 'saved') setSaveStatus('saved')
       return undefined
     }
-    const job = { docs, activeId, mode: storageMode, hosted: studioStorage, timer: setTimeout(saveNow, 350) }
+    const flush = queue.flushNext
+    queue.flushNext = false
+    const job = { docs, activeId, mode: storageMode, hosted: studioStorage, timer: flush ? null : setTimeout(saveNow, 350) }
     queue.latest = job
     queue.pending = job
     queue.failed = null
-    setSaveStatus('pending')
+    if (flush) void saveNow()
+    else if (saveStatus !== 'pending') setSaveStatus('pending')
     return () => clearTimeout(job.timer)
   }, [docs, activeId, hydrated, storageMode, studioStorage, saveNow])
 
@@ -7959,7 +8009,8 @@ function useDocumentStore() {
       : entry))
   }, [])
 
-  const setAiLayouts = React.useCallback((base, aiLayouts) => {
+  const setAiLayouts = React.useCallback((base, aiLayouts, { flush = false } = {}) => {
+    if (flush) saveQueue.current.flushNext = true
     setDocs(list => list.map(entry => entry.id === base.id && sameLayoutSource(entry, base) ? { ...entry, aiLayouts } : entry))
   }, [])
 
@@ -8051,6 +8102,7 @@ function StudioPanel(props) {
   const [markedBlocks, setMarkedBlocks] = React.useState(null)
   React.useEffect(() => { setMarkedBlocks(null) }, [doc.id, doc.text])
   const [layoutPreview, setLayoutPreview] = React.useState(null)
+  const [candidateReviewWidth, setCandidateReviewWidth] = React.useState(320)
   const [toasts, setToasts] = React.useState([])
   const [hostStatus, setHostStatus] = React.useState({ phase: 'loading', configured: false, appIdPreview: null, message: '' })
   const [imageReady, setImageReady] = React.useState(false)
@@ -8201,8 +8253,8 @@ function StudioPanel(props) {
   [activePreview, parsed.blocks, shownDesign, article, imageVersion])
   const candidateReview = React.useMemo(() => activePreview
     ? { design: activePreview.design, report: reviewArticleLayout(shownArticle, parsed.blocks,
-      { design: shownDesign, openingArtwork: activePreview.openingArtwork }) } : null,
-  [activePreview, shownArticle, shownDesign, parsed.blocks])
+      { design: shownDesign, openingArtwork: activePreview.openingArtwork, viewport: candidateReviewWidth }) } : null,
+  [activePreview, shownArticle, shownDesign, parsed.blocks, candidateReviewWidth])
 
   const scrollEditorToBlock = React.useCallback((index, shouldFocus) => {
     const block = parsed.blocks.filter(entry => entry.type !== 'title')[index]
@@ -8489,7 +8541,7 @@ function StudioPanel(props) {
         narrow, compact, visible: narrow ? narrowView === 'design' : rightOpen, showClose: narrow || compact, onClose: closeDesign,
         takeSnapshot, snapshotVersion,
         onLayoutPreview: setLayoutPreview, initialDesignRequest,
-        candidateReview,
+        candidateReview, onCandidateReviewWidth: setCandidateReviewWidth,
         activePreview,
         onLocateReviewBlock: (index) => {
           setMarkedBlocks(null)
@@ -10108,6 +10160,7 @@ function ArticleBody(props) {
       key: `source-${blockIndex}`,
       className: 'ws-block' + (isSelected || marked ? ' selected' : '') + (hovered === blockIndex ? ' hovered' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
       'data-block': blockIndex,
+      'data-block-type': block.type,
       draggable: true,
       onDragStart: () => setDragIndex(blockIndex),
       onDragEnd: () => setDragIndex(null),
@@ -10214,7 +10267,8 @@ function DesignPanel(props) {
       h('div', { className: 'ws-pane' + (tab === 'ai' ? '' : ' ws-pane-hidden') },
         h(AiSection, { key: doc.id, store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, onLayoutPreview: props.onLayoutPreview,
           visible: props.visible && tab === 'ai', initialDesignRequest: props.initialDesignRequest,
-          onShowPreview: props.onShowPreview, candidateReview: props.candidateReview, onLocateReviewBlock: props.onLocateReviewBlock })),
+          onShowPreview: props.onShowPreview, candidateReview: props.candidateReview, onCandidateReviewWidth: props.onCandidateReviewWidth,
+          onLocateReviewBlock: props.onLocateReviewBlock })),
       h('div', { className: 'ws-pane' + (tab === 'theme' ? '' : ' ws-pane-hidden') },
         h(ThemeSection, { store, design, analysis, doc, toast, activePreview: props.activePreview })),
       h('div', { className: 'ws-pane' + (tab === 'type' ? '' : ' ws-pane-hidden') },
@@ -10407,12 +10461,15 @@ async function layoutImageHints(blocks, selectedImage) {
   return hints.filter(Boolean)
 }
 
-function LayoutReviewCard({ review, busy, onLocate, onRepair }) {
+function LayoutReviewCard({ review, busy, onWidth, onLocate, onRepair }) {
   const [expanded, setExpanded] = React.useState(false)
   const { issues, viewport } = review
   const visible = expanded ? issues : issues.slice(0, 4)
   return h('div', { className: 'ws-layout-review' },
     h('strong', null, t('版式审校 · {width}px', { width: viewport })),
+    onWidth ? h('div', { className: 'ws-row', role: 'group', 'aria-label': t('审校宽度') },
+      [320, 375, 414].map(width => h('button', { key: width, type: 'button', className: 'ws-chip' + (width === viewport ? ' on' : ''),
+        'aria-pressed': width === viewport, onClick: () => onWidth(width) }, `${width} px`))) : null,
     issues.length === 0 ? h('p', { className: 'ws-hint' }, t('窄屏、图片地址和 HTML 体积检查通过。')) : null,
     visible.length === 0 ? null : h('ul', null, visible.map(issue => h('li', { key: `${issue.code}:${issue.block}` },
       h('div', { className: issue.level === 'error' ? 'ws-error-text' : undefined },
@@ -10429,6 +10486,7 @@ function LayoutReviewCard({ review, busy, onLocate, onRepair }) {
 const LAYOUT_CHANGE_LABELS = {
   bg: '纸色', card: '卡片底色', text: '正文颜色', secondary: '次要文字颜色', accent: '强调色', accentSoft: '浅强调色', border: '边框色',
   titleFont: '标题字体', bodyFont: '正文字体', titleSize: '标题字号', titleWeight: '标题字重', bodySize: '正文字号', lineHeight: '行高',
+  sectionSize: '章节标题字号', subheadingSize: '小标题字号',
   letterSpacing: '字间距', titleTracking: '标题字距', paraGap: '段间距', paddingX: '左右留白', sectionGap: '章节间距', titleGap: '标题间距',
 }
 
@@ -10979,14 +11037,14 @@ function AiSection(props) {
       if (!candidate.layoutOnly) { setRewrite(candidate); return }
       if (revision) selected = 'second'
       layouts = { ...layouts, [selected]: candidate }
-      store.setAiLayouts(base, layouts)
+      store.setAiLayouts(base, layouts, { flush: true })
       if (revision) setLayoutChoice(selected)
     }
     try {
       for (let count = 0; count < 3; count++) {
         checkSource()
         const previous = normalizeVisualAudit(candidate.visualAudit)
-        const needsRevision = visualAuditNeedsRevision(previous)
+        const needsRevision = !previous.includes(null) && visualAuditNeedsRevision(previous)
         if (needsRevision) {
           setVisualProgress({ phase: 'revision', round: round + 1 })
           const fixes = previous.filter(review => review && review.score <= VISUAL_AUDIT_PASS_SCORE)
@@ -11015,7 +11073,7 @@ function AiSection(props) {
         const sameSheet = Boolean(sheet)
         const reviewerIds = sameSheet ? VISUAL_AUDIT_REVIEWERS.filter((_, index) => previous[index] === null).map(({ id }) => id) : undefined
         if (!sameSheet) round++
-        setVisualProgress({ phase: 'review', round, missing: reviewerIds?.length })
+        setVisualProgress({ phase: 'review', round })
         if (!sameSheet) {
           setVisualSheet(null)
           const rendered = await makeVisualAuditSheet(base, candidate, expandImageRefs, { date: formatDate(base.updatedAt), signal })
@@ -11030,14 +11088,21 @@ function AiSection(props) {
         }
         checkSource()
         setVisualSheet(sheet)
+        const recordReviews = returned => {
+          const current = store.getDoc()
+          if (signal.aborted || !live.current || current?.id !== base.id || !sameLayoutSource(base, current)) return
+          const existing = candidate.visualAudit ?? []
+          const reviews = normalizeVisualAudit([...existing, ...returned]).filter(Boolean)
+          if (reviews.length === existing.length) return
+          candidate = { ...candidate, visualAudit: reviews, visualRound: round }
+          keepCandidate(false)
+        }
         const result = await callHostStream('visualAudit', { code: sheet.code, image: sheet.dataUrl.split(',')[1], reviewerIds, modelOptions },
-          { timeoutMs: AI_HOST_TIMEOUT_MS, signal })
+          { timeoutMs: AI_HOST_TIMEOUT_MS, signal, onReview: review => recordReviews([review]) })
         checkSource()
-        const returned = Array.isArray(result?.reviews) ? result.reviews : []
-        const reviews = normalizeVisualAudit([...(sameSheet ? previous.filter(Boolean) : []), ...returned]).filter(Boolean)
-        candidate = { ...candidate, visualAudit: reviews, visualRound: round }
-        keepCandidate(false)
-        if (reviews.length < VISUAL_AUDIT_REVIEWERS.length && !visualAuditNeedsRevision(reviews)) {
+        recordReviews(Array.isArray(result?.reviews) ? result.reviews : [])
+        const reviews = candidate.visualAudit ?? []
+        if (reviews.length < VISUAL_AUDIT_REVIEWERS.length) {
           toast(t(reviews.length > 0 ? '有评审未返回。补评会沿用这张校样和已有评分。' : '评审结果不齐。请用支持图片输入的模型重试审美审计。'), 'error')
           break
         }
@@ -11152,7 +11217,7 @@ function AiSection(props) {
     ),
     h(AiModelControls, { model: modelInfo, choice: modelOptions?.effort ?? '', busy,
       onRefresh: refreshModel, onEffort: effort => setModelChoice(effort ? { provider: modelInfo.provider, model: modelInfo.model, effort } : null) }),
-    pending === null && doc.text.trim() !== '' && !doc.meta.initialDesignClosed ? (
+    pending === null && doc.text.trim() !== '' ? (
       briefOpen ? h(InitialDesignCard, { key: initialBriefKey, brief: savedBrief, draft: briefRecord?.draft, onEdit: updateBriefDraft, working: briefRunning, busy,
         phase, articleContext: briefRecord?.articleContext,
         onStart: startInitialBrief, onConfirm: confirmInitialBrief,
@@ -11283,11 +11348,11 @@ function AiSection(props) {
           other: alternate ? (layoutChoice === 'first' ? alternate.design : pending.design) : null,
           otherLabel: t(layoutChoice === 'first' ? '方案 B' : '方案 A'), blocks: sourceBlocks }),
         candidateReview === null ? null : h(LayoutReviewCard, {
-          key: layoutChoice, review: candidateReview, busy, onLocate: props.onLocateReviewBlock,
+          key: layoutChoice, review: candidateReview, busy, onWidth: props.onCandidateReviewWidth, onLocate: props.onLocateReviewBlock,
           onRepair: () => {
             const notes = candidateReview.issues.filter(issue => issue.designFix).slice(0, 12).map(issue =>
               `${issue.block === null ? '整篇' : `正文第 ${issue.block} 块`} ${issue.message}。${issue.suggestion}`)
-            send(`在当前方案上修整以下版式。保留标题、正文、图片及锁定范围。\n${notes.join('\n')}`, true, { refinePreview: true })
+            send(`修整当前方案在 ${candidateReview.viewport} px 手机宽度下的问题。保留标题、正文、图片及锁定范围。\n${notes.join('\n')}`, true, { refinePreview: true })
           },
         }),
         reviewCard,
@@ -11466,12 +11531,14 @@ function VisualAuditCard({ proposal, busy, progress, canResume, onReview, onCanc
   const reviews = normalizeVisualAudit(proposal.visualAudit)
   const passed = visualAuditPassed(reviews)
   const begun = proposal.visualRound > 0
+  const completed = reviews.filter(Boolean).length
   return h('section', { className: 'ws-visual-audit', 'aria-label': t('视觉审美审计') },
     h('div', { className: 'ws-card-head' }, h(Icon, { name: 'sparkles', size: 14 }),
       h('strong', null, t('视觉审美审计')),
       begun ? h('span', { className: 'ws-badge' + (passed ? ' ok' : '') }, t(passed ? '已通过' : '待通过')) : null),
-    progress ? h('p', { className: 'ws-hint', role: 'status' }, t(progress.phase === 'revision' ? '按评审意见修订第 {round} 版…'
-      : progress.missing ? '第 {round} 轮 · 补齐 {missing} 位评审…' : '第 {round} 轮 · 三位评审查看手机预览…', progress)) : null,
+    progress ? h('p', { className: 'ws-hint', role: 'status' }, progress.phase === 'revision'
+      ? t('按评审意见修订第 {round} 版…', progress)
+      : t('第 {round} 轮 · 已收到 {count}/{total} 份评审', { ...progress, count: completed, total: reviews.length })) : null,
     begun ? h('ul', { className: 'ws-visual-reviews' }, VISUAL_AUDIT_REVIEWERS.map(({ id, title }, index) => {
       const review = reviews[index]
       return h('li', { key: id },
@@ -11483,7 +11550,7 @@ function VisualAuditCard({ proposal, busy, progress, canResume, onReview, onCanc
     h('div', { className: 'ws-row' },
       progress ? h(Button, { onClick: onCancel }, t('停止审计'))
         : !passed ? h(Button, { variant: 'primary', disabled: busy, onClick: onReview },
-          t(canResume && begun && !visualAuditNeedsRevision(reviews) ? '补齐缺席评审' : begun ? '继续修订与审计' : '开始审美审计')) : null,
+          t(canResume && begun && reviews.includes(null) ? '补齐缺席评审' : begun ? '继续修订与审计' : '开始审美审计')) : null,
       onDownload ? h(Button, { variant: 'ghost', onClick: onDownload }, t('保存审计图')) : null,
     ),
   )
@@ -11767,7 +11834,7 @@ function formatSlider(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(value < 0.1 ? 3 : 2)
 }
 
-const TYPE_OVERRIDE_KEYS = ['titleSize', 'bodySize', 'lineHeight', 'letterSpacing', 'paraGap', 'paddingX', 'sectionGap', 'titleGap', 'titleTracking']
+const TYPE_OVERRIDE_KEYS = ['titleSize', 'sectionSize', 'subheadingSize', 'bodySize', 'lineHeight', 'letterSpacing', 'paraGap', 'paddingX', 'sectionGap', 'titleGap', 'titleTracking']
 const DECOR_OVERRIDE_KEYS = [
   'bg', 'bgStyle', 'ornament',
   'titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle',
@@ -11792,6 +11859,8 @@ function TypeSection(props) {
   const updateGuide = (patch) => store.updateMeta({ styleGuide: normalizeStyleGuide({ ...guide, ...patch }) })
   const rows = [
     { key: 'titleSize', label: t('标题字号'), value: design.type.titleSize, min: 20, max: 40, step: 1, unit: 'px' },
+    { key: 'sectionSize', label: t('章节标题字号'), value: sectionHeadingSize(design.type, design.decor.sectionStyle, 2), min: 15, max: 28, step: 0.5, unit: 'px' },
+    { key: 'subheadingSize', label: t('小标题字号'), value: sectionHeadingSize(design.type, design.decor.sectionStyle, 3), min: 13, max: 22, step: 0.5, unit: 'px' },
     { key: 'bodySize', label: t('正文字号'), value: design.type.bodySize, min: 13, max: 20, step: 0.5, unit: 'px' },
     { key: 'lineHeight', label: t('正文行高'), value: design.type.lineHeight, min: 1.5, max: 2.4, step: 0.05, unit: '' },
     { key: 'letterSpacing', label: t('字间距'), value: design.type.letterSpacing, min: 0, max: 0.06, step: 0.005, unit: 'em' },
@@ -11873,10 +11942,7 @@ function TypeSection(props) {
   return h('div', { className: 'ws-sections' },
     review ? h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('已应用版式审校'))),
-      h('div', { className: 'ws-row', role: 'group', 'aria-label': t('审校宽度') },
-        [320, 375, 414].map(width => h('button', { key: width, type: 'button', className: 'ws-chip' + (width === reviewWidth ? ' on' : ''),
-          'aria-pressed': width === reviewWidth, onClick: () => setReviewWidth(width) }, `${width} px`))),
-      h(LayoutReviewCard, { key: reviewWidth, review, onLocate: onLocateReviewBlock }),
+      h(LayoutReviewCard, { review, onWidth: setReviewWidth, onLocate: onLocateReviewBlock }),
     ) : null,
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('排版预设'))),
@@ -12222,6 +12288,11 @@ const DRAFT_PROOF_LABELS = {
   author: '作者有变化', digest: '摘要有变化', source: '原文链接有变化', comments: '评论设置有变化',
 }
 
+const DRAFT_COVER_CHECK_LABELS = {
+  material: '封面素材一致', url: '微信封面图一致', crop: '封面取景一致',
+  unverified: '微信封面暂未核对成功', changed: '封面素材有变化',
+}
+
 async function draftCoverSample(dataUrl) {
   try {
     const image = await loadImage(dataUrl)
@@ -12258,6 +12329,26 @@ function DraftProofDifferences({ report }) {
   )
 }
 
+function DraftProofReadback({ report }) {
+  return h('details', { className: 'ws-draft-proof-details' },
+    h('summary', null, t('逐篇核对结果')),
+    report.articles.map((item, index) => {
+      const { title, issues, images, backgrounds, coverCheck } = item
+      const facts = images && backgrounds ? [
+        issues.includes('text') ? t('正文文字有变化') : t('正文文字一致'),
+        issues.includes('images') ? t('配图有变化（回读 {returned} 张，保存 {expected} 张）', images) : t('配图 {count} 张一致', { count: images.returned }),
+        ...(issues.includes('backgrounds') ? [t('背景图有变化（回读 {returned} 张，保存 {expected} 张）', backgrounds)]
+          : issues.includes('placement') ? [t(DRAFT_PROOF_LABELS.placement)]
+            : backgrounds.expected > 0 ? [t('背景图与摆放位置一致（{count} 张）', { count: backgrounds.returned })] : []),
+        issues.includes('structure') ? t(DRAFT_PROOF_LABELS.structure) : t('分栏与表格一致'),
+        ...(DRAFT_COVER_CHECK_LABELS[coverCheck] ? [t(DRAFT_COVER_CHECK_LABELS[coverCheck])] : []),
+      ] : [t(DRAFT_PROOF_LABELS.missing)]
+      return h('section', { key: index }, h('strong', null, title),
+        h('ul', null, facts.map(fact => h('li', { key: fact }, fact))))
+    }),
+  )
+}
+
 function DraftProofPanel({ result, canRead, busy, accountScope, onMatched }) {
   const [state, setState] = React.useState({ phase: 'idle' })
   const read = async () => {
@@ -12284,6 +12375,7 @@ function DraftProofPanel({ result, canRead, busy, accountScope, onMatched }) {
         h('p', { className: 'ws-error-text' }, t('微信草稿与保存时有差异')),
         h(DraftProofDifferences, { report }),
       ) : null,
+      report ? h(DraftProofReadback, { report }) : null,
     ) : h('p', { className: 'ws-hint' }, t('切回保存时使用的公众号，再回读校样。')),
   )
 }
@@ -13836,7 +13928,7 @@ const STUDIO_CSS = `
 .ws-block.selected{outline:2px solid var(--ws-brand);outline-offset:2px}
 .ws-block:hover,.ws-block.selected{content-visibility:visible;contain:none;z-index:6}
 .ws-block-tools{position:absolute;top:-13px;right:2px;display:none;align-items:center;gap:1px;padding:2px;border-radius:7px;background:#212226;box-shadow:0 6px 18px rgba(0,0,0,.28);z-index:30}
-.ws-block:hover .ws-block-tools{display:flex}
+.ws-block:hover .ws-block-tools,.ws-block.selected[data-block-type="image"] .ws-block-tools{display:flex}
 .ws-block-tools button{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:#e6e6e6;cursor:pointer}
 .ws-block-tools button:hover{background:#3a3b40}
 .ws-block-tag{position:absolute;left:-2px;top:-18px;font-size:10px;line-height:16px;padding:0 6px;border-radius:4px;background:var(--ws-brand);color:var(--ws-bg);z-index:3}
@@ -14102,6 +14194,8 @@ const STUDIO_CSS = `
 .ws-draft-proof{border-top:1px solid var(--ws-border);padding-top:7px;margin-top:3px;display:grid;gap:5px}
 .ws-draft-proof ul{margin:3px 0;padding-inline-start:18px;overflow-wrap:anywhere}
 .ws-draft-proof p.ws-error-text{color:var(--ws-danger)}
+.ws-draft-proof-details summary{cursor:pointer;color:var(--ws-accent);font-size:12px}
+.ws-draft-proof-details section{margin-top:8px;font-size:12px}
 .ws-link{border:0;background:transparent;padding:0;color:var(--ws-brand);font:inherit;font-size:11.5px;cursor:pointer;text-align:left;text-decoration:none}
 .ws-link:hover{text-decoration:underline}
 .ws-menu-anchor{position:relative}

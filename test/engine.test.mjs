@@ -567,12 +567,15 @@ test('素排标题按各自留白渲染，引文和加粗保留原文', () => {
   assert.equal(composeDesign({ custom, overrides: { sectionGap: 27 } }).layout.sectionGap, 27)
 })
 
-test('三级小标题不占用二级章节的连续序号', () => {
+test('二三级标题可独立设字阶，三级小标题不占章节序号', () => {
   const { blocks } = parseArticle('# 小册\n\n## 入口\n\n## 借阅\n\n### 归还时\n\n## 收束')
-  const design = composeDesign({ custom: { titleStyle: 'plain', sectionStyle: 'folio', options: { showFooter: false } } })
-  const html = serializeNodes(buildArticle({ blocks, design }).nodes)
+  const custom = { titleStyle: 'plain', sectionStyle: 'folio', options: { showFooter: false } }
+  const render = stored => serializeNodes(buildArticle({ blocks, design: composeDesign(stored) }).nodes)
+  assert.match(render({ custom }), /font-size:19px[^>]*>入口/)
+  const html = render({ custom: { ...custom, type: { sectionSize: 23, subheadingSize: 15.5 } }, overrides: { sectionSize: 24.5 } })
   assert.deepEqual([...html.matchAll(/>(0\d)<\/span>/g)].map(match => match[1]), ['01', '02', '03'])
-  assert.match(html, /归还时/)
+  assert.match(html, /font-size:24\.5px[^>]*>入口/)
+  assert.match(html, /font-size:15\.5px[^>]*>归还时/)
 })
 
 test('版式蓝图能生成杂志封面、目录，并把首图从正文中移入封面', () => {

@@ -72,7 +72,7 @@ async function readHostEnvelope(response) {
  * Falls back to a normal JSON call when streaming is unavailable.
  * @param {string} action action name.
  * @param {object} payload action payload.
- * @param {{ timeoutMs?: number, onProgress?: (chars: number) => void }} options callbacks.
+ * @param {{ timeoutMs?: number, onProgress?: (chars: number) => void, onReview?: (review: object) => void }} options callbacks.
  * @returns {Promise<any>} final value.
  */
 export async function callHostStream(action, payload = {}, options = {}) {
@@ -139,6 +139,7 @@ export async function callHostStream(action, payload = {}, options = {}) {
           if (event !== null && typeof event === 'object') {
             if (event.type === 'progress' && typeof event.chars === 'number') options.onProgress?.(event.chars)
             else if (event.type === 'phase' && ['reasoning', 'retry'].includes(event.phase)) options.onPhase?.(event.phase)
+            else if (event.type === 'review' && event.review && !deadline.signal.aborted) options.onReview?.(event.review)
             else if (event.type === 'done') value = event.value
             else if (event.type === 'error') failure = bridgeError(event.code ?? 'ai-failed', event.message ?? 'AI 修改失败')
           }

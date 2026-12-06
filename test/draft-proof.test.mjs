@@ -20,7 +20,9 @@ test('微信重编码封面且只返回新链接时，核对取景并保留封�
     thumbUrl: 'https://mmbiz.qpic.cn/mmbiz_jpg/original/0', thumbSample: colorSample(169, 64) }
   const returned = { ...sent, thumbMediaId: '',
     thumbUrl: 'https://mmbiz.qpic.cn/mmbiz_jpg/resized/0', thumbSample: colorSample(169, 65) }
-  assert.equal(compareSavedDraft([sent], [returned], window.document).ok, true)
+  const matched = compareSavedDraft([sent], [returned], window.document)
+  assert.equal(matched.ok, true)
+  assert.equal(matched.articles[0].coverCheck, 'crop')
   const different = { ...returned, thumbUrl: 'https://mmbiz.qpic.cn/mmbiz_jpg/another/0', thumbSample: colorSample(34, 100) }
   assert.deepEqual(compareSavedDraft([sent], [different], window.document).articles[0].issues, ['cover'])
   assert.deepEqual(compareSavedDraft([sent], [{ ...returned, thumbSample: undefined }], window.document).articles[0].issues, ['cover-unverified'])
@@ -37,7 +39,8 @@ test('微信草稿校样接受 CDN 尺寸、懒加载、等义样式和标题截
     .replace('排版 校对', '排版&nbsp;校对')
 
   const proof = compareSavedDraft([submitted], [{ ...submitted, title: `${headline} `, content: returnedHtml }], window.document)
-  assert.deepEqual(proof, { expectedCount: 1, returnedCount: 1, articles: [{ title: headline, issues: [] }], ok: true })
+  assert.deepEqual(proof, { expectedCount: 1, returnedCount: 1, articles: [{ title: headline, issues: [], coverCheck: 'material',
+    images: { expected: 1, returned: 1 }, backgrounds: { expected: 1, returned: 1 } }], ok: true })
 })
 
 test('微信草稿校样按篇区分丢失、内容改动与背景位置变更', (context) => {
@@ -55,8 +58,9 @@ test('微信草稿校样按篇区分丢失、内容改动与背景位置变更',
   assert.deepEqual(proof, {
     expectedCount: 3, returnedCount: 2, ok: false,
     articles: [
-      { title: '甲篇', issues: ['placement'] },
-      { title: '乙篇', issues: ['title', 'text', 'images', 'structure', 'cover'] },
+      { title: '甲篇', issues: ['placement'], coverCheck: 'material', images: { expected: 1, returned: 1 }, backgrounds: { expected: 1, returned: 1 } },
+      { title: '乙篇', issues: ['title', 'text', 'images', 'structure', 'cover'], coverCheck: 'changed',
+        images: { expected: 1, returned: 1 }, backgrounds: { expected: 0, returned: 0 } },
       { title: '丙篇', issues: ['missing'] },
     ],
   })

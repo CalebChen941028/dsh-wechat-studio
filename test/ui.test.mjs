@@ -105,7 +105,9 @@ async function mountPanel({ width = 1280, hostLanguage, fetchImpl = null, seedDo
         const makeReviews = (scores = [8.5, 8.7, 8.9]) => requested.slice(0, scores.length).map(({ id }, index) => ({
           id, score: scores[index], summary: '标题与正文能分开辨认。', fixes: ['缩短首屏图与标题之间的空白。'], model: 'review-fixture',
         }))
-        const reviews = typeof visualAudit === 'function' ? makeReviews(visualAudit(payload)) : makeReviews()
+        const response = typeof visualAudit === 'function' ? visualAudit(payload, init.signal) : undefined
+        if (response instanceof Response) return response
+        const reviews = makeReviews(response)
         return new Response(`data: ${JSON.stringify({ type: 'done', value: { reviews } })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
       }
       if (!fetchImpl) throw new Error('host calls are not available in the UI test')
@@ -318,11 +320,11 @@ test('ZCode 等待草稿库期间就观察侧栏宽度，恢复后可用单栏�
   }
 })
 
-test('导入后先确认初始提案，低分触发修订，缺评时保持锁定', async () => {
+test('导入后确认提案，重开可续评，集齐评分后才修订或应用', async () => {
   const markdown = '# 周末旧书铺\n\n进门有一张借阅卡。\n\n## 找一本书\n\n选好后在窗边读完。'
   const requests = []
   const reviewRequests = []
-  const responses = [[8.6, 8], [8.6, 9], [8.9]]
+  const responses = [[8.6, 8.7], [8.6, 9], [8.9]]
   const fetchImpl = async (_url, init) => {
     const body = JSON.parse(init.body)
     if (body.action === 'initialDesignBrief' || body.action === 'aiEditStream') {
@@ -336,8 +338,14 @@ test('导入后先确认初始提案，低分触发修订，缺评时保持锁�
     return Response.json({ ok: true, value: { configured: false } })
   }
   const idbFactory = new IDBFactory()
-  const options = { fetchImpl, idbFactory, visualAudit(request) {
-    return responses[reviewRequests.push(request) - 1]
+  const options = { fetchImpl, idbFactory, visualAudit(request, signal) {
+    reviewRequests.push(request)
+    if (reviewRequests.length > 1) return responses[reviewRequests.length - 2]
+    const review = { id: 'type', score: 8, summary: '首屏留白偏长。', fixes: ['缩短首屏图与标题之间的空白。'], model: 'review-fixture' }
+    return new Response(new ReadableStream({ start(stream) {
+      stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: 'review', review })}\n\n`))
+      signal.addEventListener('abort', () => stream.error(signal.reason), { once: true })
+    } }), { headers: { 'content-type': 'text/event-stream' } })
   } }
   let { dom, window, container, root } = await mountPanel(options)
   const find = label => [...container.querySelectorAll('button')].find(item => item.textContent.trim() === label && !item.closest('.ws-pane-hidden'))
@@ -367,6 +375,11 @@ test('导入后先确认初始提案，低分触发修订，缺评时保持锁�
     })
     flushSync(() => { direction.value = '跟随来访顺序排成杂志单栏。'; Simulate.change(direction) })
     flushSync(() => { constraints.value = '保留书铺铜铃和暖色纸纹。'; Simulate.change(constraints) })
+    find('跳过提案').click()
+    await wait(() => find('拟初始方案') && !find('确认方案并排版'))
+    find('拟初始方案').click()
+    await wait(() => find('确认方案并排版'))
+    assert.equal(requests.length, 1, '重开已保存的提案不重复请求模型')
     find('确认方案并排版').click()
     await wait(() => find('开始审美审计'))
     assert.match(requests[1].instruction, /社区读者.*[\s\S]*保留编辑上传的水彩图/)
@@ -374,11 +387,8 @@ test('导入后先确认初始提案，低分触发修订，缺评时保持锁�
     assert.equal(requests[1].mode, 'fresh')
     assert.equal(find('应用所选版式').disabled, true)
     find('开始审美审计').click()
-    await wait(() => find('补齐缺席评审') && !find('补齐缺席评审').disabled)
-    assert.equal(reviewRequests.length, 2)
-    assert.match(requests[2].instruction, /缩短首屏图与标题之间的空白/)
-    assert.deepEqual(requests[2].history, [{ role: 'user', content: requests[1].instruction }])
-    assert.equal(requests[2].designIntent.constraints, '保留书铺铜铃和暖色纸纹。')
+    await wait(() => container.textContent.includes('已收到 1/3 份评审'))
+    assert.equal(requests.length, 2, '仍有评审在等待时保留候选')
     assert.equal(find('应用所选版式').disabled, true)
     await wait(() => container.textContent.includes('本地已保存'))
     root.unmount()
@@ -386,15 +396,25 @@ test('导入后先确认初始提案，低分触发修订，缺评时保持锁�
     ;({ dom, window, container, root } = await mountPanel(options))
     await wait(() => find('AI'))
     find('AI').click()
-    await wait(() => find('方案 B'))
-    find('方案 B').click()
-    await wait(() => find('补齐缺席评审'))
+    await wait(() => find('方案 A'))
+    find('方案 A').click()
+    await wait(() => find('补齐缺席评审') && !find('补齐缺席评审').disabled)
+    assert.match(container.querySelector('.ws-visual-audit').textContent, /编辑设计师8 \/ 10/)
+    find('补齐缺席评审').click()
+    await wait(() => reviewRequests.length === 3 && find('补齐缺席评审') && !find('补齐缺席评审').disabled)
+    assert.deepEqual(reviewRequests[1].reviewerIds, ['direction', 'mobile'])
+    assert.equal(reviewRequests[1].code, reviewRequests[0].code)
+    assert.equal(reviewRequests[1].image, reviewRequests[0].image)
+    assert.match(requests[2].instruction, /缩短首屏图与标题之间的空白/)
+    assert.deepEqual(requests[2].history, [{ role: 'user', content: requests[1].instruction }])
+    assert.equal(requests[2].designIntent.constraints, '保留书铺铜铃和暖色纸纹。')
+    assert.equal(find('应用所选版式').disabled, true)
     find('补齐缺席评审').click()
     await wait(() => find('应用所选版式') && !find('应用所选版式').disabled)
-    assert.equal(reviewRequests.length, 3)
-    assert.deepEqual(reviewRequests[2].reviewerIds, ['mobile'])
-    assert.equal(reviewRequests[2].code, reviewRequests[1].code)
-    assert.equal(reviewRequests[2].image, reviewRequests[1].image)
+    assert.equal(reviewRequests.length, 4)
+    assert.deepEqual(reviewRequests[3].reviewerIds, ['mobile'])
+    assert.equal(reviewRequests[3].code, reviewRequests[2].code)
+    assert.equal(reviewRequests[3].image, reviewRequests[2].image)
     assert.equal(requests.length, 3, '重试缺评时使用同一个已修订候选')
     find('应用所选版式').click()
     await wait(() => /旧书铺第 2 版/.test(container.querySelector('.ws-brand .ws-badge').textContent))
@@ -1367,6 +1387,7 @@ test('窄侧栏先应用候选版式，微信校样按实际提交内容回读',
     await waitFor(() => container.querySelector('.ws-draft-proof li')?.textContent === '校样测试 · 正文文字有变化', '没有报告正文差异')
     await click('重新回读校样')
     await waitFor(() => container.querySelector('.ws-draft-proof').textContent.includes('1 篇校样与保存时一致'), '校样受本地编辑影响')
+    assert.match(container.querySelector('.ws-draft-proof-details').textContent, /逐篇核对结果.*正文文字一致.*配图 0 张一致.*封面素材一致/)
     assert.equal(reads, 3)
 
     await new Promise(resolve => setTimeout(resolve, 400))
@@ -1574,10 +1595,11 @@ const blockSeed = [{
   updatedAt: 1,
 }]
 
-test('已应用版式按选定手机宽度审校并定位正文', async () => {
+test('已应用版式和候选版式各自按选定宽度审校并定位正文', async () => {
   const text = `# 试印\n\n${'雨后的石砖沿河岸铺开。'.repeat(6)}\n\n${'桥下的裁纸店午后开门。'.repeat(5)}`
   const design = { custom: { blueprint: { components: [{ start: 1, end: 2, layout: 'columns', style: { bodySize: 17, padding: 12 } }] } } }
-  const { dom, container, root } = await mountPanel({ seedDocs: [{ ...blockSeed[0], text, design }] })
+  const { dom, container, root } = await mountPanel({ seedDocs: [{ ...blockSeed[0], text, design,
+    aiLayouts: { first: { design, reply: '分栏候选', instruction: '给正文分栏。' } } }] })
   const button = (selector, label) => [...container.querySelectorAll(selector)].find(node => node.textContent.trim() === label)
   const settle = () => new Promise(resolve => setTimeout(resolve, 90))
   try {
@@ -1590,6 +1612,21 @@ test('已应用版式按选定手机宽度审校并定位正文', async () => {
     button('.ws-chip', '414 px').click()
     await settle()
     assert.match(container.querySelector('.ws-layout-review').textContent, /414px.*检查通过/)
+    button('.ws-tab', 'AI').click()
+    await settle()
+    button('button', '方案 A').click()
+    await settle()
+    const candidate = () => container.querySelector('.ws-pane:not(.ws-pane-hidden) .ws-layout-review')
+    assert.match(candidate().textContent, /320px.*正文栏太窄/)
+    button('.ws-pane:not(.ws-pane-hidden) .ws-layout-review button', '375 px').click()
+    await settle()
+    assert.match(candidate().textContent, /375px.*正文栏太窄/)
+    button('.ws-pane:not(.ws-pane-hidden) .ws-layout-review button', '定位到预览').click()
+    await settle()
+    assert.ok(container.querySelector('.ws-block.selected[data-block="0"]'))
+    button('.ws-pane:not(.ws-pane-hidden) .ws-layout-review button', '414 px').click()
+    await settle()
+    assert.match(candidate().textContent, /414px.*检查通过/)
   } finally {
     root.unmount()
     dom.window.close()
@@ -1605,7 +1642,12 @@ test('导语变成长段落时保留普通正文的段间距', async () => {
     const editor = container.querySelector('textarea.ws-editor')
     editor.value = editor.value.replace('第一段。', '第一段内容加长。'.repeat(24))
     Simulate.change(editor)
-    await new Promise(resolve => setTimeout(resolve, 100))
+    const preview = () => container.querySelector('.ws-block[data-block="0"] > section').textContent
+    const deadline = Date.now() + 1500
+    while (!preview().includes('第一段内容加长。') && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    assert.match(preview(), /第一段内容加长/)
     assert.equal(gap(0), normal)
   } finally {
     root.unmount()
