@@ -51,6 +51,8 @@ test('无插画的杂志封面可以审校，并检查明确要求的开场插�
   const design = artwork => ({ blueprint: { cover: { enabled: true, style: 'magazine', artwork } } })
   assert.deepEqual(reviewLayoutInput({ markdown, custom: design(), direction }).issues.map(issue => issue.code), ['missing-opening-art'])
   assert.deepEqual(reviewLayoutInput({ markdown, custom: design(), direction: '删掉开场插画，保留其他版式。' }).issues, [])
+  assert.deepEqual(reviewLayoutInput({ markdown, custom: design(), direction: '保留两张原图。全篇单栏，关闭新增眉题、页脚、海报封面和标题插画。' }).issues, [])
+  assert.deepEqual(reviewLayoutInput({ markdown, custom: design(), direction: '关闭旧海报封面，首屏加一张线描插画。' }).issues.map(issue => issue.code), ['missing-opening-art'])
   assert.deepEqual(reviewLayoutInput({ markdown, custom: design({ layers: [{ type: 'line', color: '#38556F', points: [[4, 54], [37, 14]] }] }), direction }).issues, [])
 })
 

@@ -1,4 +1,4 @@
-import { composeDesign, parseArticle } from './engine.mjs'
+import { composeDesign, parseArticle, sectionHeadingSize } from './engine.mjs'
 import { buildArticle, estimateWechatDraft } from './render.mjs'
 import { requestsOpeningArtwork } from './artwork.mjs'
 import { resolveComponents } from './composition.mjs'
@@ -20,9 +20,13 @@ export function compareLayoutDesigns(left, right, blocks) {
   const newComponents = componentMap(after)
   const components = [...new Set([...oldComponents.keys(), ...newComponents.keys()])]
     .filter(key => !equal(oldComponents.get(key), newComponents.get(key)))
+  const headingSizes = [['sectionSize', 2], ['subheadingSize', 3]].map(([key, level]) => ({ key,
+    before: sectionHeadingSize(before.type, before.decor.sectionStyle, level),
+    after: sectionHeadingSize(after.type, after.decor.sectionStyle, level),
+  })).filter(change => change.before !== change.after)
   return {
     palette: changed('colors', ['bg', 'card', 'text', 'secondary', 'accent', 'accentSoft', 'border']),
-    typography: changed('type', ['titleFont', 'bodyFont', 'titleSize', 'titleWeight', 'bodySize', 'lineHeight', 'letterSpacing', 'titleTracking', 'paraGap']),
+    typography: [...changed('type', ['titleFont', 'bodyFont', 'titleSize', 'titleWeight', 'bodySize', 'lineHeight', 'letterSpacing', 'titleTracking', 'paraGap']), ...headingSizes],
     spacing: changed('layout', ['paddingX', 'sectionGap', 'titleGap']),
     decoration: !equal(before.decor, after.decor) || !equal(before.surface, after.surface),
     cover: !equal(before.blueprint?.cover, after.blueprint?.cover)

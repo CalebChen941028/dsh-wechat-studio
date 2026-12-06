@@ -65,16 +65,20 @@ export function visualAuditNeedsRevision(reviews) {
   return normalizeVisualAudit(reviews).some(review => review !== null && review.score <= VISUAL_AUDIT_PASS_SCORE)
 }
 
-export async function runVisualReviewers(generate, code, { sequential = false, signal, reviewerIds } = {}) {
+export async function runVisualReviewers(generate, code, { sequential = false, signal, reviewerIds, onReview } = {}) {
   const reviewers = reviewerIds === undefined ? VISUAL_AUDIT_REVIEWERS : VISUAL_AUDIT_REVIEWERS.filter(({ id }) => reviewerIds.includes(id))
   const grade = async reviewer => {
+    let review
     try {
       signal?.throwIfAborted()
       const { output, model } = await generate(visualReviewerPrompt(reviewer))
-      return parseVisualReview(reviewer, output, code, model)
+      signal?.throwIfAborted()
+      review = parseVisualReview(reviewer, output, code, model)
     } catch {
       return null
     }
+    if (review) await onReview?.(review)
+    return review
   }
   const results = []
   if (sequential) {

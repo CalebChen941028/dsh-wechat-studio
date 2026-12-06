@@ -32,16 +32,21 @@ test('审核逐位验证实际画面验证码，必须有三位评审且每位�
 test('ZCode 可依次调用三位评审，单次请求失败仍会收集其他意见', async () => {
   let active = 0
   let peak = 0
+  const arrivals = []
   const result = await runVisualReviewers(async ({ prompt }) => {
     active++
     peak = Math.max(peak, active)
     await new Promise(resolve => setImmediate(resolve))
     active--
-    if (prompt.includes('编辑设计师')) throw new Error('temporary failure')
+    if (prompt.includes('编辑设计师')) {
+      assert.deepEqual(arrivals, ['direction'])
+      throw new Error('temporary failure')
+    }
     return { output: response('6R9G', 8.9), model: 'vision' }
-  }, '6R9G', { sequential: true })
+  }, '6R9G', { sequential: true, onReview: review => arrivals.push(review.id) })
   assert.equal(peak, 1)
   assert.deepEqual(result.reviews.map(review => review.id), ['direction', 'mobile'])
+  assert.deepEqual(arrivals, ['direction', 'mobile'])
   assert.equal(visualAuditPassed(result.reviews), false)
 })
 
@@ -60,8 +65,10 @@ test('DSH 每位评审单独调用同一视觉模型，各用独立会话和同�
     },
   }
   const editor = createAiEditor({ ctx: { get: name => calls[name] } })
-  const result = await editor.audit({ image: '/9j/abcd', code: '6R9G' })
+  const returned = []
+  const result = await editor.audit({ image: '/9j/abcd', code: '6R9G' }, { onReview: review => returned.push(review.id) })
   assert.equal(visualAuditPassed(result.reviews), true)
+  assert.deepEqual(returned.sort(), ['direction', 'mobile', 'type'])
   assert.equal(new Set(requests.map(item => item.sessionId)).size, 3)
   assert.equal(new Set(requests.map(item => item.messages[0].content[0].text)).size, 3)
   assert.ok(requests.every(item => item.model === 'visual' && item.messages.length === 1 && item.messages[0].content[1].attachment === 'attached-sheet'))

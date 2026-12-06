@@ -415,13 +415,20 @@ const pickCustomEm = (value, fallback, min = 0, max = 0.08) => {
   return `${Math.round(safe * 1000) / 1000}em`
 }
 
-/**
- * Validate an AI-authored design into a complete token set. The model can
- * invent a palette, type scale and combination of layout primitives; values
- * are clamped and enum-checked so the renderer only sees safe inputs.
- * @param {object} raw custom design fragment.
- * @returns {object|null} complete custom design, or null when absent/empty.
- */
+const SECTION_FONT_BY_STYLE = { tag: 15.5, line: 17, brush: 18, band: 18, rule: 18 }
+
+export function sectionHeadingSize(type, style, level) {
+  if (level === 3) {
+    if (type.subheadingSize !== undefined) return type.subheadingSize
+    if (style === 'plain') return Math.max(15, type.bodySize)
+    return ['rule', 'numbered', 'brush'].includes(style) ? 16.5 : 16
+  }
+  if (type.sectionSize !== undefined) return type.sectionSize
+  if (style === 'plain') return Math.max(19, type.bodySize + 3)
+  return SECTION_FONT_BY_STYLE[style] ?? 19
+}
+
+/** Validate a model-authored fragment before it is passed to the renderer. */
 export function normalizeCustomDesign(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
   const meaningful = ['palette', 'type', 'surface', 'titleStyle', 'sectionStyle', 'quoteStyle', 'dividerStyle', 'listStyle', 'imageStyle', 'options', 'blueprint']
@@ -446,6 +453,8 @@ export function normalizeCustomDesign(raw) {
     titleFont: pickCustomEnum(typeRaw.titleFont, DESIGN_FONT_KINDS, base.type.titleFont),
     bodyFont: pickCustomEnum(typeRaw.bodyFont, DESIGN_FONT_KINDS, base.type.bodyFont),
     titleSize: Math.round(pickCustomNumber(typeRaw.titleSize, base.type.titleSize, 20, 40)),
+    ...(Number.isFinite(typeRaw.sectionSize) && { sectionSize: Math.round(pickCustomNumber(typeRaw.sectionSize, 19, 15, 28) * 2) / 2 }),
+    ...(Number.isFinite(typeRaw.subheadingSize) && { subheadingSize: Math.round(pickCustomNumber(typeRaw.subheadingSize, 16, 13, 22) * 2) / 2 }),
     titleWeight: Math.round(pickCustomNumber(typeRaw.titleWeight, base.type.titleWeight, 300, 900) / 100) * 100,
     titleTracking: pickCustomEm(typeRaw.titleTracking, base.type.titleTracking, -0.02, 0.08),
     bodySize: Math.round(pickCustomNumber(typeRaw.bodySize, base.type.bodySize, 13, 20) * 2) / 2,
@@ -609,6 +618,11 @@ export function composeDesign(stored) {
     lineHeight: Math.round(pick(overrides.lineHeight, theme.type.lineHeight, 1.5, 2.4) * 100) / 100,
     letterSpacing: Math.round(pick(overrides.letterSpacing, parseFloat(theme.type.letterSpacing) || 0, 0, 0.06) * 1000) / 1000,
     paraGap: Math.round(pick(overrides.paraGap, theme.type.paraGap, 10, 40)),
+  }
+  for (const [key, min, max] of [['sectionSize', 15, 28], ['subheadingSize', 13, 22]]) {
+    if (Number.isFinite(overrides[key]) || Number.isFinite(theme.type[key])) {
+      type[key] = Math.round(pick(overrides[key], theme.type[key], min, max) * 2) / 2
+    }
   }
 
   const layout = {

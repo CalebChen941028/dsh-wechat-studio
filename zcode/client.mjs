@@ -93,7 +93,8 @@ globalThis.wechatStudioHost = {
       }
       if (action === 'visualAudit') {
         const { image, code, reviewerIds } = createVisualAuditRequest(payload)
-        return runVisualReviewers(request => sample(request, image), code, { sequential: true, signal: requestOptions.signal, reviewerIds })
+        return runVisualReviewers(request => sample(request, image), code,
+          { sequential: true, signal: requestOptions.signal, reviewerIds, onReview: options.onReview })
       }
       return requestInitialDesignBrief(prepareInitialDesignBrief(payload, taskModel), sample, () => options.onPhase?.('retry'))
     }

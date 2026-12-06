@@ -233,7 +233,7 @@ function useDocumentStore() {
   const [storageMode, setStorageMode] = React.useState('local')
   const [remoteNotice, setRemoteNotice] = React.useState(null)
   const [layoutReview, setLayoutReview] = React.useState(null)
-  const saveQueue = React.useRef({ tail: Promise.resolve(), saved: null, latest: null, pending: null, failed: null, mounted: false, removedDrafts: new Set() })
+  const saveQueue = React.useRef({ tail: Promise.resolve(), saved: null, latest: null, pending: null, failed: null, mounted: false, flushNext: false, removedDrafts: new Set() })
   const channelRef = React.useRef(null)
   const tabIdRef = React.useRef(`tab-${Math.random().toString(36).slice(2, 9)}`)
   const docsRef = React.useRef(docs)
@@ -356,14 +356,17 @@ function useDocumentStore() {
     if (!hydrated) return undefined
     const queue = saveQueue.current
     if (queue.saved?.docs === docs && queue.saved.activeId === activeId && (queue.latest === null || queue.saved === queue.latest)) {
-      setSaveStatus('saved')
+      if (saveStatus !== 'saved') setSaveStatus('saved')
       return undefined
     }
-    const job = { docs, activeId, mode: storageMode, hosted: studioStorage, timer: setTimeout(saveNow, 350) }
+    const flush = queue.flushNext
+    queue.flushNext = false
+    const job = { docs, activeId, mode: storageMode, hosted: studioStorage, timer: flush ? null : setTimeout(saveNow, 350) }
     queue.latest = job
     queue.pending = job
     queue.failed = null
-    setSaveStatus('pending')
+    if (flush) void saveNow()
+    else if (saveStatus !== 'pending') setSaveStatus('pending')
     return () => clearTimeout(job.timer)
   }, [docs, activeId, hydrated, storageMode, studioStorage, saveNow])
 
@@ -448,7 +451,8 @@ function useDocumentStore() {
       : entry))
   }, [])
 
-  const setAiLayouts = React.useCallback((base, aiLayouts) => {
+  const setAiLayouts = React.useCallback((base, aiLayouts, { flush = false } = {}) => {
+    if (flush) saveQueue.current.flushNext = true
     setDocs(list => list.map(entry => entry.id === base.id && sameLayoutSource(entry, base) ? { ...entry, aiLayouts } : entry))
   }, [])
 
@@ -540,6 +544,7 @@ function StudioPanel(props) {
   const [markedBlocks, setMarkedBlocks] = React.useState(null)
   React.useEffect(() => { setMarkedBlocks(null) }, [doc.id, doc.text])
   const [layoutPreview, setLayoutPreview] = React.useState(null)
+  const [candidateReviewWidth, setCandidateReviewWidth] = React.useState(320)
   const [toasts, setToasts] = React.useState([])
   const [hostStatus, setHostStatus] = React.useState({ phase: 'loading', configured: false, appIdPreview: null, message: '' })
   const [imageReady, setImageReady] = React.useState(false)
@@ -690,8 +695,8 @@ function StudioPanel(props) {
   [activePreview, parsed.blocks, shownDesign, article, imageVersion])
   const candidateReview = React.useMemo(() => activePreview
     ? { design: activePreview.design, report: reviewArticleLayout(shownArticle, parsed.blocks,
-      { design: shownDesign, openingArtwork: activePreview.openingArtwork }) } : null,
-  [activePreview, shownArticle, shownDesign, parsed.blocks])
+      { design: shownDesign, openingArtwork: activePreview.openingArtwork, viewport: candidateReviewWidth }) } : null,
+  [activePreview, shownArticle, shownDesign, parsed.blocks, candidateReviewWidth])
 
   const scrollEditorToBlock = React.useCallback((index, shouldFocus) => {
     const block = parsed.blocks.filter(entry => entry.type !== 'title')[index]
@@ -978,7 +983,7 @@ function StudioPanel(props) {
         narrow, compact, visible: narrow ? narrowView === 'design' : rightOpen, showClose: narrow || compact, onClose: closeDesign,
         takeSnapshot, snapshotVersion,
         onLayoutPreview: setLayoutPreview, initialDesignRequest,
-        candidateReview,
+        candidateReview, onCandidateReviewWidth: setCandidateReviewWidth,
         activePreview,
         onLocateReviewBlock: (index) => {
           setMarkedBlocks(null)

@@ -137,6 +137,7 @@ export function apply(ctx, config) {
           if (phase === 'retry') lastReported = 0
           send({ type: 'phase', phase })
         },
+        onReview: review => send({ type: 'review', review }),
       })
       send({ type: 'done', value })
     } catch (error) {

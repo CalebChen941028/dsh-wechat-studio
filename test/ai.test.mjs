@@ -280,7 +280,8 @@ test('排版输出不完整时自动重试一次，继续使用原稿与视觉�
   assert.equal(calls.length, 2)
   assert.match(calls[1].messages[0].content[0].text, /上次未能交付版式/)
   assert.ok(calls[1].messages[0].content[0].text.includes(instruction))
-  assert.ok(calls[1].messages[0].content[0].text.includes(ARTICLE))
+  assert.match(calls[1].messages[0].content[0].text, /1 PARAGRAPH 第一段内容。\n2 HEADING 小节\n3 PARAGRAPH 正文。/)
+  assert.doesNotMatch(calls[1].messages[0].content[0].text, /<<<ARTICLE/)
   assert.equal(result.design.custom.surface.pattern, 'paper')
   assert.equal(result.text, undefined)
 
@@ -470,6 +471,38 @@ test('ZCode 长稿收到无效版式后缩短请求并保留中段标题和用�
   assert.equal(result.articleContext, 'outline')
   assert.equal(result.design.custom.palette.bg, '#E9F2F1')
   assert.equal(result.text, undefined)
+})
+
+test('短稿精修失败后保留章号和当前要求，省去旧对话与插画坐标', async () => {
+  const text = '# 门牌\n\n进门有一张借阅卡。\n\n## 石阶\n\n![窗边小灯](https://example.test/private.jpg)\n\n### 还书时\n\n把书放回门边。'
+  const instruction = '把章节字号改成 22 px，小标题改成 15.5 px。'
+  const design = { custom: { titleStyle: 'plain', type: { sectionSize: 20 }, blueprint: { artwork: {
+    title: { artwork: { aspect: 'strip', alt: '页边线描', layers: [{ type: 'line', points: [[2, 3], [18, 4]], color: '#554433' }] } },
+  } } }, overrides: { sectionSize: 19, bodySize: 16.5 } }
+  const request = prepareAiEdit({ purpose: 'layout', mode: 'refine', text, design, instruction,
+    designIntent: { direction: '章节沿用 20 px', constraints: '沿用原图' }, history: [
+      { role: 'user', content: '已经作废的黑色草案' }, { role: 'assistant', content: '保留现有背景' },
+      { role: 'user', content: '导语位置保持原样' },
+    ] }, { kind: 'zcode', contextBudget: 65_536, outputLimit: 8192 })
+  const attempts = []
+  const result = await requestAiEdit(request, async attempt => {
+    attempts.push(attempt)
+    return { output: attempts.length === 1 ? '{"reply":"未能改好"}'
+      : JSON.stringify({ design: { custom: { type: { sectionSize: 22, subheadingSize: 15.5 } } } }), model: 'test' }
+  })
+  assert.ok(attempts[0].prompt.includes('已经作废的黑色草案'))
+  assert.ok(attempts[1].prompt.length < attempts[0].prompt.length)
+  assert.match(attempts[1].prompt, /沿用原图[\s\S]*导语位置保持原样[\s\S]*2 HEADING 石阶[\s\S]*3 IMAGE 窗边小灯[\s\S]*4 HEADING 还书时/)
+  assert.doesNotMatch(attempts[1].prompt, /<<<ARTICLE|private\.jpg|已经作废|"layers"/)
+  for (const { prompt } of attempts) {
+    assert.match(prompt, /早先确认的设计方向（用于本轮未指定的部分）：章节沿用 20 px/)
+    assert.match(prompt, /导语位置保持原样[\s\S]*本轮用户指令：把章节字号改成 22 px，小标题改成 15\.5 px。[\s\S]*本轮明确要求优先/)
+  }
+  assert.equal(result.text, undefined)
+  assert.equal(result.design.custom.blueprint.artwork.title.artwork.layers.length, 1)
+  assert.deepEqual(result.design.overrides, { bodySize: 16.5 })
+  assert.equal(composeDesign(result.design).type.sectionSize, 22)
+  assert.equal(composeDesign(result.design).type.subheadingSize, 15.5)
 })
 
 test('aiEdit 在模型 max-tokens 截断时给出可执行的错误', async () => {

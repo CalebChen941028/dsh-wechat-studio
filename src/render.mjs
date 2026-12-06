@@ -7,7 +7,7 @@
  * the WeChat editor would drop.
  */
 
-import { contrastRatio, ensureReadable, mixHex, parseInline, plainText, readableOn } from './engine.mjs'
+import { contrastRatio, ensureReadable, mixHex, parseInline, plainText, readableOn, sectionHeadingSize } from './engine.mjs'
 import { resolveComponents } from './composition.mjs'
 import { renderArtworkPng } from './artwork.mjs'
 
@@ -802,17 +802,17 @@ function renderHeading(block, index, ctx) {
   const { design, colors, type, layout } = ctx
   const level = block.level ?? 2
   const style = design.decor.sectionStyle
+  const fontSize = `${sectionHeadingSize(type, style, level)}px`
   const gap = `${layout.sectionGap}px 0 ${level === 3 ? '10px' : '14px'}`
   const headingStyle = level === 3
-    ? { fontSize: '16px', fontWeight: 600, lineHeight: 1.7, letterSpacing: '0.02em', color: colors.text }
-    : { fontSize: '19px', fontWeight: 700, lineHeight: 1.6, letterSpacing: '0.02em', color: colors.text }
+    ? { fontSize, fontWeight: 600, lineHeight: 1.7, letterSpacing: '0.02em', color: colors.text }
+    : { fontSize, fontWeight: 700, lineHeight: 1.6, letterSpacing: '0.02em', color: colors.text }
 
   if (style === 'plain') {
     const nested = level === 3
     const top = nested ? Math.max(12, Math.round(layout.sectionGap * 0.62)) : layout.sectionGap
     return section({ margin: `${top}px 0 ${nested ? 8 : 12}px` }, [
       section({ ...headingStyle, fontFamily: nested ? ctx.bodyFont : ctx.titleFont,
-        fontSize: `${nested ? Math.max(15, type.bodySize) : Math.max(19, type.bodySize + 3)}px`,
         lineHeight: 1.48, fontWeight: nested ? 600 : type.titleWeight, letterSpacing: type.titleTracking }, text(plainText(block.text))),
     ])
   }
@@ -820,22 +820,22 @@ function renderHeading(block, index, ctx) {
   if (level === 3) {
     if (style === 'rule' || style === 'numbered') {
       return section({ margin: gap }, [
-        section({ ...headingStyle, fontFamily: ctx.titleFont, fontSize: '16.5px', fontWeight: 600, letterSpacing: '0.03em' }, text(plainText(block.text))),
+        section({ ...headingStyle, fontFamily: ctx.titleFont, letterSpacing: '0.03em' }, text(plainText(block.text))),
       ])
     }
     if (style === 'brush') {
       return section({ margin: gap, textAlign: 'center' }, [
-        section({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, fontSize: '16.5px', fontWeight: 600, letterSpacing: '0.06em' }, text(plainText(block.text))),
+        section({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, letterSpacing: '0.06em' }, text(plainText(block.text))),
       ])
     }
     if (style === 'band') {
       return section({ margin: gap, background: colors.text, padding: '7px 12px' }, [
-        span({ ...headingStyle, color: colors.bg, fontSize: '16px' }, text(plainText(block.text))),
+        span({ ...headingStyle, color: colors.bg }, text(plainText(block.text))),
       ])
     }
     if (style === 'folio') {
       return section({ margin: gap }, [
-        span({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, fontSize: '16px', letterSpacing: '0.05em' }, text(plainText(block.text))),
+        span({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, letterSpacing: '0.05em' }, text(plainText(block.text))),
       ])
     }
     return section({ margin: gap }, [
@@ -853,31 +853,31 @@ function renderHeading(block, index, ctx) {
           borderRadius: '999px',
           padding: '7px 24px',
         }, [
-          section({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, fontSize: '18px', fontWeight: 700, letterSpacing: '0.08em', textAlign: 'center' }, text(plainText(block.text))),
+          section({ ...headingStyle, color: colors.accent, fontFamily: ctx.titleFont, letterSpacing: '0.08em', textAlign: 'center' }, text(plainText(block.text))),
         ]),
         section({ width: '54px', height: '2px', background: rgba(colors.accent, 0.35), borderRadius: '2px', margin: '10px auto 0' }),
       ])
     case 'band':
       return section({ margin: gap, background: colors.text, padding: '10px 14px' }, [
         span({ display: 'inline-block', color: ensureReadable(colors.accent, colors.text), fontSize: '11px', fontWeight: 700, letterSpacing: '0.18em', marginRight: '10px', verticalAlign: 'middle' }, text(String(index).padStart(2, '0'))),
-        span({ ...headingStyle, color: colors.bg, fontSize: '18px', verticalAlign: 'middle' }, text(plainText(block.text))),
+        span({ ...headingStyle, color: colors.bg, verticalAlign: 'middle' }, text(plainText(block.text))),
       ])
     case 'folio':
       return section({ margin: gap, borderTop: `1px solid ${colors.border}`, paddingTop: '12px' }, [
         span({ display: 'inline-block', color: colors.accent, fontSize: '11px', letterSpacing: '0.14em', marginRight: '10px', verticalAlign: 'top' }, text(String(index).padStart(2, '0'))),
-        span({ ...headingStyle, display: 'inline-block', fontFamily: ctx.titleFont, fontSize: '19px', letterSpacing: '0.04em', verticalAlign: 'top' }, text(plainText(block.text))),
+        span({ ...headingStyle, display: 'inline-block', fontFamily: ctx.titleFont, letterSpacing: '0.04em', verticalAlign: 'top' }, text(plainText(block.text))),
       ])
     case 'tag':
       return section({ margin: gap }, [
         section({
           display: 'inline-block', background: colors.accentSoft, color: colors.accent,
-          padding: '6px 12px', borderRadius: '6px', ...headingStyle, fontSize: '15.5px',
+          padding: '6px 12px', borderRadius: '6px', ...headingStyle,
         }, text(plainText(block.text))),
       ])
     case 'rule':
       return section({ margin: gap, borderTop: `1px solid ${colors.border}`, paddingTop: '13px' }, [
         section({ fontSize: '10.5px', letterSpacing: '0.26em', color: colors.accent, marginBottom: '7px' }, text(String(index).padStart(2, '0'))),
-        section({ ...headingStyle, fontSize: '18px', fontWeight: 600, letterSpacing: '0.03em' }, text(plainText(block.text))),
+        section({ ...headingStyle, fontWeight: 600, letterSpacing: '0.03em' }, text(plainText(block.text))),
       ])
     case 'numbered':
       return section({ margin: gap }, [
@@ -890,7 +890,7 @@ function renderHeading(block, index, ctx) {
     case 'line':
       return section({ margin: gap, textAlign: 'center' }, [
         span({ display: 'inline-block', width: '22px', height: '1px', background: colors.border, verticalAlign: 'middle', marginRight: '10px' }),
-        span({ ...headingStyle, fontSize: '17px', verticalAlign: 'middle' }, text(plainText(block.text))),
+        span({ ...headingStyle, verticalAlign: 'middle' }, text(plainText(block.text))),
         span({ display: 'inline-block', width: '22px', height: '1px', background: colors.border, verticalAlign: 'middle', marginLeft: '10px' }),
       ])
     case 'dot':

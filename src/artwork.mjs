@@ -138,10 +138,14 @@ export function normalizeArticleArtwork(raw) {
 }
 
 /** Keep positions in the brief and leave uploaded pixels and filenames in the studio. */
-export function designArtworkBrief(design) {
+export function designArtworkBrief(design, { compact = false } = {}) {
   const custom = design?.custom
   if (!custom?.blueprint) return design
-  const art = artwork => artwork?.raster ? { uploaded: true } : artwork
+  const art = artwork => {
+    if (artwork?.raster) return { uploaded: true }
+    if (!compact || !artwork) return artwork
+    return { aspect: artwork.aspect, alt: artwork.alt, background: artwork.background }
+  }
   const placement = item => ({ ...item, artwork: art(item.artwork) })
   const blueprint = { ...custom.blueprint }
   if (blueprint.cover?.artwork) blueprint.cover = placement(blueprint.cover)
@@ -156,9 +160,9 @@ export function describesArtwork(instruction) {
 
 export function requestsOpeningArtwork(instruction = '') {
   const opening = /(?:开场|开头|题头|封面|首屏)(?:图|[^，、,.。；\n]{0,12}(?:主视觉|插[图画]|横幅|线描))|(?:插画|线描|线稿|水彩画)[^，、,.。；\n]{0,18}(?:放在|置于|用作|作)\s*(?:开场|开头|封面|首屏)|(?:opening|cover|hero) (?:illustration|artwork)/i
-  for (const phrase of instruction.split(/[。；;\n]/)) {
+  for (const phrase of instruction.split(/[。；;，,\n]/)) {
     if (!opening.test(phrase)) continue
-    if (/(?:不要|不用|无需|不加|去掉|删掉|删除|移除|取消)[^，、,.]{0,12}(?:开场|开头|题头|封面|首屏)|(?:remove|skip|without) (?:the )?(?:opening|cover|hero)/i.test(phrase)) continue
+    if (/(?:不要|不用|无需|不加|去掉|删掉|删除|移除|取消|关闭|隐藏|不显示).{0,32}(?:开场|开头|题头|封面|首屏|标题插[图画])|(?:remove|skip|hide|disable|without|no) (?:the )?(?:opening|cover|hero)/i.test(phrase)) continue
     return true
   }
   return false

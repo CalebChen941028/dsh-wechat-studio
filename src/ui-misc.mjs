@@ -213,7 +213,7 @@ const STUDIO_CSS = `
 .ws-block.selected{outline:2px solid var(--ws-brand);outline-offset:2px}
 .ws-block:hover,.ws-block.selected{content-visibility:visible;contain:none;z-index:6}
 .ws-block-tools{position:absolute;top:-13px;right:2px;display:none;align-items:center;gap:1px;padding:2px;border-radius:7px;background:#212226;box-shadow:0 6px 18px rgba(0,0,0,.28);z-index:30}
-.ws-block:hover .ws-block-tools{display:flex}
+.ws-block:hover .ws-block-tools,.ws-block.selected[data-block-type="image"] .ws-block-tools{display:flex}
 .ws-block-tools button{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:#e6e6e6;cursor:pointer}
 .ws-block-tools button:hover{background:#3a3b40}
 .ws-block-tag{position:absolute;left:-2px;top:-18px;font-size:10px;line-height:16px;padding:0 6px;border-radius:4px;background:var(--ws-brand);color:var(--ws-bg);z-index:3}
@@ -479,6 +479,8 @@ const STUDIO_CSS = `
 .ws-draft-proof{border-top:1px solid var(--ws-border);padding-top:7px;margin-top:3px;display:grid;gap:5px}
 .ws-draft-proof ul{margin:3px 0;padding-inline-start:18px;overflow-wrap:anywhere}
 .ws-draft-proof p.ws-error-text{color:var(--ws-danger)}
+.ws-draft-proof-details summary{cursor:pointer;color:var(--ws-accent);font-size:12px}
+.ws-draft-proof-details section{margin-top:8px;font-size:12px}
 .ws-link{border:0;background:transparent;padding:0;color:var(--ws-brand);font:inherit;font-size:11.5px;cursor:pointer;text-align:left;text-decoration:none}
 .ws-link:hover{text-decoration:underline}
 .ws-menu-anchor{position:relative}
