@@ -1064,6 +1064,10 @@ const UI_EN = {
   '另有 {count} 篇采用了「{tone}」': '{count} other drafts used {tone}',
   '暂时没有一致的语气偏好': 'No clear tone preference yet',
   '本稿使用': 'Use here',
+  '版式提示数（历史稿 → 当前预览）': 'Layout findings (saved → current)',
+  '部分数据延迟或读取失败，缺失值显示为横线。': 'Some metrics are delayed or unavailable. A dash means missing.',
+  '北京时间截至昨日，按日显示人数，跨日未去重。': 'Daily users through yesterday (Beijing time). Users can recur across days.',
+  '微信已发布，本地发布记录未能保存。': 'Published on WeChat, but local history could not be saved.',
   '编辑部规范': 'Editorial style',
   '随文档保存': 'Saved with the document',
   '克制': 'Restrained',
@@ -12913,6 +12917,22 @@ function DraftProofPanel({ result, canRead, busy, accountScope, onMatched }) {
   )
 }
 
+function LayoutRegression({ event, article, parsed, design }) {
+  const summary = React.useMemo(() => {
+    const original = parseArticle(event.text)
+    const stored = composeDesign(event.design)
+    const tree = buildArticle({ blocks: original.blocks, design: stored, resolveImage: expandImageRefs,
+      meta: { title: event.title, author: event.meta?.author ?? '', date: formatDate(event.at),
+        readingMinutes: measure(original.blocks, event.text).readingMinutes } })
+    return [320, 375, 414].map(viewport => {
+      const before = reviewArticleLayout(tree, original.blocks, { design: stored, viewport }).issues
+      const after = reviewArticleLayout(article, parsed.blocks, { design, viewport }).issues
+      return viewport + ' px · ' + before.length + ' → ' + after.length
+    }).join(' / ')
+  }, [event, article, parsed, design])
+  return h('p', { className: 'ws-hint' }, t('版式提示数（历史稿 → 当前预览）'), ' ', summary)
+}
+
 function PublishSection(props) {
   const { store, design, doc, parsed, article, features, hostStatus, setHostStatus, toast, takeSnapshot, snapshotVersion, activePreview, onReviewPreview } = props
   const [configOpen, setConfigOpen] = React.useState(false)
@@ -12941,7 +12961,7 @@ function PublishSection(props) {
   const [ledger, setLedger] = React.useState([])
   const [ledgerVersion, setLedgerVersion] = React.useState(0)
   const [compareLedger, setCompareLedger] = React.useState(null)
-  const [stats, setStats] = React.useState({ phase: 'idle', items: [], days: 7, error: '' })
+  const [statsResult, setStats] = React.useState({ phase: 'idle', items: [], days: 7, error: '' })
   const [statsBusy, setStatsBusy] = React.useState(false)
   const [networkState, setNetworkState] = React.useState({ phase: 'loading', mode: 'system', proxyUrl: '', error: '' })
   const [networkMode, setNetworkMode] = React.useState('system')
@@ -13002,13 +13022,17 @@ function PublishSection(props) {
     listLedgerEvents(doc.id, 20).then(items => { if (!cancelled) setLedger(items) }).catch(() => { if (!cancelled) setLedger([]) })
     return () => { cancelled = true }
   }, [doc.id, ledgerVersion])
+  const stats = statsResult.scope && statsResult.scope === hostStatus.accountScope ? statsResult : { phase: 'idle', items: [] }
   const loadArticleStats = async () => {
+    const scope = hostStatus.accountScope
+    if (!scope) return
     setStatsBusy(true)
     try {
-      const value = await callHost('articleStats', { days: 7 }, { timeoutMs: 60000 })
-      setStats({ phase: 'ready', items: Array.isArray(value.items) ? value.items : [], days: value.days ?? 7, error: '' })
+      const value = await callHost('articleStats', { days: 7, daily: true, expectedAccountScope: scope }, { timeoutMs: 60000 })
+      if (value.accountScope !== scope) return
+      setStats({ scope, incomplete: value.incomplete?.length, phase: 'ready', items: Array.isArray(value.items) ? value.items : [], days: value.days ?? 7, error: '' })
     } catch (failure) {
-      setStats({ phase: 'error', items: [], days: 7, error: localizeError(failure.code, failure.message || t('读取发布数据失败')) })
+      setStats({ scope, phase: 'error', items: [], days: 7, error: localizeError(failure.code, failure.message || t('读取发布数据失败')) })
     } finally {
       setStatsBusy(false)
     }
@@ -13572,6 +13596,11 @@ function PublishSection(props) {
         } catch {
           status = { publishStatus: -1, statusText: t('状态查询失败，发布可能仍在继续，稍后到公众号后台确认') }
         }
+        if (status?.publishStatus === 0) {
+          const saved = await recordLedger('published', { mediaId: draft.mediaId, publishId: published.publishId,
+            count: preparedArticles.length, targetAccount, accountScope, proof }).catch(() => false)
+          if (!saved) toast(t('微信已发布，本地发布记录未能保存。'), 'error')
+        }
         setResult({ kind: 'published', mediaId: draft.mediaId, publishId: published.publishId, status, count: preparedArticles.length })
         push(
           t('发布结果'),
@@ -13889,15 +13918,18 @@ function PublishSection(props) {
         h('div', { className: 'ws-group' },
           h('div', { className: 'ws-group-head' },
             h('span', null, t('发布复盘')),
-            h('button', { type: 'button', className: 'ws-link', disabled: statsBusy || hostStatus.configured !== true, onClick: loadArticleStats }, statsBusy ? t('读取中…') : t('读取近 7 天')),
+            h('button', { type: 'button', className: 'ws-link', disabled: statsBusy || !hostStatus.accountScope || hostStatus.configured !== true, onClick: loadArticleStats }, statsBusy ? t('读取中…') : t('读取近 7 天')),
           ),
           stats.phase === 'error' ? h('p', { className: 'ws-hint ws-error-text' }, stats.error) : null,
           stats.phase === 'ready' && stats.items.length === 0 ? h('p', { className: 'ws-hint' }, t('近 {days} 天没有读到发布数据；公众号可能还没有数据统计权限。', { days: stats.days })) : null,
-          stats.items.slice(0, 6).map((item, index) => h('div', { key: `${item.ref_date ?? index}-${item.title ?? index}`, className: 'ws-stat-row' },
-            h('span', { className: 'ws-stat-title' }, item.title ?? t('未命名文章')),
-            h('span', { className: 'ws-stat-num' }, `${t('阅读')} ${item.read_num ?? item.readNum ?? 0}`),
-            h('span', { className: 'ws-stat-num' }, `${t('分享')} ${item.share_num ?? item.shareNum ?? 0}`),
-          )),
+          stats.incomplete ? h('p', { className: 'ws-hint' }, t('部分数据延迟或读取失败，缺失值显示为横线。')) : null,
+          stats.items.length ? h('div', { style: { maxHeight: '260px', overflow: 'auto' } },
+            h('p', { className: 'ws-hint' }, t('北京时间截至昨日，按日显示人数，跨日未去重。')),
+            stats.items.map(item => h('div', { key: item.ref_date + '/' + item.msgid, className: 'ws-stat-row' },
+              h('span', { className: 'ws-stat-title', title: item.msgid }, item.ref_date + ' ' + (item.title || item.msgid)),
+              h('span', { className: 'ws-stat-num' }, t('阅读') + ' ' + (item.read ?? '—')),
+              h('span', { className: 'ws-stat-num' }, t('分享') + ' ' + (item.share ?? '—')),
+            ))) : null,
           h('p', { className: 'ws-hint' }, t('需要公众号的数据统计权限；没有权限时只显示发布对账单。')),
         ),
         h('div', { className: 'ws-group' },
@@ -13929,6 +13961,7 @@ function PublishSection(props) {
                   ),
                   compareLedger?.id === event.id
                     ? h('div', { className: 'ws-snapshot-diff' },
+                      h(LayoutRegression, { event, article, parsed, design }),
                       h('div', { className: 'ws-diff-lines' },
                         diffTextLines(doc.text, event.text).filter(item => item.type !== 'same').slice(0, 24).map((item, index) => h('div', {
                           key: index,

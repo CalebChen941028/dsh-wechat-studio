@@ -511,8 +511,8 @@ export function createWechatClient({ fetchImpl = fetch, timeoutMs = DEFAULT_TIME
      * @param {{ accessToken: string, beginDate: string, endDate: string }} input 日期范围。
      * @returns {Promise<object>} 微信原始响应。
      */
-    async getArticleSummary({ accessToken, beginDate, endDate } = {}) {
-      const endpoint = 'cgi-bin/datacube/getarticlesummary'
+    async getArticleSummary({ accessToken, beginDate, endDate, metric } = {}) {
+      const endpoint = metric === 'read' ? 'datacube/getarticleread' : metric === 'share' ? 'datacube/getarticleshare' : 'cgi-bin/datacube/getarticlesummary'
       requireToken(accessToken, endpoint)
       return await call({
         url: withAccessToken(`${WECHAT_API_BASE}/${endpoint}`, accessToken),

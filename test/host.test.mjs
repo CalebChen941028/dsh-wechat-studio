@@ -1349,3 +1349,22 @@ test('草稿上传和回读固定在操作发起时的公众号', async () => {
   }
   assert.deepEqual(calls, [])
 })
+
+test('逐日合并同一文章的阅读与分享，保留零值、延迟、缺失和账号边界', async () => {
+  const { service, calls } = makeService({ routes: [
+    ['/cgi-bin/token', () => jsonResponse({ access_token: 'T', expires_in: 7200 })],
+    ['/datacube/getarticleread', () => jsonResponse({ list: [{ msgid: '1_1', detail: { read_user: 0 } }], is_delay: 'false' })],
+    ['/datacube/getarticleshare', () => jsonResponse({ list: [{ msgid: '1_1', detail: { share_user: 9 } }, { msgid: '1_2', detail: { share_user: 1 } }], is_delay: 'true' })],
+  ] })
+  const result = await service.articleStats({ days: 2, daily: true })
+  assert.equal(result.items.length, 4)
+  assert.equal(result.items[0].read, 0)
+  assert.equal(result.items[0].share, 9)
+  assert.equal(result.items[1].read, null)
+  assert.equal(result.incomplete.length, 2)
+  const requests = calls.filter(c => c.url.includes('/datacube/')).map(c => JSON.parse(c.init.body))
+  assert.equal(requests.length, 4)
+  assert.ok(requests.every(q => q.begin_date === q.end_date))
+  assert.notEqual(requests[0].begin_date, requests[2].begin_date)
+  await assert.rejects(service.articleStats({ daily: true, expectedAccountScope: 'other' }))
+})

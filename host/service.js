@@ -912,9 +912,42 @@ export function createStudioService({ ctx, fetchImpl = fetch, importUndici } = {
 
     /** 读取发布复盘数据；没有数据统计权限时返回微信原始错误。 */
     async articleStats(payload = {}) {
-      const account = await readAccount({ required: true })
+      const account = await readAccount({ required: true, expectedAccountScope: payload.expectedAccountScope })
       const raw = Number(payload?.days)
       const days = Number.isFinite(raw) ? Math.min(30, Math.max(1, Math.trunc(raw))) : 7
+      if (payload.daily === true) return wechatCall(async () => {
+        const today = Date.now() + 8 * 3600000
+        const rows = new Map()
+        const incomplete = []
+        let successes = 0, firstError
+        for (let offset = 1; offset <= Math.min(7, days); offset++) {
+          const date = new Date(today - offset * 86400000).toISOString().slice(0, 10)
+          for (const metric of ['read', 'share']) {
+            try {
+              const response = await withToken(account, accessToken => client.getArticleSummary({
+                accessToken, beginDate: date, endDate: date, metric,
+              }))
+              if (!Array.isArray(response.list)) throw new StudioError('invalid-response', '微信未返回每日数据列表')
+              successes++
+              if (response.is_delay === true || response.is_delay === 'true') incomplete.push({ date, metric })
+              for (const item of response.list) {
+                if (!item?.msgid || item.ref_date && item.ref_date !== date) continue
+                const key = date + '/' + item.msgid
+                const row = rows.get(key) ?? { ref_date: date, msgid: String(item.msgid), read: null, share: null }
+                if (typeof item.title === 'string' && item.title) row.title = item.title
+                const value = item.detail?.[metric + '_user']
+                if (Number.isSafeInteger(value) && value >= 0) row[metric] = value
+                rows.set(key, row)
+              }
+            } catch (error) {
+              firstError ??= error
+              incomplete.push({ date, metric })
+            }
+          }
+          if (!successes) throw firstError
+        }
+        return { days: Math.min(7, days), items: [...rows.values()], incomplete, accountScope: accountScope(account) }
+      })
       const end = new Date()
       const begin = new Date(end.getTime() - (days - 1) * 24 * 60 * 60 * 1000)
       const format = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
