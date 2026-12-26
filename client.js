@@ -1039,6 +1039,16 @@ const UI_EN = {
   '范围里有锁定段落；先在预览里解锁': 'Locked blocks in range; unlock them first',
   '全文有锁定段落；先解锁或只改选中段/本节': 'Locked blocks in the article; unlock or narrow the scope',
 
+  '最近 {count} 次': 'Last {count} decisions',
+  '按模型查看采用情况': 'Decisions by model',
+  '模型与任务': 'Model and task',
+  '全部采用': 'Full',
+  '部分采用': 'Partial',
+  '模型未记录': 'Unknown model',
+  '改写': 'Rewrite',
+  '改写与排版': 'Rewrite and layout',
+  '任务未记录': 'Unknown task',
+  '按本稿最近的操作统计，撤销不回退计数。仅全部采用的指令会用于后续生成。': 'Recent decisions for this draft. Undo does not change counts. Only fully accepted instructions enter style memory.',
   '本稿 AI 风格记忆': 'AI style memory for this draft',
   '清空本稿记忆': 'Clear this draft’s memory',
   '未能保存默认规范，请检查本地存储。': 'Could not save defaults. Check local storage.',
@@ -7241,14 +7251,32 @@ async function deleteSnippet(id) {
 }
 
 
-/** Record one accepted/discarded AI edit for local style memory. */
+/** Group decisions by the reported model and task, without returning instructions. */
+function summarizeStyleEvents(events) {
+  const rows = new Map()
+  for (const event of events) {
+    if (!['accepted', 'partial', 'discarded'].includes(event.type)) continue
+    const model = event.model || ''
+    const task = event.task || ''
+    const key = JSON.stringify([model, task])
+    if (!rows.has(key)) rows.set(key, { model, task, accepted: 0, partial: 0, discarded: 0 })
+    rows.get(key)[event.type]++
+  }
+  return [...rows.values()]
+}
+
+/** Only fully accepted instructions are eligible for later model prompts. */
 async function appendStyleEvent(event) {
   if (event === null || typeof event !== 'object') return false
+  const type = event.type ?? 'accepted'
+  if (!['accepted', 'partial', 'discarded'].includes(type)) return false
   const entry = {
     id: `style-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     docId: typeof event.docId === 'string' ? event.docId : '',
-    type: event.type === 'discarded' ? 'discarded' : 'accepted',
-    instruction: typeof event.instruction === 'string' ? event.instruction.slice(0, 300) : '',
+    type,
+    model: typeof event.model === 'string' ? event.model.trim().slice(0, 160) : '',
+    task: ['layout', 'rewrite', 'mixed'].includes(event.task) ? event.task : '',
+    instruction: type === 'accepted' && typeof event.instruction === 'string' ? event.instruction.slice(0, 300) : '',
     stylePreset: typeof event.stylePreset === 'string' ? event.stylePreset : '',
     scope: typeof event.scope === 'string' ? event.scope : '',
     at: Date.now(),
@@ -11224,6 +11252,7 @@ function AiSection(props) {
         if (chunks.length === 0) throw Object.assign(new Error(t('文章为空，无法分段')), { code: 'text-required' })
         if (chunks.length > 8) throw Object.assign(new Error(`文章会拆成 ${chunks.length} 段，超过 8 段上限；先手动拆成几篇再改`), { code: 'too-many-chunks' })
         const rewritten = []
+        const chunkModels = new Set()
         for (let index = 0; index < chunks.length; index += 1) {
           if (controller?.signal.aborted) return
           setPhase(t('第 {index}/{total} 段改写中', { index: index + 1, total: chunks.length }))
@@ -11239,13 +11268,14 @@ function AiSection(props) {
             styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
             styleMemory,
           })
+          chunkModels.add(part.model?.model ?? '')
           if (part.textUnchanged === true) rewritten.push(chunks[index])
           else if (typeof part.text === 'string' && part.text.trim() !== '') rewritten.push(part.text.trim())
           else {
             throw Object.assign(new Error(`第 ${index + 1} 段没有返回改写结果，已取消，正文未改。`), { code: 'chunk-missing' })
           }
         }
-        value = { reply: `分段改写完成（${chunks.length} 段），版式未改。`, text: rewritten.join('\n\n') }
+        value = { model: { model: chunkModels.size === 1 ? [...chunkModels][0] : '' }, reply: `分段改写完成（${chunks.length} 段），版式未改。`, text: rewritten.join('\n\n') }
       } else {
         setPhase(t('模型生成中'))
         const effectiveInstruction = [
@@ -11329,6 +11359,7 @@ function AiSection(props) {
           model: value.model?.model ?? '',
           parseError: value.parseError === true,
           layoutOnly: layoutProposal,
+          stylePreset, scope: scopeMode,
           layoutScope,
           poster: settings.poster === true,
           skippedComponents: value.skippedComponents ?? 0,
@@ -11524,6 +11555,11 @@ function AiSection(props) {
       } : null }) : null
 
   const applying = React.useRef(false)
+  const recordDecision = (candidate, type) => {
+    const task = candidate.layoutOnly ? 'layout' : candidate.design || candidate.offeredDesign ? 'mixed' : 'rewrite'
+    appendStyleEvent({ docId: doc.id, type, task, model: candidate.model, instruction: candidate.instruction,
+      stylePreset: candidate.stylePreset, scope: candidate.scope }).then(refreshMemory).catch(() => {})
+  }
   const applyPending = async () => {
     const pending = activeSuggestion
     if (pending === null || (pending.layoutOnly && layoutChoice === 'current')) return
@@ -11577,7 +11613,7 @@ function AiSection(props) {
       }
     }
     if (Object.keys(patch).length > 0) store.updateDoc(state => ({ ...state, ...patch }))
-    if (!pending.skipped?.size) appendStyleEvent({ docId: current.id, type: 'accepted', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
+    recordDecision(pending, pending.skipped?.size ? 'partial' : 'accepted')
     appendMessage({
       role: 'assistant',
       content: t('已应用所选修改'),
@@ -11594,7 +11630,7 @@ function AiSection(props) {
   const discardPending = () => {
     if (pending === null) return
     appendMessage({ role: 'assistant', content: t('已放弃这次 AI 修改'), notice: true })
-    appendStyleEvent({ docId: store.doc.id, type: 'discarded', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
+    recordDecision(activeSuggestion, 'discarded')
     clearPending()
   }
 
@@ -11861,7 +11897,19 @@ function AiSection(props) {
         h('div', { className: 'ws-memory-head' },
           h(Icon, { name: 'sparkles', size: 12 }),
           h('span', null, t('本稿 AI 风格记忆')),
-          h('span', { className: 'ws-badge' }, `${t('采用 {count}', { count: memoryEvents.filter(item => item.type === 'accepted').length })} · ${t('放弃 {count}', { count: memoryEvents.filter(item => item.type === 'discarded').length })}`),
+          h('span', { className: 'ws-badge' }, t('最近 {count} 次', { count: memoryEvents.length })),
+        ),
+        h('details', { className: 'ws-model-decisions' },
+          h('summary', null, t('按模型查看采用情况')),
+          h('table', null,
+            h('thead', null, h('tr', null, [t('模型与任务'), t('全部采用'), t('部分采用'), t('放弃')].map(label => h('th', { key: label }, label)))),
+            h('tbody', null, summarizeStyleEvents(memoryEvents).map((row, index) => h('tr', { key: index },
+              h('th', { scope: 'row' }, row.model || t('模型未记录'), h('small', null,
+                row.task === 'layout' ? t('排版') : row.task === 'rewrite' ? t('改写') : row.task === 'mixed' ? t('改写与排版') : t('任务未记录'))),
+              h('td', null, row.accepted), h('td', null, row.partial), h('td', null, row.discarded),
+            ))),
+          ),
+          h('p', { className: 'ws-hint' }, t('按本稿最近的操作统计，撤销不回退计数。仅全部采用的指令会用于后续生成。')),
         ),
         h('p', { className: 'ws-hint' }, memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction).join(' / ') || t('还没有采用记录')),
         h('button', { type: 'button', className: 'ws-link', onClick: () => { clearStyleEvents(doc.id).then(refreshMemory).catch(() => {}) } }, t('清空本稿记忆')),
@@ -14563,6 +14611,12 @@ const STUDIO_CSS = `
 .ws-memory-head{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600}
 .ws-memory-head .ws-badge{margin-left:auto}
 .ws-memory .ws-hint{margin:0}
+.ws-model-decisions{font-size:12px;min-width:0}
+.ws-model-decisions summary{cursor:pointer}
+.ws-model-decisions table{border-collapse:collapse;width:100%;table-layout:fixed;margin:6px 0;font-variant-numeric:tabular-nums}
+.ws-model-decisions th,.ws-model-decisions td{padding:4px 2px;text-align:center;border-bottom:1px solid var(--ws-border);overflow-wrap:anywhere}
+.ws-model-decisions th:first-child{width:42%;text-align:left}
+.ws-model-decisions small{display:block;font-weight:400;color:var(--ws-muted)}
 .ws-qa-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 .ws-qa-item{display:flex;flex-direction:column;gap:1px;padding:6px 7px;border:1px solid var(--ws-border);border-radius:7px;background:var(--ws-surface2)}
 .ws-qa-label{font-size:10px;color:var(--ws-muted)}

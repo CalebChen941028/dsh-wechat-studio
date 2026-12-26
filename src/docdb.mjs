@@ -361,14 +361,32 @@ export async function deleteSnippet(id) {
 }
 
 
-/** Record one accepted/discarded AI edit for local style memory. */
+/** Group decisions by the reported model and task, without returning instructions. */
+export function summarizeStyleEvents(events) {
+  const rows = new Map()
+  for (const event of events) {
+    if (!['accepted', 'partial', 'discarded'].includes(event.type)) continue
+    const model = event.model || ''
+    const task = event.task || ''
+    const key = JSON.stringify([model, task])
+    if (!rows.has(key)) rows.set(key, { model, task, accepted: 0, partial: 0, discarded: 0 })
+    rows.get(key)[event.type]++
+  }
+  return [...rows.values()]
+}
+
+/** Only fully accepted instructions are eligible for later model prompts. */
 export async function appendStyleEvent(event) {
   if (event === null || typeof event !== 'object') return false
+  const type = event.type ?? 'accepted'
+  if (!['accepted', 'partial', 'discarded'].includes(type)) return false
   const entry = {
     id: `style-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     docId: typeof event.docId === 'string' ? event.docId : '',
-    type: event.type === 'discarded' ? 'discarded' : 'accepted',
-    instruction: typeof event.instruction === 'string' ? event.instruction.slice(0, 300) : '',
+    type,
+    model: typeof event.model === 'string' ? event.model.trim().slice(0, 160) : '',
+    task: ['layout', 'rewrite', 'mixed'].includes(event.task) ? event.task : '',
+    instruction: type === 'accepted' && typeof event.instruction === 'string' ? event.instruction.slice(0, 300) : '',
     stylePreset: typeof event.stylePreset === 'string' ? event.stylePreset : '',
     scope: typeof event.scope === 'string' ? event.scope : '',
     at: Date.now(),

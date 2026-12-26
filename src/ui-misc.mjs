@@ -405,6 +405,12 @@ const STUDIO_CSS = `
 .ws-memory-head{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600}
 .ws-memory-head .ws-badge{margin-left:auto}
 .ws-memory .ws-hint{margin:0}
+.ws-model-decisions{font-size:12px;min-width:0}
+.ws-model-decisions summary{cursor:pointer}
+.ws-model-decisions table{border-collapse:collapse;width:100%;table-layout:fixed;margin:6px 0;font-variant-numeric:tabular-nums}
+.ws-model-decisions th,.ws-model-decisions td{padding:4px 2px;text-align:center;border-bottom:1px solid var(--ws-border);overflow-wrap:anywhere}
+.ws-model-decisions th:first-child{width:42%;text-align:left}
+.ws-model-decisions small{display:block;font-weight:400;color:var(--ws-muted)}
 .ws-qa-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 .ws-qa-item{display:flex;flex-direction:column;gap:1px;padding:6px 7px;border:1px solid var(--ws-border);border-radius:7px;background:var(--ws-surface2)}
 .ws-qa-label{font-size:10px;color:var(--ws-muted)}

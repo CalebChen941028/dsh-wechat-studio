@@ -134,3 +134,16 @@ test('采用记录按稿件过滤后再截取，清空一篇不影响其他稿�
   assert.deepEqual(await listStyleEvents(1, 'b'), [])
   assert.equal((await listStyleEvents(1, 'a'))[0].instruction, '只改甲')
 })
+
+test('按模型和任务区分采用情况，未完整采用的建议不保存指令', async () => {
+  const { summarizeStyleEvents } = await import('../src/docdb.mjs')
+  const docId = 'decision-test'
+  for (const type of ['accepted', 'partial', 'discarded']) {
+    assert.equal(await appendStyleEvent({ docId, type, model: 'A', task: 'rewrite', instruction: '仅本稿' }), true)
+  }
+  const rows = await listStyleEvents(30, docId)
+  assert.deepEqual(rows.filter(x => x.instruction).map(x => x.type), ['accepted'])
+  assert.deepEqual(summarizeStyleEvents(rows), [{ model: 'A', task: 'rewrite', accepted: 1, partial: 1, discarded: 1 }])
+  assert.equal(summarizeStyleEvents([...rows, { model: 'A', task: 'layout', type: 'accepted' },
+    { model: 'B', task: 'layout', type: 'accepted' }, { type: 'accepted' }]).length, 4)
+})

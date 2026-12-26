@@ -640,6 +640,7 @@ function AiSection(props) {
         if (chunks.length === 0) throw Object.assign(new Error(t('文章为空，无法分段')), { code: 'text-required' })
         if (chunks.length > 8) throw Object.assign(new Error(`文章会拆成 ${chunks.length} 段，超过 8 段上限；先手动拆成几篇再改`), { code: 'too-many-chunks' })
         const rewritten = []
+        const chunkModels = new Set()
         for (let index = 0; index < chunks.length; index += 1) {
           if (controller?.signal.aborted) return
           setPhase(t('第 {index}/{total} 段改写中', { index: index + 1, total: chunks.length }))
@@ -655,13 +656,14 @@ function AiSection(props) {
             styleGuide: doc.meta.styleGuide ?? DEFAULT_STYLE_GUIDE,
             styleMemory,
           })
+          chunkModels.add(part.model?.model ?? '')
           if (part.textUnchanged === true) rewritten.push(chunks[index])
           else if (typeof part.text === 'string' && part.text.trim() !== '') rewritten.push(part.text.trim())
           else {
             throw Object.assign(new Error(`第 ${index + 1} 段没有返回改写结果，已取消，正文未改。`), { code: 'chunk-missing' })
           }
         }
-        value = { reply: `分段改写完成（${chunks.length} 段），版式未改。`, text: rewritten.join('\n\n') }
+        value = { model: { model: chunkModels.size === 1 ? [...chunkModels][0] : '' }, reply: `分段改写完成（${chunks.length} 段），版式未改。`, text: rewritten.join('\n\n') }
       } else {
         setPhase(t('模型生成中'))
         const effectiveInstruction = [
@@ -745,6 +747,7 @@ function AiSection(props) {
           model: value.model?.model ?? '',
           parseError: value.parseError === true,
           layoutOnly: layoutProposal,
+          stylePreset, scope: scopeMode,
           layoutScope,
           poster: settings.poster === true,
           skippedComponents: value.skippedComponents ?? 0,
@@ -940,6 +943,11 @@ function AiSection(props) {
       } : null }) : null
 
   const applying = React.useRef(false)
+  const recordDecision = (candidate, type) => {
+    const task = candidate.layoutOnly ? 'layout' : candidate.design || candidate.offeredDesign ? 'mixed' : 'rewrite'
+    appendStyleEvent({ docId: doc.id, type, task, model: candidate.model, instruction: candidate.instruction,
+      stylePreset: candidate.stylePreset, scope: candidate.scope }).then(refreshMemory).catch(() => {})
+  }
   const applyPending = async () => {
     const pending = activeSuggestion
     if (pending === null || (pending.layoutOnly && layoutChoice === 'current')) return
@@ -993,7 +1001,7 @@ function AiSection(props) {
       }
     }
     if (Object.keys(patch).length > 0) store.updateDoc(state => ({ ...state, ...patch }))
-    if (!pending.skipped?.size) appendStyleEvent({ docId: current.id, type: 'accepted', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
+    recordDecision(pending, pending.skipped?.size ? 'partial' : 'accepted')
     appendMessage({
       role: 'assistant',
       content: t('已应用所选修改'),
@@ -1010,7 +1018,7 @@ function AiSection(props) {
   const discardPending = () => {
     if (pending === null) return
     appendMessage({ role: 'assistant', content: t('已放弃这次 AI 修改'), notice: true })
-    appendStyleEvent({ docId: store.doc.id, type: 'discarded', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
+    recordDecision(activeSuggestion, 'discarded')
     clearPending()
   }
 
@@ -1277,7 +1285,19 @@ function AiSection(props) {
         h('div', { className: 'ws-memory-head' },
           h(Icon, { name: 'sparkles', size: 12 }),
           h('span', null, t('本稿 AI 风格记忆')),
-          h('span', { className: 'ws-badge' }, `${t('采用 {count}', { count: memoryEvents.filter(item => item.type === 'accepted').length })} · ${t('放弃 {count}', { count: memoryEvents.filter(item => item.type === 'discarded').length })}`),
+          h('span', { className: 'ws-badge' }, t('最近 {count} 次', { count: memoryEvents.length })),
+        ),
+        h('details', { className: 'ws-model-decisions' },
+          h('summary', null, t('按模型查看采用情况')),
+          h('table', null,
+            h('thead', null, h('tr', null, [t('模型与任务'), t('全部采用'), t('部分采用'), t('放弃')].map(label => h('th', { key: label }, label)))),
+            h('tbody', null, summarizeStyleEvents(memoryEvents).map((row, index) => h('tr', { key: index },
+              h('th', { scope: 'row' }, row.model || t('模型未记录'), h('small', null,
+                row.task === 'layout' ? t('排版') : row.task === 'rewrite' ? t('改写') : row.task === 'mixed' ? t('改写与排版') : t('任务未记录'))),
+              h('td', null, row.accepted), h('td', null, row.partial), h('td', null, row.discarded),
+            ))),
+          ),
+          h('p', { className: 'ws-hint' }, t('按本稿最近的操作统计，撤销不回退计数。仅全部采用的指令会用于后续生成。')),
         ),
         h('p', { className: 'ws-hint' }, memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction).join(' / ') || t('还没有采用记录')),
         h('button', { type: 'button', className: 'ws-link', onClick: () => { clearStyleEvents(doc.id).then(refreshMemory).catch(() => {}) } }, t('清空本稿记忆')),

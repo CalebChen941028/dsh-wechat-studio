@@ -2058,10 +2058,10 @@ test('改写校对可查看截断位置之后的变化，批量保留重点原�
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body)
     if (body.action !== 'aiEditStream') return Response.json({ ok: true, value: { configured: false } })
-    const value = { reply: '改写完成', text: proposed, meta: { digest: '覆盖 300 人' } }
+    const value = { model: { model: 'fixture-model' }, reply: '改写完成', text: proposed, meta: { digest: '覆盖 300 人' } }
     return new Response(`data: ${JSON.stringify({ type: 'done', value })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
   }
-  const { dom, root, container } = await mountPanel({ fetchImpl, seedDocs: [{ ...scopeSeed[0], text: original }] })
+  const { dom, root, container } = await mountPanel({ idbFactory: new IDBFactory(), fetchImpl, seedDocs: [{ ...scopeSeed[0], text: original }] })
   const click = label => flushSync(() => [...container.querySelectorAll('.ws-diff-card button, .ws-tab')].find(b => b.textContent.trim() === label).click())
   try {
     click('AI')
@@ -2077,6 +2077,9 @@ test('改写校对可查看截断位置之后的变化，批量保留重点原�
     flushSync(() => container.querySelector('.ws-rewrite-item input').click())
     click('应用修改')
     await new Promise(resolve => setTimeout(resolve, 160))
+    const decision = container.querySelector('.ws-model-decisions tbody tr')
+    assert.match(decision.textContent, /fixture-model/)
+    assert.deepEqual([...decision.querySelectorAll('td')].map(td => td.textContent), ['0', '1', '0'])
     const editor = container.querySelector('.ws-editor')
     assert.equal(editor.value, original.replaceAll('原句', '润色').replace('润色0', '原句0'))
     flushSync(() => container.querySelector('button[title="撤销"]').click())

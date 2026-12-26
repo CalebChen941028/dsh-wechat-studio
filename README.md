@@ -29,6 +29,10 @@
 
 「AI」面板会显示宿主模型。DeepSeek Harness 默认跟随宿主，可以在工作台单独选用模型支持的推理等级。ZCode 使用当前任务的模型与思考强度，可在任务的模型菜单切换。遇到输出截断、短时超时或未返回可用版式时，工作台会在同一模型上最多自动重试一次。排版重试可换用较短的全稿提纲，保留指令、原块号和锁定范围。文稿和范围仍有效时，也可手动重试上次请求。[DeepSeek Harness 模型档位](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md#reasoning-effort) · [ZCode 插件采样接口](https://github.com/zai-org/ZCode/blob/main/UI_PLUGIN.md)
 
+## 比较不同模型的改写
+
+「AI → 本稿 AI 风格记忆 → 按模型查看采用情况」按模型和任务统计本稿近期的全部采用、部分采用及放弃次数。部分采用和放弃的指令不会进入后续风格偏好。若想让多个模型处理相同的合成短稿，参见[离线同稿测评](docs/REWRITE_BENCHMARK.md)。
+
 ## 编辑与设计
 
 - **正文组件。** 选中内容后打开「组件库」，可添加章节卡片、时间线、图版、图文双栏等 11 种组件。按住 Shift 点选起止内容块，调节列宽和间距，或收藏常用组件。
