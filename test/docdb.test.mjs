@@ -157,3 +157,16 @@ test('语气推荐按其他稿件最近一次改写决定投票，撤回偏好�
   assert.equal(suggestRewritePreset([vote('b', '', 'discarded'), ...a], 'draft'), null)
   assert.equal(suggestRewritePreset([vote('e', 'shorter'), ...a], 'draft'), null)
 })
+
+test('账号资料隔离读取与删除，不带入其他草稿数据', async () => {
+  const { saveAccountAsset, removeAccountAsset, listAccountAssets } = await import('../src/docdb.mjs')
+  const a = await saveAccountAsset('channel', { name: '来源', note: '文献索引', text: '不要保存' })
+  const b = await saveAccountAsset('channel2', { name: '风格', preset: { spec: { name: '稿件' } }, guide: { tone: 'spoken', author: '不要保存' } })
+  assert.deepEqual((await listAccountAssets('channel')).map(row => row.id), [a.id])
+  assert.equal(await removeAccountAsset('channel', b.id), false)
+  assert.ok(!JSON.stringify([a,b]).includes('不要保存'))
+  assert.equal((await listAccountAssets('channel2'))[0].guide.tone, 'spoken')
+  assert.equal(await removeAccountAsset('channel', a.id), true)
+  assert.deepEqual(await listAccountAssets('channel'), [])
+  await assert.rejects(listAccountAssets(''))
+})

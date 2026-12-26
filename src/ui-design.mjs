@@ -19,7 +19,7 @@ function DesignPanel(props) {
           onShowPreview: props.onShowPreview, candidateReview: props.candidateReview, onCandidateReviewWidth: props.onCandidateReviewWidth,
           onLocateReviewBlock: props.onLocateReviewBlock })),
       h('div', { className: 'ws-pane' + (tab === 'theme' ? '' : ' ws-pane-hidden') },
-        h(ThemeSection, { store, design, analysis, doc, toast, activePreview: props.activePreview })),
+        h(ThemeSection, { store, design, analysis, doc, toast, hostStatus, activePreview: props.activePreview })),
       h('div', { className: 'ws-pane' + (tab === 'type' ? '' : ' ws-pane-hidden') },
         h(TypeSection, { store, design, doc, parsed, article, toast, visible: tab === 'type', onLocateReviewBlock: index => {
           props.activePreview?.showApplied()
@@ -1437,6 +1437,76 @@ function extractDnaPalette(dataUrl, includeLayout = false) {
   })
 }
 
+function AccountAssets({ store, scope, label, toast, activePreview }) {
+  const [items, setItems] = React.useState([])
+  const [name, setName] = React.useState('')
+  const [note, setNote] = React.useState('')
+  const [query, setQuery] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [confirm, setConfirm] = React.useState(null)
+  const [open, setOpen] = React.useState(false)
+  const [error, setError] = React.useState(false)
+  React.useEffect(() => {
+    if (!open) return
+    let active = true
+    setBusy(true)
+    listAccountAssets(scope).then(rows => {
+      if (!active) return
+      setError(!rows)
+      setItems(rows ?? [])
+    }).catch(() => { if (active) setError(true) }).finally(() => { if (active) setBusy(false) })
+    return () => { active = false }
+  }, [scope, open])
+  const save = async () => {
+    if (busy || !name.trim()) return
+    setBusy(true)
+    try {
+      const doc = store.getDoc()
+      const row = await saveAccountAsset(scope, note.trim() ? { name, note } :
+        { name, preset: createDesignStyle(name, doc.design), guide: doc.meta.styleGuide })
+      if (!row) { toast(t('风格未能写入本机。'), 'error'); return }
+      setItems(list => [row, ...list])
+      setName('')
+      setNote('')
+      setQuery('')
+      setConfirm(null)
+    } finally { setBusy(false) }
+  }
+  const remove = async id => {
+    setBusy(true)
+    try {
+      if (await removeAccountAsset(scope, id)) setItems(list => list.filter(item => item.id !== id))
+      else toast(t('未能删除本地资料'), 'error')
+      setConfirm(null)
+    } finally { setBusy(false) }
+  }
+  const shown = items.filter(row => [row.name, row.note ?? ''].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  return h('details', { className: 'ws-account-assets', onToggle: event => setOpen(event.currentTarget.open) },
+    h('summary', { className: 'ws-link' }, t('本账号品牌与资料') + ' · ' + label),
+    h('p', { className: 'ws-hint' }, t('填写资料可保存笔记。留空则保存本稿通用版式和编辑规范。笔记不会自动发给模型。')),
+    h('input', { className: 'ws-input', maxLength: 48, placeholder: t('资料名称'), 'aria-label': t('资料名称'), value: name, disabled: busy, onChange: e => setName(e.target.value) }),
+    h('textarea', { className: 'ws-input', rows: 3, maxLength: 4000, placeholder: t('资料正文或来源'), 'aria-label': t('资料正文或来源'), value: note, disabled: busy, onChange: e => setNote(e.target.value) }),
+    h(Button, { onClick: save, disabled: busy || error || !name.trim() || (!note.trim() && Boolean(activePreview)) },
+      note.trim() ? t('保存账号资料') : t('保存账号风格')),
+    error ? h('p', { className: 'ws-error-text' }, t('本地资料读取失败，请重新打开。')) : null,
+    h('input', { className: 'ws-input', placeholder: t('搜索本账号资料'), 'aria-label': t('搜索本账号资料'), value: query, onChange: e => setQuery(e.target.value) }),
+    h('div', { style: { maxHeight: '260px', overflow: 'auto' } }, shown.map(row => h('div', { key: row.id, className: 'ws-card' },
+      h('strong', null, row.name),
+      row.note ? h('p', { className: 'ws-hint', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, row.note) : null,
+      h('div', { className: 'ws-row' },
+        row.preset ? h(Button, { disabled: busy || Boolean(activePreview), onClick: () => {
+          store.updateDoc(doc => ({ ...doc, design: applyDesignStyle(doc.design, row.preset),
+            meta: { ...doc.meta, styleGuide: normalizeStyleGuide(row.guide) } }))
+        } }, t('套用风格与规范')) : h(Button, { onClick: async () => {
+          try { await copyPlainText(row.note); toast(t('已复制'), 'success') }
+          catch { toast(t('复制失败，请选中文本后手动复制。'), 'error') }
+        } }, t('复制')),
+        confirm === row.id ? h(Button, { disabled: busy, onClick: () => remove(row.id) }, t('确认删除')) : null,
+        h(Button, { disabled: busy, onClick: () => setConfirm(confirm === row.id ? null : row.id) }, confirm === row.id ? t('取消') : t('删除')),
+      )))),
+  )
+}
+
 function ThemeSection(props) {
   const { store, design, analysis, doc, toast, activePreview } = props
   const [styleName, setStyleName] = React.useState('')
@@ -1569,6 +1639,9 @@ function ThemeSection(props) {
 
   return h('div', { className: 'ws-sections' },
     h('div', { className: 'ws-group' },
+      props.hostStatus.accountScope ? h(AccountAssets, { key: props.hostStatus.accountScope,
+        scope: props.hostStatus.accountScope, label: props.hostStatus.appIdPreview || props.hostStatus.activeId,
+        store, toast, activePreview: props.activePreview }) : null,
       h('div', { className: 'ws-group-head' }, h('span', null, t('收藏风格'))),
       h('div', { className: 'ws-row ws-style-name' },
         h('input', { className: 'ws-input', value: styleName, maxLength: 24, 'aria-label': t('风格名称'), placeholder: t('风格名称'),

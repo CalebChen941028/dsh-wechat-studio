@@ -2139,3 +2139,63 @@ test('编辑部规范可以跨重启复用，新建、套用、撤销和取消�
     panel.dom.window.close()
   }
 })
+
+test('本地证据清单打开后定位对应段落，不自动请求文献网站', async () => {
+  const { dom, root, container } = await mountPanel({ seedDocs: [{ ...scopeSeed[0], text: '# 标题\n\n开头\n\n调查中有 20% 的人选择甲。PMID: 12345' }] })
+  try {
+    flushSync(() => [...container.querySelectorAll('.ws-tab')].find(b => b.textContent === '排版').click())
+    const panel = container.querySelector('.ws-evidence')
+    panel.open = true
+    await new Promise(r => setTimeout(r, 100))
+    assert.equal(panel.querySelector('a').href, 'https://pubmed.ncbi.nlm.nih.gov/12345/')
+    flushSync(() => panel.querySelector('button').click())
+    assert.ok(container.querySelector('.ws-block.selected[data-block="1"]'))
+  } finally { root.unmount(); dom.window.close() }
+})
+
+test('账号资料支持搜索，发布统计不跨账号显示，缺失值与零值分开', async () => {
+  let active = 'a'
+  const status = () => ({ configured: true, activeId: active, accountScope: 'scope-' + active, appIdPreview: 'wx-' + active,
+    accounts: ['a','b'].map(id => ({ id, name: id, appIdPreview: 'wx-' + id, active: id === active })) })
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body)
+    if (body.action === 'switchAccount') active = body.id
+    const value = body.action === 'articleStats' ? { accountScope: body.expectedAccountScope, days: 7,
+      items: [{ ref_date: '2026-10-11', msgid: 'example1', read: 0, share: null }] } : status()
+    return Response.json({ ok: true, value })
+  }
+  const { dom, root, container } = await mountPanel({ fetchImpl, idbFactory: new IDBFactory() })
+  const wait = async test => {
+    for (let n = 0; n < 60 && !test(); n++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(test())
+  }
+  const click = (title, selector = 'button') => flushSync(() => [...container.querySelectorAll(selector)].find(b => b.textContent.trim() === title).click())
+  const type = (name, value) => flushSync(() => {
+    const el = container.querySelector(`[aria-label="${name}"]`)
+    el.value = value
+    Simulate.change(el)
+  })
+  try {
+    click('设计', '.ws-tab')
+    const library = container.querySelector('.ws-account-assets')
+    library.open = true
+    await wait(() => library.open && !library.querySelector('input').disabled && library.querySelector('summary').textContent.includes('wx-a'))
+    await new Promise(r => setTimeout(r, 80))
+    type('资料名称', '主号资料')
+    type('资料正文或来源', '检索测试词')
+    click('保存账号资料')
+    await wait(() => library.querySelector('.ws-card')?.textContent.includes('检索测试词'))
+    type('搜索本账号资料', '不匹配')
+    assert.equal(library.querySelector('.ws-card'), null)
+    type('搜索本账号资料', '检索')
+    assert.ok(library.querySelector('.ws-card'))
+    click('发布', '.ws-tab')
+    click('读取近 7 天')
+    await wait(() => container.querySelector('.ws-stat-row'))
+    assert.match(container.querySelector('.ws-stat-row').textContent, /阅读 0分享 —/)
+    click('切换', '.ws-account-row button')
+    await wait(() => container.querySelector('.ws-account-assets summary')?.textContent.includes('wx-b'))
+    assert.equal(container.querySelector('.ws-stat-row'), null)
+    assert.ok(!container.textContent.includes('检索测试词'))
+  } finally { root.unmount(); dom.window.close() }
+})

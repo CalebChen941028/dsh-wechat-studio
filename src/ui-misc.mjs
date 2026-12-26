@@ -401,6 +401,9 @@ const STUDIO_CSS = `
 .ws-draft-search{height:28px;font-size:12px;margin:0 0 6px}
 .ws-draft-pager{display:flex;align-items:center;gap:8px;justify-content:space-between;padding-top:4px}
 .ws-draft-pager .ws-hint{flex:1;text-align:center;margin:0}
+.ws-account-assets[open]>*{margin-bottom:6px}
+.ws-account-assets textarea.ws-input{height:auto;resize:vertical}
+.ws-account-assets strong{overflow-wrap:anywhere}
 .ws-memory{display:flex;flex-direction:column;gap:4px;padding:7px 8px;border:1px solid var(--ws-border);border-radius:8px;background:var(--ws-surface2)}
 .ws-memory-head{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600}
 .ws-memory-head .ws-badge{margin-left:auto}

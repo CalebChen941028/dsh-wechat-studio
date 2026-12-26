@@ -433,3 +433,41 @@ export function suggestRewritePreset(events, currentId) {
   if (!best || best[1] < 2 || best[1] === second?.[1]) return null
   return { preset: best[0], count: best[1] }
 }
+
+// Account-specific assets live outside the shared snippets, document and brand-export rows.
+function assetPrefix(scope) {
+  if (typeof scope !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(scope)) throw new Error('invalid-account-scope')
+  return 'assets/' + scope + '/'
+}
+
+export async function listAccountAssets(scope) {
+  const prefix = assetPrefix(scope)
+  const rows = await withDocStore('readonly', store => hasStudioStorage()
+    ? store.getAllByPrefix(prefix)
+    : store.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff')))
+  if (!Array.isArray(rows)) return null
+  return rows.filter(item => typeof item?.id === 'string' && item.id.startsWith(prefix) && typeof item.name === 'string')
+    .sort((a, b) => b.createdAt - a.createdAt)
+}
+
+export async function saveAccountAsset(scope, { name, note, preset, guide }) {
+  const prefix = assetPrefix(scope)
+  if (typeof name !== 'string' || !name.trim()) return null
+  const id = prefix + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+  const row = { id, name: name.trim().slice(0, 48), createdAt: Date.now() }
+  if (preset?.spec) {
+    row.preset = { name: row.name, spec: preset.spec, gaps: preset.gaps }
+    row.guide = normalizeStyleGuide(guide)
+  } else {
+    if (typeof note !== 'string' || !note.trim() || note.length > 4000) return null
+    row.note = note.trim()
+  }
+  const saved = await withDocStore('readwrite', store => store.put(row))
+  return saved === id ? row : null
+}
+
+export async function removeAccountAsset(scope, id) {
+  if (typeof id !== 'string' || !id.startsWith(assetPrefix(scope))) return false
+  const result = await withDocStore('readwrite', store => { store.delete(id); return store.count() })
+  return typeof result === 'number'
+}
