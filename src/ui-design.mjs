@@ -1755,6 +1755,30 @@ function EditorialDefaults({ store, guide, toast }) {
   )
 }
 
+function EvidencePanel({ parsed, onLocate }) {
+  const [open, setOpen] = React.useState(false)
+  const report = React.useMemo(() => open ? evidenceChecklist(parsed.blocks) : null, [parsed.blocks, open])
+  const names = { dose: t('复核剂量与用药条件'), number: t('查原始数值与分母'),
+    claim: t('核对结论强度'), age: t('区分成人和儿童证据') }
+  return h('details', { className: 'ws-group ws-evidence', onToggle: event => setOpen(event.currentTarget.open) },
+    h('summary', { className: 'ws-link' }, t('科普证据核对')),
+    report ? h('div', { style: { maxHeight: '340px', overflow: 'auto', overflowWrap: 'anywhere' } },
+      h('p', { className: 'ws-hint' }, t('只扫描正文关键词和文献编号，不判断真伪。点击编号才打开外部网站。')),
+      h('strong', null, t('待核对 {count} 处', { count: report.findings.length })),
+      report.findings.map(row => h('p', { key: row.index, className: 'ws-hint' },
+        h('button', { type: 'button', className: 'ws-link', onClick: () => onLocate(row.index) },
+          '#' + (row.index + 1) + ' ' + row.flags.map(key => names[key]).join(' · ')),
+        h('br'), row.excerpt,
+        h('br'), row.ids.length ? row.ids.join(' · ') : t('同段未识别到 DOI 或 PMID'))),
+      h('strong', null, t('文献入口 {count} 条', { count: report.references.length })),
+      report.references.map(ref => h('p', { key: ref.url, className: 'ws-hint' },
+        h('a', { href: ref.url, target: '_blank', rel: 'noreferrer noopener', className: 'ws-link' }, ref.kind + ' ' + ref.id),
+        ' ', ref.blocks.map(index => h('button', { key: index, type: 'button', className: 'ws-chip',
+          onClick: () => onLocate(index) }, '#' + (index + 1))))),
+    ) : null,
+  )
+}
+
 function TypeSection(props) {
   const { store, design, doc, parsed, article, toast, visible, onLocateReviewBlock } = props
   const [reviewWidth, setReviewWidth] = React.useState(320)
@@ -1852,6 +1876,7 @@ function TypeSection(props) {
       h(LayoutReviewCard, { review, onWidth: setReviewWidth, onLocate: onLocateReviewBlock }),
     ) : null,
     h('div', { className: 'ws-group' },
+      h(EvidencePanel, { parsed, onLocate: onLocateReviewBlock }),
       h('div', { className: 'ws-group-head' }, h('span', null, t('排版预设'))),
       h('div', { className: 'ws-preset-row' },
         presetSpecs.map(spec => h('button', {

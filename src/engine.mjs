@@ -28,7 +28,7 @@ const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
  * Markdown-ish parsing
  * ------------------------------------------------------------------ */
 
-const FENCE = /^```/
+const FENCE = /^(`{3,}|~{3,})/
 const IMAGE_LINE = /^!\[([^\]]*)\]\(([^)\s]+)\)\s*$/
 const DIVIDER_LINE = /^(-{3,}|\*{3,}|_{3,})\s*$/
 const HEADING_LINE = /^(#{1,4})\s+(.*)$/
@@ -80,12 +80,15 @@ export function parseArticle(text) {
     const line = lines[i]
     const trimmed = line.trim()
 
-    if (FENCE.test(trimmed)) {
+    const fence = FENCE.exec(trimmed)?.[1]
+    if (fence) {
       flushParagraph()
       const start = i
       const body = []
       i += 1
-      while (i < lines.length && !FENCE.test(lines[i].trim())) {
+      while (i < lines.length) {
+        const end = lines[i].trim()
+        if (end.startsWith(fence) && end === fence[0].repeat(end.length)) break
         body.push(lines[i])
         i += 1
       }

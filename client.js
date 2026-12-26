@@ -1068,6 +1068,15 @@ const UI_EN = {
   '部分数据延迟或读取失败，缺失值显示为横线。': 'Some metrics are delayed or unavailable. A dash means missing.',
   '北京时间截至昨日，按日显示人数，跨日未去重。': 'Daily users through yesterday (Beijing time). Users can recur across days.',
   '微信已发布，本地发布记录未能保存。': 'Published on WeChat, but local history could not be saved.',
+  '复核剂量与用药条件': 'Check dose and instructions',
+  '查原始数值与分母': 'Check values and denominators',
+  '核对结论强度': 'Check claim strength',
+  '区分成人和儿童证据': 'Check age applicability',
+  '科普证据核对': 'Health article evidence checks',
+  '只扫描正文关键词和文献编号，不判断真伪。点击编号才打开外部网站。': 'Keywords and identifiers only, not fact checking. Links open external sites on click.',
+  '待核对 {count} 处': '{count} blocks to check',
+  '同段未识别到 DOI 或 PMID': 'No DOI or PMID found in this block',
+  '文献入口 {count} 条': '{count} reference links',
   '编辑部规范': 'Editorial style',
   '随文档保存': 'Saved with the document',
   '克制': 'Restrained',
@@ -2658,7 +2667,7 @@ const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
  * Markdown-ish parsing
  * ------------------------------------------------------------------ */
 
-const FENCE = /^```/
+const FENCE = /^(`{3,}|~{3,})/
 const IMAGE_LINE = /^!\[([^\]]*)\]\(([^)\s]+)\)\s*$/
 const DIVIDER_LINE = /^(-{3,}|\*{3,}|_{3,})\s*$/
 const HEADING_LINE = /^(#{1,4})\s+(.*)$/
@@ -2710,12 +2719,15 @@ function parseArticle(text) {
     const line = lines[i]
     const trimmed = line.trim()
 
-    if (FENCE.test(trimmed)) {
+    const fence = FENCE.exec(trimmed)?.[1]
+    if (fence) {
       flushParagraph()
       const start = i
       const body = []
       i += 1
-      while (i < lines.length && !FENCE.test(lines[i].trim())) {
+      while (i < lines.length) {
+        const end = lines[i].trim()
+        if (end.startsWith(fence) && end === fence[0].repeat(end.length)) break
         body.push(lines[i])
         i += 1
       }
@@ -4084,6 +4096,46 @@ function selectRewrite(original, changes, skipped) {
     patch.text = output.join('\n')
   }
   return patch
+}
+
+/* ===== src/evidence-review.mjs ===== */
+/** Local editorial prompts only. Identifiers are extracted, never resolved automatically. */
+function evidenceChecklist(blocks) {
+  const references = new Map()
+  const findings = []
+  let index = -1
+  for (const block of blocks) {
+    if (block.type === 'title') continue
+    index++
+    if (block.type === 'code' || block.type === 'image') continue
+    const raw = block.type === 'table' ? [block.header, ...block.rows].flat().join(' ')
+      : (block.items ?? block.paragraphs)?.join(' ') ?? block.text ?? ''
+    const ids = []
+    const source = raw.replace(/`[^`]*`/g, ' ').replace(/\bPMID\s*[:：]?\s*(\d{1,9})(?!\d)|pubmed\.ncbi\.nlm\.nih\.gov\/(\d{1,9})(?!\d)|\b10\.\d{4,9}\/[-._;()/:A-Z0-9]+/gi,
+      (match, pmid, pathId) => {
+        const kind = pmid || pathId ? 'PMID' : 'DOI'
+        let id = pmid || pathId || match.replace(/[.;]+$/, '')
+        if (!id || id.length > 250) return ' '
+        while (id.endsWith(')') && id.split(')').length > id.split('(').length) id = id.slice(0, -1)
+        const key = kind + ':' + id.toLowerCase()
+        if (!references.has(key)) {
+          const url = kind === 'PMID' ? 'https://pubmed.ncbi.nlm.nih.gov/' + id + '/'
+            : 'https://doi.org/' + id.split('/').map(encodeURIComponent).join('/')
+          references.set(key, { kind, id, url, blocks: [] })
+        }
+        const entry = references.get(key)
+        if (entry.blocks.at(-1) !== index) entry.blocks.push(index)
+        if (!ids.includes(key)) ids.push(key)
+        return ' '
+      }).replace(/https?:\/\/\S+|`[^`]*`/gi, ' ')
+    const flags = []
+    if (/\d(?:\.\d+)?\s*(?:mg|μg|mcg|毫克|微克|毫升|mL|片\/天)|停药|加量|减量|用药剂量/i.test(source)) flags.push('dose')
+    if (/\d\s*(?:[%％‰]|人|例|倍)|置信区间|显著|\b(?:OR|RR|HR|P)\s*[=<>＜＞]/i.test(source)) flags.push('number')
+    if (/证明|导致|治愈|保证有效|一定会|绝对安全|零风险|不会复发|\b(?:causes?|cures?|guaranteed)\b/i.test(source)) flags.push('claim')
+    if (/成人|成年人/.test(source) && /儿童|婴幼儿|青少年|孩子/.test(source)) flags.push('age')
+    if (flags.length) findings.push({ index, flags, ids, excerpt: source.trim().slice(0, 90) })
+  }
+  return { references: [...references.values()], findings }
 }
 
 /* ===== src/render.mjs ===== */
@@ -12391,6 +12443,30 @@ function EditorialDefaults({ store, guide, toast }) {
   )
 }
 
+function EvidencePanel({ parsed, onLocate }) {
+  const [open, setOpen] = React.useState(false)
+  const report = React.useMemo(() => open ? evidenceChecklist(parsed.blocks) : null, [parsed.blocks, open])
+  const names = { dose: t('复核剂量与用药条件'), number: t('查原始数值与分母'),
+    claim: t('核对结论强度'), age: t('区分成人和儿童证据') }
+  return h('details', { className: 'ws-group ws-evidence', onToggle: event => setOpen(event.currentTarget.open) },
+    h('summary', { className: 'ws-link' }, t('科普证据核对')),
+    report ? h('div', { style: { maxHeight: '340px', overflow: 'auto', overflowWrap: 'anywhere' } },
+      h('p', { className: 'ws-hint' }, t('只扫描正文关键词和文献编号，不判断真伪。点击编号才打开外部网站。')),
+      h('strong', null, t('待核对 {count} 处', { count: report.findings.length })),
+      report.findings.map(row => h('p', { key: row.index, className: 'ws-hint' },
+        h('button', { type: 'button', className: 'ws-link', onClick: () => onLocate(row.index) },
+          '#' + (row.index + 1) + ' ' + row.flags.map(key => names[key]).join(' · ')),
+        h('br'), row.excerpt,
+        h('br'), row.ids.length ? row.ids.join(' · ') : t('同段未识别到 DOI 或 PMID'))),
+      h('strong', null, t('文献入口 {count} 条', { count: report.references.length })),
+      report.references.map(ref => h('p', { key: ref.url, className: 'ws-hint' },
+        h('a', { href: ref.url, target: '_blank', rel: 'noreferrer noopener', className: 'ws-link' }, ref.kind + ' ' + ref.id),
+        ' ', ref.blocks.map(index => h('button', { key: index, type: 'button', className: 'ws-chip',
+          onClick: () => onLocate(index) }, '#' + (index + 1))))),
+    ) : null,
+  )
+}
+
 function TypeSection(props) {
   const { store, design, doc, parsed, article, toast, visible, onLocateReviewBlock } = props
   const [reviewWidth, setReviewWidth] = React.useState(320)
@@ -12488,6 +12564,7 @@ function TypeSection(props) {
       h(LayoutReviewCard, { review, onWidth: setReviewWidth, onLocate: onLocateReviewBlock }),
     ) : null,
     h('div', { className: 'ws-group' },
+      h(EvidencePanel, { parsed, onLocate: onLocateReviewBlock }),
       h('div', { className: 'ws-group-head' }, h('span', null, t('排版预设'))),
       h('div', { className: 'ws-preset-row' },
         presetSpecs.map(spec => h('button', {
