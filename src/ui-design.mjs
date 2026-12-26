@@ -325,6 +325,26 @@ function RewriteReview({ suggestion, onSkip, busy }) {
   )
 }
 
+function PresetSuggestion({ docId, onSelect }) {
+  const [result, setResult] = React.useState(undefined)
+  const [loading, setLoading] = React.useState(false)
+  const check = async () => {
+    setLoading(true)
+    try { setResult(suggestRewritePreset(await listStyleEvents(60), docId)) }
+    finally { setLoading(false) }
+  }
+  if (result === undefined) return h('button', { type: 'button', className: 'ws-link', disabled: loading,
+    onClick: check }, t('参考其他稿件的语气选择'))
+  const names = { concise: t('更克制'), spoken: t('更口语'), shorter: t('更短') }
+  return h('div', { className: 'ws-scope-row' },
+    h('span', { className: 'ws-hint' }, result ? t('另有 {count} 篇采用了「{tone}」', {
+      count: result.count, tone: names[result.preset],
+    }) : t('暂时没有一致的语气偏好')),
+    result ? h(Button, { onClick: () => { onSelect(result.preset); setResult(undefined) } }, t('本稿使用')) : null,
+    h('button', { type: 'button', className: 'ws-link', onClick: () => setResult(undefined) }, t('关闭')),
+  )
+}
+
 function AiSection(props) {
   const { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, visible } = props
   const [messages, setMessages] = React.useState([])
@@ -1254,6 +1274,7 @@ function AiSection(props) {
             onClick: () => setStylePreset(id),
           }, label)),
         ),
+        h(PresetSuggestion, { docId: doc.id, onSelect: setStylePreset }),
         scopeLocked || (effectiveScope === null && documentLocked)
           ? h('p', { className: 'ws-hint ws-error-text' }, scopeLocked ? t('范围里有锁定段落；先在预览里解锁') : t('全文有锁定段落；先解锁或只改选中段/本节'))
           : null,

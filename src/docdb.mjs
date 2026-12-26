@@ -417,3 +417,19 @@ export async function clearStyleEvents(docId) {
     return store.count()
   }, DOC_STYLE_STORE)
 }
+
+// One vote per other draft: the most recent explicit rewrite decision wins.
+// No titles, prompts or article content cross into the recommendation.
+export function suggestRewritePreset(events, currentId) {
+  const seen = new Set([currentId])
+  const votes = new Map()
+  for (const item of events) {
+    if (!item.docId || seen.has(item.docId) || item.task !== 'rewrite') continue
+    seen.add(item.docId)
+    if (item.type !== 'accepted' || !['concise', 'spoken', 'shorter'].includes(item.stylePreset)) continue
+    votes.set(item.stylePreset, (votes.get(item.stylePreset) ?? 0) + 1)
+  }
+  const [best, second] = [...votes].sort((a, b) => b[1] - a[1])
+  if (!best || best[1] < 2 || best[1] === second?.[1]) return null
+  return { preset: best[0], count: best[1] }
+}

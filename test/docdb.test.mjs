@@ -147,3 +147,13 @@ test('按模型和任务区分采用情况，未完整采用的建议不保存�
   assert.equal(summarizeStyleEvents([...rows, { model: 'A', task: 'layout', type: 'accepted' },
     { model: 'B', task: 'layout', type: 'accepted' }, { type: 'accepted' }]).length, 4)
 })
+
+test('语气推荐按其他稿件最近一次改写决定投票，撤回偏好和并列不推荐', async () => {
+  const { suggestRewritePreset } = await import('../src/docdb.mjs')
+  const vote = (docId, stylePreset = 'spoken', type = 'accepted') => ({ docId, stylePreset, type, task: 'rewrite', instruction: '不得返回' })
+  const a = [vote('a'), vote('a'), vote('b'), vote('c', 'shorter'), vote('d', 'spoken', 'partial')]
+  assert.deepEqual(suggestRewritePreset(a, 'draft'), { preset: 'spoken', count: 2 })
+  assert.equal(suggestRewritePreset(a, 'a'), null)
+  assert.equal(suggestRewritePreset([vote('b', '', 'discarded'), ...a], 'draft'), null)
+  assert.equal(suggestRewritePreset([vote('e', 'shorter'), ...a], 'draft'), null)
+})

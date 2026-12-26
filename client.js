@@ -1060,6 +1060,10 @@ const UI_EN = {
   '设为新稿默认': 'Use for new drafts',
   '本稿套用默认': 'Apply defaults here',
   '取消默认': 'Remove default',
+  '参考其他稿件的语气选择': 'Suggest a tone from other drafts',
+  '另有 {count} 篇采用了「{tone}」': '{count} other drafts used {tone}',
+  '暂时没有一致的语气偏好': 'No clear tone preference yet',
+  '本稿使用': 'Use here',
   '编辑部规范': 'Editorial style',
   '随文档保存': 'Saved with the document',
   '克制': 'Restrained',
@@ -7308,6 +7312,22 @@ async function clearStyleEvents(docId) {
   }, DOC_STYLE_STORE)
 }
 
+// One vote per other draft: the most recent explicit rewrite decision wins.
+// No titles, prompts or article content cross into the recommendation.
+function suggestRewritePreset(events, currentId) {
+  const seen = new Set([currentId])
+  const votes = new Map()
+  for (const item of events) {
+    if (!item.docId || seen.has(item.docId) || item.task !== 'rewrite') continue
+    seen.add(item.docId)
+    if (item.type !== 'accepted' || !['concise', 'spoken', 'shorter'].includes(item.stylePreset)) continue
+    votes.set(item.stylePreset, (votes.get(item.stylePreset) ?? 0) + 1)
+  }
+  const [best, second] = [...votes].sort((a, b) => b[1] - a[1])
+  if (!best || best[1] < 2 || best[1] === second?.[1]) return null
+  return { preset: best[0], count: best[1] }
+}
+
 /* ===== src/brandkit.mjs ===== */
 /** Brand kit: portable theme presets, favorites, house style and snippets. */
 
@@ -10937,6 +10957,26 @@ function RewriteReview({ suggestion, onSkip, busy }) {
   )
 }
 
+function PresetSuggestion({ docId, onSelect }) {
+  const [result, setResult] = React.useState(undefined)
+  const [loading, setLoading] = React.useState(false)
+  const check = async () => {
+    setLoading(true)
+    try { setResult(suggestRewritePreset(await listStyleEvents(60), docId)) }
+    finally { setLoading(false) }
+  }
+  if (result === undefined) return h('button', { type: 'button', className: 'ws-link', disabled: loading,
+    onClick: check }, t('参考其他稿件的语气选择'))
+  const names = { concise: t('更克制'), spoken: t('更口语'), shorter: t('更短') }
+  return h('div', { className: 'ws-scope-row' },
+    h('span', { className: 'ws-hint' }, result ? t('另有 {count} 篇采用了「{tone}」', {
+      count: result.count, tone: names[result.preset],
+    }) : t('暂时没有一致的语气偏好')),
+    result ? h(Button, { onClick: () => { onSelect(result.preset); setResult(undefined) } }, t('本稿使用')) : null,
+    h('button', { type: 'button', className: 'ws-link', onClick: () => setResult(undefined) }, t('关闭')),
+  )
+}
+
 function AiSection(props) {
   const { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, visible } = props
   const [messages, setMessages] = React.useState([])
@@ -11866,6 +11906,7 @@ function AiSection(props) {
             onClick: () => setStylePreset(id),
           }, label)),
         ),
+        h(PresetSuggestion, { docId: doc.id, onSelect: setStylePreset }),
         scopeLocked || (effectiveScope === null && documentLocked)
           ? h('p', { className: 'ws-hint ws-error-text' }, scopeLocked ? t('范围里有锁定段落；先在预览里解锁') : t('全文有锁定段落；先解锁或只改选中段/本节'))
           : null,
