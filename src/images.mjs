@@ -50,9 +50,18 @@ function openDb() {
       const db = request.result
       if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'id' })
     }
-    request.onsuccess = () => resolve(request.result)
+    let blocked = false
+    request.onsuccess = () => {
+      const db = request.result
+      if (blocked) { db.close(); return }
+      db.onversionchange = () => { db.close(); dbPromise = undefined; loadingPromise = undefined }
+      resolve(db)
+    }
     request.onerror = () => resolve(null)
-    request.onblocked = () => resolve(null)
+    request.onblocked = () => { blocked = true; resolve(null) }
+  }).then(db => {
+    if (db === null) dbPromise = undefined
+    return db
   })
   return dbPromise
 }
@@ -104,7 +113,10 @@ export function loadImages() {
       }
     }
     return true
-  })()
+  })().then(loaded => {
+    if (!loaded) loadingPromise = undefined
+    return loaded
+  })
   return loadingPromise
 }
 
@@ -167,20 +179,20 @@ export function collectImageRefIds(text) {
 
 /** True when some refs could not be resolved from the cache. */
 export function hasUnresolvedImageRefs(text) {
-  let unresolved = false
   for (const match of String(text ?? '').matchAll(REF_PATTERN)) {
-    if (!cache.has(match[1])) unresolved = true
+    if (!cache.has(match[1])) return true
   }
-  return unresolved
+  return false
 }
 
 /** Extract inline Markdown data-URL images (pure helper). */
-export function findInlineImageDataUrls(text) {
-  const urls = []
+export function findInlineImageDataUrls(text, limit = Infinity) {
+  const urls = new Set()
   for (const match of String(text ?? '').matchAll(INLINE_IMAGE_PATTERN)) {
-    if (!urls.includes(match[2])) urls.push(match[2])
+    urls.add(match[2])
+    if (urls.size >= limit) break
   }
-  return urls
+  return [...urls]
 }
 
 /**
@@ -192,7 +204,7 @@ export function findInlineImageDataUrls(text) {
  */
 export async function materializeInlineImages(text, meta = {}) {
   const source = String(text ?? '')
-  const urls = findInlineImageDataUrls(source).slice(0, MAX_INLINE_IMAGES)
+  const urls = findInlineImageDataUrls(source, MAX_INLINE_IMAGES)
   if (urls.length === 0) return source
   const replacements = new Map()
   for (const url of urls) {

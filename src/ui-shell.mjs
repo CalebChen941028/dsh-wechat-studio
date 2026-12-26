@@ -139,15 +139,34 @@ function docId() {
   return `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 }
 
+function documentMeta(value) {
+  const meta = { title: '', author: '', digest: '', sourceUrl: '', brand: '', coverDataUrl: '', coverLayout: 'left', draftMediaId: '', draftArticleCount: 0, aiHashes: [], lockedHashes: [], styleGuide: DEFAULT_STYLE_GUIDE, plannedAt: '', needOpenComment: false, onlyFansCanComment: false, ...(value ?? {}) }
+  for (const key of ['title', 'author', 'digest', 'sourceUrl', 'brand', 'coverDataUrl', 'plannedAt', 'draftMediaId']) {
+    if (typeof meta[key] !== 'string') meta[key] = ''
+  }
+  for (const key of ['aiHashes', 'lockedHashes']) {
+    if (!Array.isArray(meta[key])) meta[key] = []
+  }
+  return meta
+}
+
+function restoreDocument(entry) {
+  return {
+    ...entry,
+    id: typeof entry.id === 'string' && entry.id ? entry.id : docId(),
+    design: entry.design && typeof entry.design === 'object' ? entry.design : {},
+    meta: documentMeta(entry.meta),
+  }
+}
+
 function createDocument(seedText, design, meta) {
   const text = typeof seedText === 'string' ? seedText : SAMPLE_TEXT_FALLBACK
-  const parsed = parseArticle(text)
-  const composed = design ?? autoCompose(parsed.blocks, text, 0).design
+  const composed = design ?? defaultDesign(parseArticle(text).blocks, text)
   return {
     id: docId(),
     text,
     design: composed,
-    meta: { title: '', author: '', digest: '', sourceUrl: '', brand: '', coverDataUrl: '', coverLayout: 'left', draftMediaId: '', draftArticleCount: 0, aiHashes: [], lockedHashes: [], styleGuide: DEFAULT_STYLE_GUIDE, plannedAt: '', needOpenComment: false, onlyFansCanComment: false, ...(meta ?? {}) },
+    meta: documentMeta(meta),
     createdAt: Date.now(),
     updatedAt: Date.now(),
   }
@@ -159,7 +178,7 @@ function loadStore(fallback = null) {
     if (raw !== null) {
       const parsed = JSON.parse(raw)
       if (parsed && Array.isArray(parsed.docs) && parsed.docs.length > 0) {
-        const docs = parsed.docs.filter(entry => entry && typeof entry.text === 'string')
+        const docs = parsed.docs.filter(entry => entry && typeof entry.text === 'string').map(restoreDocument)
         if (docs.length > 0) {
           const remembered = localStorage.getItem(ACTIVE_KEY)
           const preferred = remembered ?? parsed.activeId
@@ -219,6 +238,14 @@ function sameLayoutSource(before, after) {
     && before.meta.digest === after.meta.digest && layoutLocks(before) === layoutLocks(after)
 }
 
+// WeChat links belong to the saved draft, not the editor's undo history.
+function restoreHistoryEntry(entry, snapshot, updatedAt) {
+  if (entry.id !== snapshot.id) return entry
+  const { draftMediaId, draftArticleCount } = entry.meta
+  return { ...snapshot, updatedAt, aiLayouts: undefined,
+    meta: { ...snapshot.meta, draftMediaId, draftArticleCount } }
+}
+
 function useDocumentStore() {
   const studioStorage = hasStudioStorage()
   const initialRef = React.useRef(null)
@@ -230,6 +257,21 @@ function useDocumentStore() {
   const [persistError, setPersistError] = React.useState(false)
   const [saveStatus, setSaveStatus] = React.useState('loading')
   const [hydrated, setHydrated] = React.useState(false)
+  const [defaultGuide, setDefaultGuide] = React.useState(null)
+  const guideRef = React.useRef(null)
+  const [guideBusy, setGuideBusy] = React.useState(false)
+  const changeDefaultGuide = React.useCallback(async value => {
+    setGuideBusy(true)
+    try {
+      const next = value === null ? null : normalizeStyleGuide(value)
+      if (!await saveDefaultGuide(next)) return false
+      guideRef.current = next
+      setDefaultGuide(next)
+      return true
+    } finally {
+      setGuideBusy(false)
+    }
+  }, [])
   const [storageMode, setStorageMode] = React.useState('local')
   const [remoteNotice, setRemoteNotice] = React.useState(null)
   const [layoutReview, setLayoutReview] = React.useState(null)
@@ -251,14 +293,17 @@ function useDocumentStore() {
 
   React.useEffect(() => {
     let cancelled = false
-    documentWrite.then(loadDocsFromDb).then((stored) => {
+    Promise.all([documentWrite.then(loadDocsFromDb), loadDefaultGuide()]).then(([stored, guide]) => {
       if (cancelled) return
+      guideRef.current = guide
+      setDefaultGuide(guide)
       const first = initialRef.current
       const refreshed = loadStore(first)
       const initial = refreshed.updatedAt > (first.updatedAt ?? 0) ? refreshed : first
       const location = studioDocLocation()
       const latestLocal = !studioStorage && initial.updatedAt > location.updatedAt
       if (Array.isArray(stored) && stored.length > 0 && !latestLocal) {
+        stored = stored.map(restoreDocument)
         setDocs(stored)
         let remembered = location.activeId
         try { remembered ||= localStorage.getItem(ACTIVE_KEY) ?? '' } catch { /* private mode */ }
@@ -376,7 +421,8 @@ function useDocumentStore() {
     channelRef.current = channel
     channel.onmessage = (event) => {
       const data = event.data
-      if (!data || data.type !== 'docs' || data.sourceId === tabIdRef.current || !Array.isArray(data.docs)) return
+      if (!data || data.type !== 'docs' || data.sourceId === tabIdRef.current || !Array.isArray(data.docs) || !data.docs.length
+        || !data.docs.every(entry => typeof entry?.id === 'string' && typeof entry.text === 'string')) return
       const local = new Map(docsRef.current.map(entry => [entry.id, entry]))
       const newer = data.docs.some(entry => {
         const current = local.get(entry.id)
@@ -397,13 +443,22 @@ function useDocumentStore() {
     return () => clearTimeout(timer)
   }, [docs, activeId, hydrated])
 
+  const resetHistory = React.useCallback(() => {
+    lastPushRef.current = { key: '', at: 0 }
+    setPast([])
+    setFuture([])
+    setLayoutReview(null)
+  }, [])
+
   const acceptRemote = React.useCallback(() => {
     const notice = remoteNotice
     if (!notice) return
-    setDocs(notice.docs)
-    if (notice.docs.some(entry => entry.id === notice.activeId)) setActiveId(notice.activeId)
+    const incoming = notice.docs.map(restoreDocument)
+    setDocs(incoming)
+    setActiveId(incoming.some(entry => entry.id === notice.activeId) ? notice.activeId : incoming[0].id)
+    resetHistory()
     setRemoteNotice(null)
-  }, [remoteNotice])
+  }, [remoteNotice, resetHistory])
 
   const updateDoc = React.useCallback((updater, options = {}) => {
     const current = docRef.current
@@ -461,10 +516,12 @@ function useDocumentStore() {
     if (stack.length === 0) return
     const previous = stack[stack.length - 1]
     const current = docRef.current
+    const updatedAt = Date.now()
+    lastPushRef.current = { key: '', at: 0 }
     setLayoutReview(null)
     setPast(list => list.slice(0, -1))
     setFuture(list => [current, ...list].slice(0, 60))
-    setDocs(list => list.map(entry => (entry.id === current.id ? { ...previous, aiLayouts: undefined } : entry)))
+    setDocs(list => list.map(entry => restoreHistoryEntry(entry, previous, updatedAt)))
   }, [])
 
   const futureRef = React.useRef(future)
@@ -474,28 +531,33 @@ function useDocumentStore() {
     if (stack.length === 0) return
     const next = stack[0]
     const current = docRef.current
+    const updatedAt = Date.now()
+    lastPushRef.current = { key: '', at: 0 }
+    setLayoutReview(null)
     setFuture(list => list.slice(1))
     setPast(list => [...list, current].slice(-60))
-    setDocs(list => list.map(entry => (entry.id === current.id ? { ...next, aiLayouts: undefined } : entry)))
+    setDocs(list => list.map(entry => restoreHistoryEntry(entry, next, updatedAt)))
   }, [])
 
   const selectDoc = React.useCallback((id) => {
     setActiveId(id)
-    setPast([])
-    setFuture([])
-  }, [])
+    resetHistory()
+  }, [resetHistory])
 
+  const newDraft = React.useCallback((text, design, meta) => {
+    const guide = meta?.styleGuide ?? guideRef.current
+    return createDocument(text, design, guide ? { ...meta, styleGuide: normalizeStyleGuide(guide) } : meta)
+  }, [])
   const addDoc = React.useCallback((text, design, meta) => {
-    const created = createDocument(text, design, meta)
+    const created = newDraft(text, design, meta)
     setDocs(list => [created, ...list])
     setActiveId(created.id)
-    setPast([])
-    setFuture([])
+    resetHistory()
     return created
-  }, [])
+  }, [newDraft, resetHistory])
 
   const removeDoc = React.useCallback((id) => {
-    const fresh = createDocument('')
+    const fresh = newDraft('')
     const nextId = docsRef.current.find(entry => entry.id !== id)?.id ?? fresh.id
     saveQueue.current.removedDrafts.add(id)
     setDocs(list => {
@@ -503,11 +565,11 @@ function useDocumentStore() {
       return remaining.length > 0 ? remaining : [fresh]
     })
     setActiveId(current => current === id ? nextId : current)
-    setPast([])
-    setFuture([])
-  }, [])
+    resetHistory()
+  }, [newDraft, resetHistory])
 
   return {
+    defaultGuide, changeDefaultGuide, guideBusy,
     docs, doc, activeId, updateDoc, updateDesign, updateMeta, linkWechatDraft, setAiLayouts, saveStatus, saveNow,
     undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError, loading: !hydrated,
     remoteNotice, acceptRemote, dismissRemote: () => setRemoteNotice(null),
@@ -590,12 +652,19 @@ function StudioPanel(props) {
   const bumpImages = React.useCallback(() => setImageVersion(value => value + 1), [])
   React.useEffect(() => {
     let cancelled = false
-    loadImages().then(() => {
+    let retry
+    const hydrateImages = async (attempt = 0) => {
+      const loaded = await loadImages()
       if (cancelled) return
-      setImageReady(true)
+      if (!loaded && attempt < 2 && (hasStudioStorage() || hasDocIndexedDb())) {
+        retry = setTimeout(() => hydrateImages(attempt + 1), 500 * (attempt + 1))
+        return
+      }
+      setImageReady(loaded)
       setImageVersion(value => value + 1)
-    })
-    return () => { cancelled = true }
+    }
+    void hydrateImages()
+    return () => { cancelled = true; clearTimeout(retry) }
   }, [])
   React.useEffect(() => {
     if (hasStudioStorage() || !imageReady) return undefined
@@ -669,16 +738,16 @@ function StudioPanel(props) {
 
   // Keep typing responsive on long articles: the preview catches up through a
   // deferred value while the editor itself updates immediately.
-  const deferredText = React.useDeferredValue(doc.text)
-  // Counting/ranking must not count base64 payloads as article characters.
-  const measureText = React.useMemo(() => deferredText.replace(/data:image\/[a-zA-Z+]+;base64,[^)\s]+/g, ''), [deferredText])
+  const previewInput = React.useMemo(() => ({ id: doc.id, text: doc.text }), [doc.id, doc.text])
+  const deferredInput = React.useDeferredValue(previewInput)
+  const deferredText = deferredInput.id === doc.id ? deferredInput.text : doc.text
   const parsed = React.useMemo(() => parseArticle(deferredText), [deferredText])
   const design = React.useMemo(() => composeDesign(doc.design), [doc.design])
   const activePreview = layoutPreview?.id === doc.id && layoutPreview.text === doc.text && layoutPreview.baseDesign === doc.design
     ? layoutPreview : null
   const shownDesign = React.useMemo(() => activePreview ? composeDesign(activePreview.design) : design, [activePreview, design])
-  const features = React.useMemo(() => measure(parsed.blocks, measureText), [parsed.blocks, measureText])
-  const analysis = React.useMemo(() => autoCompose(parsed.blocks, measureText, 0).analysis, [parsed.blocks, measureText])
+  const analysis = React.useMemo(() => analyzeContent(parsed.blocks, deferredText), [parsed.blocks, deferredText])
+  const features = analysis.features
   const date = formatDate(doc.updatedAt)
   const meta = {
     title: doc.meta.title.trim(),
@@ -787,8 +856,9 @@ function StudioPanel(props) {
       toast(t('正文图片仍在载入，请稍后重试。'), 'error')
       return null
     }
-    const latest = parseArticle(doc.text)
-    const tree = buildArticle({ blocks: latest.blocks, design, meta, resolveImage: expandImageRefs })
+    const latest = currentArticleStats(doc.text, deferredText, parsed, features)
+    const tree = buildArticle({ blocks: latest.parsed.blocks, design,
+      meta: { ...meta, readingMinutes: latest.features.readingMinutes }, resolveImage: expandImageRefs })
     return serializeNodes(tree.nodes, { compact: true })
   }
 
@@ -808,33 +878,26 @@ function StudioPanel(props) {
     }
   }
 
-  const composeFromCurrent = React.useCallback((announce) => {
-    const current = store.getDoc()
-    if (!current || current.text.trim().length < 40) return null
-    if (current.design?.custom !== undefined && current.design?.custom !== null) return current.design
-    const parsedNow = parseArticle(current.text)
-    if (parsedNow.blocks.length === 0) return null
-    const designNow = autoCompose(parsedNow.blocks, current.text, 0).design
-    store.updateDoc(entry => ({ ...entry, design: designNow }))
-    if (announce) {
-      toast('已生成中性基础版式，可让 AI 继续设计')
-    }
-    return designNow
-  }, [store, toast])
-
-  /** Debounce the local baseline so typing never waits on the model. */
-  const scheduleAutoCompose = React.useCallback((announce) => {
+  // Apply the baseline and design offer together, only to the pasted version.
+  const scheduleAutoCompose = React.useCallback((expectedText) => {
     clearTimeout(autoTimerRef.current)
-    const id = store.getDoc().id
+    const { id, design } = store.getDoc()
     autoTimerRef.current = setTimeout(() => {
       const draft = store.getDoc()
-      if (draft.id !== id) return
-      composeFromCurrent(announce)
-      if (draft.text.trim() && !draft.meta.draftMediaId && !draft.meta.initialDesignClosed && !draft.aiLayouts?.first) {
-        store.updateMeta({ initialDesignOffer: true }, { history: false })
-      }
+      if (draft.id !== id || draft.text !== expectedText || draft.design !== design) return
+      const body = draft.text.trim()
+      if (!body) return
+      const offer = !draft.meta.draftMediaId && !draft.meta.initialDesignClosed && !draft.aiLayouts?.first
+      const blocks = body.length >= 40 && !design?.custom ? parseArticle(draft.text).blocks : []
+      if (!offer && !blocks.length) return
+      store.updateDoc(current => ({
+        ...current,
+        design: blocks.length ? defaultDesign(blocks, draft.text) : design,
+        meta: offer ? { ...current.meta, initialDesignOffer: true } : current.meta,
+      }), { history: false })
+      if (blocks.length) toast('已生成中性基础版式，可让 AI 继续设计')
     }, 60)
-  }, [composeFromCurrent, store])
+  }, [store, toast])
 
   const importDocument = React.useCallback(async (file) => {
     if (!file) return
@@ -870,7 +933,7 @@ function StudioPanel(props) {
     else setRightOpen(false)
   }
 
-  const paletteCommands = [
+  const paletteCommands = paletteOpen ? [
     { id: 'design', label: t('打开 AI 设计'), hint: t('在对话里让 AI 直接设计版式'), run: () => openDesign('ai') },
     { id: 'copy', label: t('复制 HTML'), hint: t('复制带内联样式的正文'), run: copyArticle },
     { id: 'theme', label: t('打开设计面板'), hint: t('配色、字号、底纹、版式 DNA'), run: () => openDesign('theme') },
@@ -889,7 +952,7 @@ function StudioPanel(props) {
       hint: t('当前窗口载入这篇草稿'),
       run: () => { store.selectDoc(entry.id); setSelectedBlock(null) },
     })),
-  ]
+  ] : []
 
   const rootClassNames = [
     'ws-root',
@@ -964,7 +1027,7 @@ function StudioPanel(props) {
       h(DocRail, {
         store, parsed, features, textareaRef, toast, narrow, selectedBlock, setSelectedBlock,
         onGoToBlock: goToBlock, onEditorCaret: syncBlockFromCaret, onOpenSnippets: () => setSnippetsOpen(true), onOpenImages: () => setImagesOpen(true),
-        onImportDocument: importDocument, onContentPasted: () => scheduleAutoCompose(true),
+        onImportDocument: importDocument, onContentPasted: scheduleAutoCompose,
         onImagesChanged: bumpImages,
         onOpenAi: () => openDesign('ai'),
         onRequestDraftDeletion: requestDraftDeletion,
@@ -1370,7 +1433,7 @@ function ImageLibraryDialog({ store, toast, textareaRef, onClose }) {
         : images.length === 0
           ? h('p', { className: 'ws-hint' }, t('素材库还是空的。'))
           : h('div', { className: 'ws-library-grid' }, images.map(image => h('div', { key: image.id, className: 'ws-library-card' },
-            h('img', { src: image.dataUrl, alt: '' }),
+            h('img', { src: image.dataUrl, alt: '', loading: 'lazy', decoding: 'async' }),
             h('div', { className: 'ws-library-meta' },
               h('span', null, image.kind === 'library' ? t('素材') : t('正文图')),
               h('span', null, `${Math.round((image.bytes ?? 0) / 1024)}KB`),

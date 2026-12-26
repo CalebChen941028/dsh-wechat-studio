@@ -349,6 +349,7 @@ const UI_EN = {
   '下载封面': 'Download cover',
   '压缩措辞，保留原意': 'Tighten the wording and keep the meaning',
   '草稿在生成期间有改动，请重新生成': 'The draft changed during generation. Run the request again.',
+  '正文已更改或已切换草稿，请重新粘贴': 'The text or active draft changed. Paste again.',
   '正文已改动，请重新选择图片': 'The draft has changed. Select the image again.',
   '对话已送来一篇文章': 'The chat sent an article',
   '作为新草稿打开': 'Open as new draft',
@@ -835,6 +836,23 @@ const UI_EN = {
   '已整理多余空行': 'Blank lines tidied',
   '已整理正文': 'Article tidied',
 
+  '用词规范': 'House style',
+  '移行涉及 {count} 处，将一并选择': 'Moved text links {count} edits. They are selected together.',
+  '数字或单位': 'Numbers or units',
+  '链接或引文': 'Links or citations',
+  '结论措辞': 'Claim wording',
+  '图片变化': 'Image changed',
+  '〔内嵌图片〕': '[Embedded image]',
+  '已选 {count}/{total} 处': '{count}/{total} selected',
+  '查看全部改动': 'All changes',
+  '只看重点（{count}）': 'Flagged only ({count})',
+  '标记仅提示原文与改写的差异，请核实后再应用。': 'Flags highlight differences only. Check the changes before applying.',
+  '原稿第 {line} 行': 'Original line {line}',
+  '保留原文': 'Keep original',
+  '采用改写': 'Use rewrite',
+  '重点处保留原文': 'Keep originals for flagged changes',
+  '全选改动': 'Select all changes',
+  '部分采用时沿用当前版式。全选后可重新审查建议版式。': 'Partial edits keep the current layout. Select all to review the proposed layout again.',
   'AI 建议修改': 'AI suggestion',
   '应用修改': 'Apply changes',
   '放弃': 'Discard',
@@ -1021,6 +1039,17 @@ const UI_EN = {
   '范围里有锁定段落；先在预览里解锁': 'Locked blocks in range; unlock them first',
   '全文有锁定段落；先解锁或只改选中段/本节': 'Locked blocks in the article; unlock or narrow the scope',
 
+  '本稿 AI 风格记忆': 'AI style memory for this draft',
+  '清空本稿记忆': 'Clear this draft’s memory',
+  '未能保存默认规范，请检查本地存储。': 'Could not save defaults. Check local storage.',
+  '新稿将沿用这套规范': 'New drafts will use this guide',
+  '已取消新稿默认规范': 'Default guide removed',
+  '默认规范用于本工作台各账号的新稿。已有稿件和自带规范的导入稿不受影响。': 'Defaults apply to new drafts across accounts in this workspace. Existing drafts and imports with their own guide are unchanged.',
+  '已设为新稿默认': 'Default for new drafts',
+  '更新新稿默认': 'Update defaults',
+  '设为新稿默认': 'Use for new drafts',
+  '本稿套用默认': 'Apply defaults here',
+  '取消默认': 'Remove default',
   '编辑部规范': 'Editorial style',
   '随文档保存': 'Saved with the document',
   '克制': 'Restrained',
@@ -2875,7 +2904,7 @@ const TOPICS = [
  * @returns {{ topic: string, label: string, scores: Record<string, number>, matches: Record<string, number> }} topic verdict.
  */
 function detectTopic(text) {
-  const haystack = String(text ?? '').toLowerCase()
+  const haystack = articleMeasureText(String(text ?? '')).toLowerCase()
   const scores = {}
   const matches = {}
   for (const topic of TOPICS) {
@@ -2917,6 +2946,17 @@ function countOccurrences(haystack, needle) {
   }
 }
 
+// Exclude embedded image bytes from word counts and topic matching.
+function articleMeasureText(text) {
+  return text.replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[a-zA-Z0-9+/=]+/gi, '')
+}
+
+function currentArticleStats(text, previewText, parsed, features) {
+  if (text === previewText) return { parsed, features }
+  const current = parseArticle(text)
+  return { parsed: current, features: measure(current.blocks, text) }
+}
+
 /**
  * Measure the structure and density of the parsed article.
  * @param {any[]} blocks parsed blocks.
@@ -2924,38 +2964,47 @@ function countOccurrences(haystack, needle) {
  * @returns {object} numeric features used by composition and shown in the reasons.
  */
 function measure(blocks, text) {
-  const plain = plainText(text ?? '')
-  const chars = plain.replace(/\s/g, '').length
-  const cjk = (plain.match(/[\u4e00-\u9fff]/g) ?? []).length
-  const paragraphs = blocks.filter(block => block.type === 'paragraph')
-  const headings = blocks.filter(block => block.type === 'heading')
-  const quotes = blocks.filter(block => block.type === 'quote')
-  const lists = blocks.filter(block => block.type === 'list')
-  const images = blocks.filter(block => block.type === 'image')
-  const code = blocks.filter(block => block.type === 'code')
-  const avgParagraph = paragraphs.length === 0
-    ? 0
-    : Math.round(paragraphs.reduce((sum, block) => sum + block.text.length, 0) / paragraphs.length)
-  const exc = (plain.match(/[!！]/g) ?? []).length
-  const percent = (plain.match(/%/g) ?? []).length
-  const numbers = (plain.match(/\d/g) ?? []).length
+  const plain = plainText(articleMeasureText(text ?? ''))
+  let chars = 0, cjk = 0, latin = 0, exc = 0, percent = 0, numbers = 0
+  // Keep UTF-16 length semantics, including two units for supplementary characters.
+  for (let i = 0; i < plain.length; i++) {
+    const code = plain.charCodeAt(i)
+    if (code >= 0x4e00 && code <= 0x9fff) cjk++
+    else if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) latin++
+    else if (code >= 48 && code <= 57) numbers++
+    else if (code === 33 || code === 0xff01) exc++
+    else if (code === 37) percent++
+    else if (/\s/.test(plain[i])) continue
+    chars++
+  }
+  let paragraphs = 0, paragraphChars = 0, firstLength = 0
+  let headings = 0, quotes = 0, lists = 0, listItems = 0, images = 0, codeBlocks = 0
+  for (const block of blocks) {
+    switch (block.type) {
+      case 'paragraph':
+        if (!paragraphs) firstLength = block.text.length
+        paragraphs++
+        paragraphChars += block.text.length
+        break
+      case 'heading': headings++; break
+      case 'quote': quotes++; break
+      case 'list': lists++; listItems += block.items.length; break
+      case 'image': images++; break
+      case 'code': codeBlocks++; break
+    }
+  }
+  const avgParagraph = paragraphs ? Math.round(paragraphChars / paragraphs) : 0
   return {
     chars,
     cjk,
-    paragraphs: paragraphs.length,
-    headings: headings.length,
-    quotes: quotes.length,
-    lists: lists.length,
-    listItems: lists.reduce((sum, block) => sum + block.items.length, 0),
-    images: images.length,
-    codeBlocks: code.length,
+    paragraphs, headings, quotes, lists, listItems, images, codeBlocks,
     avgParagraph,
     exclamations: exc,
     digits: numbers,
     percent,
     readingMinutes: Math.max(1, Math.round(chars / 420)),
-    latinRatio: chars === 0 ? 0 : Math.round(((plain.match(/[A-Za-z]/g) ?? []).length / chars) * 100) / 100,
-    hasLeadCandidate: paragraphs.length >= 3 && (paragraphs[0]?.text.length ?? 0) <= 140,
+    latinRatio: chars === 0 ? 0 : Math.round((latin / chars) * 100) / 100,
+    hasLeadCandidate: paragraphs >= 3 && firstLength <= 140,
   }
 }
 
@@ -3325,8 +3374,10 @@ function customDesignFromLegacy(stored) {
  * @returns {{ custom: object }} stored custom design.
  */
 function defaultDesign(blocks, text) {
-  const features = measure(blocks, text)
-  const topic = detectTopic(text)
+  return defaultDesignWithStats(blocks, text, measure(blocks, text), detectTopic(text))
+}
+
+function defaultDesignWithStats(blocks, text, features, topic) {
   const title = blocks.find(block => block.type === 'title')?.text ?? plainText(text.split('\n')[0] ?? '')
   const titleLength = title.length
   const longCopy = features.chars > 2200
@@ -3379,8 +3430,10 @@ function defaultDesign(blocks, text) {
  * @returns {{ topic: string, label: string, matches: object, features: object, reasons: string[] }} content analysis.
  */
 function analyzeContent(blocks, text) {
-  const features = measure(blocks, text)
-  const topic = detectTopic(text)
+  return analyzeContentWithStats(measure(blocks, text), detectTopic(text))
+}
+
+function analyzeContentWithStats(features, topic) {
   const reasons = []
   reasons.push(topic.topic === 'general'
     ? '主题词命中不多，按结构与长度生成基础版式'
@@ -3406,7 +3459,9 @@ function analyzeContent(blocks, text) {
  */
 function autoCompose(blocks, text, seed = 0) {
   void seed
-  return { design: defaultDesign(blocks, text), analysis: analyzeContent(blocks, text) }
+  const features = measure(blocks, text)
+  const topic = detectTopic(text)
+  return { design: defaultDesignWithStats(blocks, text, features, topic), analysis: analyzeContentWithStats(features, topic) }
 }
 
 /**
@@ -3711,8 +3766,27 @@ function diffTextLines(before, after, options = {}) {
       && left[left.length - 1 - suffix] === right[right.length - 1 - suffix]
     ) suffix += 1
     for (let index = 0; index < prefix; index += 1) operations.push({ type: 'same', text: left[index] })
-    for (let index = prefix; index < left.length - suffix; index += 1) operations.push({ type: 'remove', text: left[index] })
-    for (let index = prefix; index < right.length - suffix; index += 1) operations.push({ type: 'add', text: right[index] })
+    // Re-synchronize nearby unchanged lines without allocating a quadratic table.
+    // Limit lookahead so even two completely unrelated manuscripts stay linear.
+    let i = prefix, j = prefix
+    const endLeft = left.length - suffix, endRight = right.length - suffix
+    while (i < endLeft && j < endRight) {
+      if (left[i] === right[j]) {
+        operations.push({ type: 'same', text: left[i++] })
+        j++
+        continue
+      }
+      let remove = true, add = true
+      for (let offset = 1; offset <= 32; offset++) {
+        if (i + offset < endLeft && left[i + offset] === right[j]) { add = false; break }
+        if (j + offset < endRight && right[j + offset] === left[i]) { remove = false; break }
+        if (i + offset < endLeft && j + offset < endRight && left[i + offset] === right[j + offset]) break
+      }
+      if (remove) operations.push({ type: 'remove', text: left[i++] })
+      if (add) operations.push({ type: 'add', text: right[j++] })
+    }
+    while (i < endLeft) operations.push({ type: 'remove', text: left[i++] })
+    while (j < endRight) operations.push({ type: 'add', text: right[j++] })
     for (let index = right.length - suffix; index < right.length; index += 1) operations.push({ type: 'same', text: right[index] })
     return operations
   }
@@ -3851,6 +3925,147 @@ function hexToRgb(hex) {
 function rgbToHex(r, g, b) {
   const part = value => Math.max(0, Math.min(255, value)).toString(16).padStart(2, '0')
   return `#${part(r)}${part(g)}${part(b)}`.toUpperCase()
+}
+
+/* ===== src/rewrite-review.mjs ===== */
+// These are differences to inspect, not judgments about which claim is true.
+const REVIEW_PATTERNS = {
+  numbers: /(?:[<>≤≥≈=±＋+−-]\s*)?\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|‰|mg\/kg|mmHg|kg|mg|μg|mcg|ml|mm|cm|岁|个月|分钟|小时|人|例|倍|次|年|天|周|克|毫克|万|亿))?/giu,
+  sources: /(?:https?:\/\/|wsimg:\/\/)[^\s<>）。，；！？\]]+|\b10\.\d{4,9}\/[^\s<>）。，；！？\]]+|\bPMID\s*:?\s*\d+|\[\d+(?:[-,，]\d+)*\]/gi,
+  claims: /不能排除|尚不确定|尚无|未发现|无证据|不建议|不应|不宜|禁止|不得|无需|可能|或许|相关|关联|提示|导致|引起|证明|一定|必然|显著|有效|无效|治愈|增加|减少|上升|下降|降低|提高|不|未|\b(?:no|not|never|may|might|could|associated|causes?|proves?|significant|increased?|decreased?)\b/gi,
+}
+
+function reviewSignals(lines) {
+  const signals = { numbers: [], sources: [], claims: [], images: [] }
+  for (const line of lines) {
+    const body = line.replace(/^\s*\d+[.)、]\s+/, '')
+      .replace(/data:image\/[\w.+-]+;base64,[a-z0-9+/=]+/gi, url => { signals.images.push(url); return ' ' })
+      .replace(REVIEW_PATTERNS.sources, url => { signals.sources.push(url); return ' ' })
+    for (const name of ['numbers', 'claims']) {
+      for (const match of body.normalize('NFKC').matchAll(REVIEW_PATTERNS[name])) signals[name].push(match[0].replace(/\s/g, ''))
+    }
+    for (const match of body.matchAll(/!\[[^\]]*\]\(([^)]*)\)/g)) signals.images.push(match[1])
+  }
+  return signals
+}
+
+function reviewChange(field, line, before, after, guide) {
+  const left = reviewSignals(before)
+  const right = reviewSignals(after)
+  const flags = Object.keys(left).filter(key => left[key].length !== right[key].length ||
+    left[key].some((value, index) => value !== right[key][index]))
+  const terms = []
+  if (guide.bannedWords.length || guide.preferredWords.length) {
+    const original = before.join('\n'), proposed = after.join('\n')
+    for (const word of guide.bannedWords) {
+      if (proposed.split(word).length > original.split(word).length) terms.push(word)
+    }
+    for (const word of guide.preferredWords) {
+      if (proposed.split(word).length < original.split(word).length) terms.push(word)
+    }
+    if (terms.length) flags.push('terms')
+  }
+  return { field, line, before, after, flags, terms }
+}
+
+// Keep blank lines as real array entries. A deletion has zero replacement lines.
+function planRewrite(original, proposed, meta = {}, proposedMeta = {}) {
+  const changes = []
+  const guide = normalizeStyleGuide(meta.styleGuide)
+  if (proposed !== undefined && proposed !== original) {
+    let line = 0
+    let before = [], after = []
+    const flush = () => {
+      if (before.length || after.length) changes.push(reviewChange('text', line - before.length, before, after, guide))
+      before = []
+      after = []
+    }
+    for (const op of diffTextLines(original, proposed)) {
+      if (op.type === 'same') flush()
+      else if (op.type === 'add') after.push(op.text)
+      else before.push(op.text)
+      if (op.type !== 'add') line++
+    }
+    flush()
+  }
+  for (const key of ['title', 'digest']) {
+    if (typeof proposedMeta?.[key] === 'string' && proposedMeta[key] !== meta[key]) {
+      changes.push(reviewChange(key, 0, [meta[key] ?? ''], [proposedMeta[key]], guide))
+    }
+  }
+  // A moved line appears once as a deletion and once as an insertion.
+  // Link both edits so partial acceptance cannot lose or duplicate that line.
+  const removed = new Map()
+  const parent = changes.map((_, index) => index)
+  function root(index) {
+    while (index !== parent[index]) {
+      parent[index] = parent[parent[index]]
+      index = parent[index]
+    }
+    return index
+  }
+  changes.forEach((edit, index) => {
+    if (edit.field !== 'text') return
+    for (const line of edit.before) {
+      if (!line.trim()) continue
+      if (!removed.has(line)) removed.set(line, [])
+      removed.get(line).push(index)
+    }
+  })
+  changes.forEach((edit, index) => {
+    if (edit.field !== 'text') return
+    for (const line of edit.after) {
+      const from = removed.get(line)?.pop()
+      if (from !== undefined) parent[root(from)] = root(index)
+    }
+  })
+  const groups = new Map()
+  changes.forEach((edit, index) => {
+    const id = root(index)
+    if (!groups.has(id)) groups.set(id, [])
+    groups.get(id).push(index)
+  })
+  for (const group of groups.values()) {
+    if (group.length > 1) for (const index of group) changes[index].linked = group
+  }
+  return changes
+}
+
+function linkedRewriteSkips(changes, skipped) {
+  const result = new Set(skipped)
+  const visited = new Set()
+  for (const index of skipped) {
+    const group = changes[index]?.linked
+    if (!group || visited.has(group)) continue
+    visited.add(group)
+    for (const member of group) result.add(member)
+  }
+  return result
+}
+
+function selectRewrite(original, changes, skipped) {
+  skipped = linkedRewriteSkips(changes, skipped)
+  const lines = original.split('\n')
+  const output = []
+  const patch = {}
+  let cursor = 0, edited = false
+  changes.forEach((change, index) => {
+    if (skipped.has(index)) return
+    if (change.field !== 'text') {
+      patch.meta ??= {}
+      patch.meta[change.field] = change.after[0]
+      return
+    }
+    edited = true
+    while (cursor < change.line) output.push(lines[cursor++])
+    cursor += change.before.length
+    for (const line of change.after) output.push(line)
+  })
+  if (edited) {
+    while (cursor < lines.length) output.push(lines[cursor++])
+    patch.text = output.join('\n')
+  }
+  return patch
 }
 
 /* ===== src/render.mjs ===== */
@@ -6446,9 +6661,18 @@ function openDb() {
       const db = request.result
       if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'id' })
     }
-    request.onsuccess = () => resolve(request.result)
+    let blocked = false
+    request.onsuccess = () => {
+      const db = request.result
+      if (blocked) { db.close(); return }
+      db.onversionchange = () => { db.close(); dbPromise = undefined; loadingPromise = undefined }
+      resolve(db)
+    }
     request.onerror = () => resolve(null)
-    request.onblocked = () => resolve(null)
+    request.onblocked = () => { blocked = true; resolve(null) }
+  }).then(db => {
+    if (db === null) dbPromise = undefined
+    return db
   })
   return dbPromise
 }
@@ -6500,7 +6724,10 @@ function loadImages() {
       }
     }
     return true
-  })()
+  })().then(loaded => {
+    if (!loaded) loadingPromise = undefined
+    return loaded
+  })
   return loadingPromise
 }
 
@@ -6563,20 +6790,20 @@ function collectImageRefIds(text) {
 
 /** True when some refs could not be resolved from the cache. */
 function hasUnresolvedImageRefs(text) {
-  let unresolved = false
   for (const match of String(text ?? '').matchAll(REF_PATTERN)) {
-    if (!cache.has(match[1])) unresolved = true
+    if (!cache.has(match[1])) return true
   }
-  return unresolved
+  return false
 }
 
 /** Extract inline Markdown data-URL images (pure helper). */
-function findInlineImageDataUrls(text) {
-  const urls = []
+function findInlineImageDataUrls(text, limit = Infinity) {
+  const urls = new Set()
   for (const match of String(text ?? '').matchAll(INLINE_IMAGE_PATTERN)) {
-    if (!urls.includes(match[2])) urls.push(match[2])
+    urls.add(match[2])
+    if (urls.size >= limit) break
   }
-  return urls
+  return [...urls]
 }
 
 /**
@@ -6588,7 +6815,7 @@ function findInlineImageDataUrls(text) {
  */
 async function materializeInlineImages(text, meta = {}) {
   const source = String(text ?? '')
-  const urls = findInlineImageDataUrls(source).slice(0, MAX_INLINE_IMAGES)
+  const urls = findInlineImageDataUrls(source, MAX_INLINE_IMAGES)
   if (urls.length === 0) return source
   const replacements = new Map()
   for (const url of urls) {
@@ -6798,6 +7025,24 @@ async function saveDocsToDb(items, activeId, removedDrafts = []) {
   }
   if (removedDrafts.length > 0) return saveLocalDraftDeletion(row, removedDrafts)
   const result = await withDocStore('readwrite', store => store.put(row))
+  return result !== null && result !== undefined
+}
+
+// This preference is independent of the revisioned draft row. Persist only
+// the normalized editorial fields, never the draft, prompt history or account.
+const DEFAULT_GUIDE_ROW = 'defaultEditorialGuide'
+async function loadDefaultGuide() {
+  const row = await withDocStore('readonly', store => store.get(DEFAULT_GUIDE_ROW))
+  return row?.guide ? normalizeStyleGuide(row.guide) : null
+}
+
+async function saveDefaultGuide(value) {
+  const guide = value === null ? null : normalizeStyleGuide(value)
+  const result = await withDocStore('readwrite', store => {
+    if (guide) return store.put({ id: DEFAULT_GUIDE_ROW, guide })
+    store.delete(DEFAULT_GUIDE_ROW)
+    return store.count()
+  })
   return result !== null && result !== undefined
 }
 
@@ -7019,15 +7264,20 @@ async function appendStyleEvent(event) {
 }
 
 /** List recent style-memory events, newest first. */
-async function listStyleEvents(limit = 30) {
+async function listStyleEvents(limit = 30, docId) {
   const all = await withDocStore('readonly', store => store.getAll(), DOC_STYLE_STORE)
   if (!Array.isArray(all)) return []
-  return all.sort((a, b) => b.at - a.at).slice(0, limit)
+  return all.filter(item => docId === undefined || item.docId === docId).sort((a, b) => b.at - a.at).slice(0, limit)
 }
 
 /** Clear style memory. */
-async function clearStyleEvents() {
-  await withDocStore('readwrite', store => { store.clear() }, DOC_STYLE_STORE)
+async function clearStyleEvents(docId) {
+  const events = docId === undefined ? null : await listStyleEvents(Infinity, docId)
+  return withDocStore('readwrite', store => {
+    if (events === null) store.clear()
+    else for (const event of events) store.delete(event.id)
+    return store.count()
+  }, DOC_STYLE_STORE)
 }
 
 /* ===== src/brandkit.mjs ===== */
@@ -7697,15 +7947,34 @@ function docId() {
   return `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 }
 
+function documentMeta(value) {
+  const meta = { title: '', author: '', digest: '', sourceUrl: '', brand: '', coverDataUrl: '', coverLayout: 'left', draftMediaId: '', draftArticleCount: 0, aiHashes: [], lockedHashes: [], styleGuide: DEFAULT_STYLE_GUIDE, plannedAt: '', needOpenComment: false, onlyFansCanComment: false, ...(value ?? {}) }
+  for (const key of ['title', 'author', 'digest', 'sourceUrl', 'brand', 'coverDataUrl', 'plannedAt', 'draftMediaId']) {
+    if (typeof meta[key] !== 'string') meta[key] = ''
+  }
+  for (const key of ['aiHashes', 'lockedHashes']) {
+    if (!Array.isArray(meta[key])) meta[key] = []
+  }
+  return meta
+}
+
+function restoreDocument(entry) {
+  return {
+    ...entry,
+    id: typeof entry.id === 'string' && entry.id ? entry.id : docId(),
+    design: entry.design && typeof entry.design === 'object' ? entry.design : {},
+    meta: documentMeta(entry.meta),
+  }
+}
+
 function createDocument(seedText, design, meta) {
   const text = typeof seedText === 'string' ? seedText : SAMPLE_TEXT_FALLBACK
-  const parsed = parseArticle(text)
-  const composed = design ?? autoCompose(parsed.blocks, text, 0).design
+  const composed = design ?? defaultDesign(parseArticle(text).blocks, text)
   return {
     id: docId(),
     text,
     design: composed,
-    meta: { title: '', author: '', digest: '', sourceUrl: '', brand: '', coverDataUrl: '', coverLayout: 'left', draftMediaId: '', draftArticleCount: 0, aiHashes: [], lockedHashes: [], styleGuide: DEFAULT_STYLE_GUIDE, plannedAt: '', needOpenComment: false, onlyFansCanComment: false, ...(meta ?? {}) },
+    meta: documentMeta(meta),
     createdAt: Date.now(),
     updatedAt: Date.now(),
   }
@@ -7717,7 +7986,7 @@ function loadStore(fallback = null) {
     if (raw !== null) {
       const parsed = JSON.parse(raw)
       if (parsed && Array.isArray(parsed.docs) && parsed.docs.length > 0) {
-        const docs = parsed.docs.filter(entry => entry && typeof entry.text === 'string')
+        const docs = parsed.docs.filter(entry => entry && typeof entry.text === 'string').map(restoreDocument)
         if (docs.length > 0) {
           const remembered = localStorage.getItem(ACTIVE_KEY)
           const preferred = remembered ?? parsed.activeId
@@ -7777,6 +8046,14 @@ function sameLayoutSource(before, after) {
     && before.meta.digest === after.meta.digest && layoutLocks(before) === layoutLocks(after)
 }
 
+// WeChat links belong to the saved draft, not the editor's undo history.
+function restoreHistoryEntry(entry, snapshot, updatedAt) {
+  if (entry.id !== snapshot.id) return entry
+  const { draftMediaId, draftArticleCount } = entry.meta
+  return { ...snapshot, updatedAt, aiLayouts: undefined,
+    meta: { ...snapshot.meta, draftMediaId, draftArticleCount } }
+}
+
 function useDocumentStore() {
   const studioStorage = hasStudioStorage()
   const initialRef = React.useRef(null)
@@ -7788,6 +8065,21 @@ function useDocumentStore() {
   const [persistError, setPersistError] = React.useState(false)
   const [saveStatus, setSaveStatus] = React.useState('loading')
   const [hydrated, setHydrated] = React.useState(false)
+  const [defaultGuide, setDefaultGuide] = React.useState(null)
+  const guideRef = React.useRef(null)
+  const [guideBusy, setGuideBusy] = React.useState(false)
+  const changeDefaultGuide = React.useCallback(async value => {
+    setGuideBusy(true)
+    try {
+      const next = value === null ? null : normalizeStyleGuide(value)
+      if (!await saveDefaultGuide(next)) return false
+      guideRef.current = next
+      setDefaultGuide(next)
+      return true
+    } finally {
+      setGuideBusy(false)
+    }
+  }, [])
   const [storageMode, setStorageMode] = React.useState('local')
   const [remoteNotice, setRemoteNotice] = React.useState(null)
   const [layoutReview, setLayoutReview] = React.useState(null)
@@ -7809,14 +8101,17 @@ function useDocumentStore() {
 
   React.useEffect(() => {
     let cancelled = false
-    documentWrite.then(loadDocsFromDb).then((stored) => {
+    Promise.all([documentWrite.then(loadDocsFromDb), loadDefaultGuide()]).then(([stored, guide]) => {
       if (cancelled) return
+      guideRef.current = guide
+      setDefaultGuide(guide)
       const first = initialRef.current
       const refreshed = loadStore(first)
       const initial = refreshed.updatedAt > (first.updatedAt ?? 0) ? refreshed : first
       const location = studioDocLocation()
       const latestLocal = !studioStorage && initial.updatedAt > location.updatedAt
       if (Array.isArray(stored) && stored.length > 0 && !latestLocal) {
+        stored = stored.map(restoreDocument)
         setDocs(stored)
         let remembered = location.activeId
         try { remembered ||= localStorage.getItem(ACTIVE_KEY) ?? '' } catch { /* private mode */ }
@@ -7934,7 +8229,8 @@ function useDocumentStore() {
     channelRef.current = channel
     channel.onmessage = (event) => {
       const data = event.data
-      if (!data || data.type !== 'docs' || data.sourceId === tabIdRef.current || !Array.isArray(data.docs)) return
+      if (!data || data.type !== 'docs' || data.sourceId === tabIdRef.current || !Array.isArray(data.docs) || !data.docs.length
+        || !data.docs.every(entry => typeof entry?.id === 'string' && typeof entry.text === 'string')) return
       const local = new Map(docsRef.current.map(entry => [entry.id, entry]))
       const newer = data.docs.some(entry => {
         const current = local.get(entry.id)
@@ -7955,13 +8251,22 @@ function useDocumentStore() {
     return () => clearTimeout(timer)
   }, [docs, activeId, hydrated])
 
+  const resetHistory = React.useCallback(() => {
+    lastPushRef.current = { key: '', at: 0 }
+    setPast([])
+    setFuture([])
+    setLayoutReview(null)
+  }, [])
+
   const acceptRemote = React.useCallback(() => {
     const notice = remoteNotice
     if (!notice) return
-    setDocs(notice.docs)
-    if (notice.docs.some(entry => entry.id === notice.activeId)) setActiveId(notice.activeId)
+    const incoming = notice.docs.map(restoreDocument)
+    setDocs(incoming)
+    setActiveId(incoming.some(entry => entry.id === notice.activeId) ? notice.activeId : incoming[0].id)
+    resetHistory()
     setRemoteNotice(null)
-  }, [remoteNotice])
+  }, [remoteNotice, resetHistory])
 
   const updateDoc = React.useCallback((updater, options = {}) => {
     const current = docRef.current
@@ -8019,10 +8324,12 @@ function useDocumentStore() {
     if (stack.length === 0) return
     const previous = stack[stack.length - 1]
     const current = docRef.current
+    const updatedAt = Date.now()
+    lastPushRef.current = { key: '', at: 0 }
     setLayoutReview(null)
     setPast(list => list.slice(0, -1))
     setFuture(list => [current, ...list].slice(0, 60))
-    setDocs(list => list.map(entry => (entry.id === current.id ? { ...previous, aiLayouts: undefined } : entry)))
+    setDocs(list => list.map(entry => restoreHistoryEntry(entry, previous, updatedAt)))
   }, [])
 
   const futureRef = React.useRef(future)
@@ -8032,28 +8339,33 @@ function useDocumentStore() {
     if (stack.length === 0) return
     const next = stack[0]
     const current = docRef.current
+    const updatedAt = Date.now()
+    lastPushRef.current = { key: '', at: 0 }
+    setLayoutReview(null)
     setFuture(list => list.slice(1))
     setPast(list => [...list, current].slice(-60))
-    setDocs(list => list.map(entry => (entry.id === current.id ? { ...next, aiLayouts: undefined } : entry)))
+    setDocs(list => list.map(entry => restoreHistoryEntry(entry, next, updatedAt)))
   }, [])
 
   const selectDoc = React.useCallback((id) => {
     setActiveId(id)
-    setPast([])
-    setFuture([])
-  }, [])
+    resetHistory()
+  }, [resetHistory])
 
+  const newDraft = React.useCallback((text, design, meta) => {
+    const guide = meta?.styleGuide ?? guideRef.current
+    return createDocument(text, design, guide ? { ...meta, styleGuide: normalizeStyleGuide(guide) } : meta)
+  }, [])
   const addDoc = React.useCallback((text, design, meta) => {
-    const created = createDocument(text, design, meta)
+    const created = newDraft(text, design, meta)
     setDocs(list => [created, ...list])
     setActiveId(created.id)
-    setPast([])
-    setFuture([])
+    resetHistory()
     return created
-  }, [])
+  }, [newDraft, resetHistory])
 
   const removeDoc = React.useCallback((id) => {
-    const fresh = createDocument('')
+    const fresh = newDraft('')
     const nextId = docsRef.current.find(entry => entry.id !== id)?.id ?? fresh.id
     saveQueue.current.removedDrafts.add(id)
     setDocs(list => {
@@ -8061,11 +8373,11 @@ function useDocumentStore() {
       return remaining.length > 0 ? remaining : [fresh]
     })
     setActiveId(current => current === id ? nextId : current)
-    setPast([])
-    setFuture([])
-  }, [])
+    resetHistory()
+  }, [newDraft, resetHistory])
 
   return {
+    defaultGuide, changeDefaultGuide, guideBusy,
     docs, doc, activeId, updateDoc, updateDesign, updateMeta, linkWechatDraft, setAiLayouts, saveStatus, saveNow,
     undo, redo, canUndo: past.length > 0, canRedo: future.length > 0, persistError, loading: !hydrated,
     remoteNotice, acceptRemote, dismissRemote: () => setRemoteNotice(null),
@@ -8148,12 +8460,19 @@ function StudioPanel(props) {
   const bumpImages = React.useCallback(() => setImageVersion(value => value + 1), [])
   React.useEffect(() => {
     let cancelled = false
-    loadImages().then(() => {
+    let retry
+    const hydrateImages = async (attempt = 0) => {
+      const loaded = await loadImages()
       if (cancelled) return
-      setImageReady(true)
+      if (!loaded && attempt < 2 && (hasStudioStorage() || hasDocIndexedDb())) {
+        retry = setTimeout(() => hydrateImages(attempt + 1), 500 * (attempt + 1))
+        return
+      }
+      setImageReady(loaded)
       setImageVersion(value => value + 1)
-    })
-    return () => { cancelled = true }
+    }
+    void hydrateImages()
+    return () => { cancelled = true; clearTimeout(retry) }
   }, [])
   React.useEffect(() => {
     if (hasStudioStorage() || !imageReady) return undefined
@@ -8227,16 +8546,16 @@ function StudioPanel(props) {
 
   // Keep typing responsive on long articles: the preview catches up through a
   // deferred value while the editor itself updates immediately.
-  const deferredText = React.useDeferredValue(doc.text)
-  // Counting/ranking must not count base64 payloads as article characters.
-  const measureText = React.useMemo(() => deferredText.replace(/data:image\/[a-zA-Z+]+;base64,[^)\s]+/g, ''), [deferredText])
+  const previewInput = React.useMemo(() => ({ id: doc.id, text: doc.text }), [doc.id, doc.text])
+  const deferredInput = React.useDeferredValue(previewInput)
+  const deferredText = deferredInput.id === doc.id ? deferredInput.text : doc.text
   const parsed = React.useMemo(() => parseArticle(deferredText), [deferredText])
   const design = React.useMemo(() => composeDesign(doc.design), [doc.design])
   const activePreview = layoutPreview?.id === doc.id && layoutPreview.text === doc.text && layoutPreview.baseDesign === doc.design
     ? layoutPreview : null
   const shownDesign = React.useMemo(() => activePreview ? composeDesign(activePreview.design) : design, [activePreview, design])
-  const features = React.useMemo(() => measure(parsed.blocks, measureText), [parsed.blocks, measureText])
-  const analysis = React.useMemo(() => autoCompose(parsed.blocks, measureText, 0).analysis, [parsed.blocks, measureText])
+  const analysis = React.useMemo(() => analyzeContent(parsed.blocks, deferredText), [parsed.blocks, deferredText])
+  const features = analysis.features
   const date = formatDate(doc.updatedAt)
   const meta = {
     title: doc.meta.title.trim(),
@@ -8345,8 +8664,9 @@ function StudioPanel(props) {
       toast(t('正文图片仍在载入，请稍后重试。'), 'error')
       return null
     }
-    const latest = parseArticle(doc.text)
-    const tree = buildArticle({ blocks: latest.blocks, design, meta, resolveImage: expandImageRefs })
+    const latest = currentArticleStats(doc.text, deferredText, parsed, features)
+    const tree = buildArticle({ blocks: latest.parsed.blocks, design,
+      meta: { ...meta, readingMinutes: latest.features.readingMinutes }, resolveImage: expandImageRefs })
     return serializeNodes(tree.nodes, { compact: true })
   }
 
@@ -8366,33 +8686,26 @@ function StudioPanel(props) {
     }
   }
 
-  const composeFromCurrent = React.useCallback((announce) => {
-    const current = store.getDoc()
-    if (!current || current.text.trim().length < 40) return null
-    if (current.design?.custom !== undefined && current.design?.custom !== null) return current.design
-    const parsedNow = parseArticle(current.text)
-    if (parsedNow.blocks.length === 0) return null
-    const designNow = autoCompose(parsedNow.blocks, current.text, 0).design
-    store.updateDoc(entry => ({ ...entry, design: designNow }))
-    if (announce) {
-      toast('已生成中性基础版式，可让 AI 继续设计')
-    }
-    return designNow
-  }, [store, toast])
-
-  /** Debounce the local baseline so typing never waits on the model. */
-  const scheduleAutoCompose = React.useCallback((announce) => {
+  // Apply the baseline and design offer together, only to the pasted version.
+  const scheduleAutoCompose = React.useCallback((expectedText) => {
     clearTimeout(autoTimerRef.current)
-    const id = store.getDoc().id
+    const { id, design } = store.getDoc()
     autoTimerRef.current = setTimeout(() => {
       const draft = store.getDoc()
-      if (draft.id !== id) return
-      composeFromCurrent(announce)
-      if (draft.text.trim() && !draft.meta.draftMediaId && !draft.meta.initialDesignClosed && !draft.aiLayouts?.first) {
-        store.updateMeta({ initialDesignOffer: true }, { history: false })
-      }
+      if (draft.id !== id || draft.text !== expectedText || draft.design !== design) return
+      const body = draft.text.trim()
+      if (!body) return
+      const offer = !draft.meta.draftMediaId && !draft.meta.initialDesignClosed && !draft.aiLayouts?.first
+      const blocks = body.length >= 40 && !design?.custom ? parseArticle(draft.text).blocks : []
+      if (!offer && !blocks.length) return
+      store.updateDoc(current => ({
+        ...current,
+        design: blocks.length ? defaultDesign(blocks, draft.text) : design,
+        meta: offer ? { ...current.meta, initialDesignOffer: true } : current.meta,
+      }), { history: false })
+      if (blocks.length) toast('已生成中性基础版式，可让 AI 继续设计')
     }, 60)
-  }, [composeFromCurrent, store])
+  }, [store, toast])
 
   const importDocument = React.useCallback(async (file) => {
     if (!file) return
@@ -8428,7 +8741,7 @@ function StudioPanel(props) {
     else setRightOpen(false)
   }
 
-  const paletteCommands = [
+  const paletteCommands = paletteOpen ? [
     { id: 'design', label: t('打开 AI 设计'), hint: t('在对话里让 AI 直接设计版式'), run: () => openDesign('ai') },
     { id: 'copy', label: t('复制 HTML'), hint: t('复制带内联样式的正文'), run: copyArticle },
     { id: 'theme', label: t('打开设计面板'), hint: t('配色、字号、底纹、版式 DNA'), run: () => openDesign('theme') },
@@ -8447,7 +8760,7 @@ function StudioPanel(props) {
       hint: t('当前窗口载入这篇草稿'),
       run: () => { store.selectDoc(entry.id); setSelectedBlock(null) },
     })),
-  ]
+  ] : []
 
   const rootClassNames = [
     'ws-root',
@@ -8522,7 +8835,7 @@ function StudioPanel(props) {
       h(DocRail, {
         store, parsed, features, textareaRef, toast, narrow, selectedBlock, setSelectedBlock,
         onGoToBlock: goToBlock, onEditorCaret: syncBlockFromCaret, onOpenSnippets: () => setSnippetsOpen(true), onOpenImages: () => setImagesOpen(true),
-        onImportDocument: importDocument, onContentPasted: () => scheduleAutoCompose(true),
+        onImportDocument: importDocument, onContentPasted: scheduleAutoCompose,
         onImagesChanged: bumpImages,
         onOpenAi: () => openDesign('ai'),
         onRequestDraftDeletion: requestDraftDeletion,
@@ -8928,7 +9241,7 @@ function ImageLibraryDialog({ store, toast, textareaRef, onClose }) {
         : images.length === 0
           ? h('p', { className: 'ws-hint' }, t('素材库还是空的。'))
           : h('div', { className: 'ws-library-grid' }, images.map(image => h('div', { key: image.id, className: 'ws-library-card' },
-            h('img', { src: image.dataUrl, alt: '' }),
+            h('img', { src: image.dataUrl, alt: '', loading: 'lazy', decoding: 'async' }),
             h('div', { className: 'ws-library-meta' },
               h('span', null, image.kind === 'library' ? t('素材') : t('正文图')),
               h('span', null, `${Math.round((image.bytes ?? 0) / 1024)}KB`),
@@ -9224,21 +9537,6 @@ function DocRail(props) {
       element.focus()
       element.selectionStart = start + before.length
       element.selectionEnd = start + before.length + selected.length
-    })
-  }
-
-  const insertText = (snippet) => {
-    const element = textareaRef.current
-    if (!element) return
-    const start = element.selectionStart
-    const end = element.selectionEnd
-    const next = `${doc.text.slice(0, start)}${snippet}${doc.text.slice(end)}`
-    store.updateDoc(current => ({ ...current, text: next }), { coalesce: 'insert' })
-    requestAnimationFrame(() => {
-      element.focus()
-      const caret = start + snippet.length
-      element.selectionStart = caret
-      element.selectionEnd = caret
     })
   }
 
@@ -9545,26 +9843,32 @@ function DocRail(props) {
         const replacingAll = element.selectionStart === 0 && element.selectionEnd === element.value.length
         const startsDraft = element.value.trim() === '' || replacingAll
         const clipboard = markdownFromClipboard(pastedHtml, pasted)
-        if (clipboard.converted) {
+        if (clipboard.converted || pasted.includes('data:image/')) {
           event.preventDefault()
+          const { selectionStart: start, selectionEnd: end } = element
           materializeInlineImages(clipboard.markdown, { kind: 'paste' }).then(text => {
-            insertText(text)
-            if (typeof onImagesChanged === 'function') onImagesChanged()
-            toast(t('已把富文本转换为 Markdown'), 'success')
-            if (startsDraft && text.trim() !== '') onContentPasted()
-          }).catch(error => toast(error.message || t('富文本转换失败'), 'error'))
+            const current = store.getDoc()
+            if (textareaRef.current !== element || current.id !== doc.id || current.text !== doc.text) {
+              toast(t('正文已更改或已切换草稿，请重新粘贴'), 'error')
+              return
+            }
+            const next = current.text.slice(0, start) + text + current.text.slice(end)
+            const restoreCaret = element.selectionStart === start && element.selectionEnd === end
+            store.updateDoc(state => ({ ...state, text: next }))
+            if (restoreCaret) requestAnimationFrame(() => {
+              const latest = store.getDoc()
+              if (textareaRef.current !== element || latest.id !== doc.id || latest.text !== next) return
+              element.setSelectionRange(start + text.length, start + text.length)
+            })
+            onImagesChanged?.()
+            if (clipboard.converted) toast(t('已把富文本转换为 Markdown'), 'success')
+            if (startsDraft && text.trim() !== '') onContentPasted(next)
+          }).catch(error => toast(error.message || (clipboard.converted ? t('富文本转换失败') : t('图片处理失败')), 'error'))
           return
         }
-        if (pasted.includes('data:image/')) {
-          event.preventDefault()
-          materializeInlineImages(pasted, { kind: 'paste' }).then(text => {
-            insertText(text)
-            if (typeof onImagesChanged === 'function') onImagesChanged()
-            if (startsDraft && text.trim() !== '') onContentPasted()
-          }).catch(error => toast(error.message || t('图片处理失败'), 'error'))
-          return
+        if (startsDraft && pasted.trim() !== '') {
+          onContentPasted(element.value.slice(0, element.selectionStart) + pasted.replace(/\r\n?/g, '\n') + element.value.slice(element.selectionEnd))
         }
-        if (startsDraft && pasted.trim() !== '') onContentPasted()
       },
       onKeyDown: event => {
         if (!(event.metaKey || event.ctrlKey)) return
@@ -9752,7 +10056,17 @@ function PreviewStage(props) {
     return () => { imageMount.current = false }
   }, [])
   const imageSource = source => localImageSource(source) || externalImages.get(source)?.dataUrl || ''
-  const pendingImages = collectArticleImages(article.nodes).filter(source => /^https?:\/\//i.test(source) && !imageSource(source))
+  const remoteSources = React.useMemo(() => new Set(collectArticleImages(article.nodes)
+    .filter(source => /^https?:\/\//i.test(source))), [article.nodes])
+  const pendingImages = React.useMemo(() => [...remoteSources].filter(source => !externalImages.get(source)?.dataUrl),
+    [remoteSources, externalImages])
+  // Drop removed URLs, including late responses, but keep both sides of a layout comparison.
+  React.useEffect(() => {
+    if (props.layoutPreview || !externalImages.size) return
+    if ([...externalImages.keys()].some(source => !remoteSources.has(source))) {
+      setExternalImages(images => new Map([...images].filter(([source]) => remoteSources.has(source))))
+    }
+  }, [remoteSources, externalImages, props.layoutPreview])
   const setExternalImage = (source, value) => {
     if (imageMount.current) setExternalImages(images => new Map(images).set(source, value))
   }
@@ -9898,7 +10212,7 @@ function PreviewStage(props) {
     }
   }
   const root = article.nodes[0]
-  const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
+  const sourceBlocks = React.useMemo(() => parsed.blocks.filter(block => block.type !== 'title'), [parsed.blocks])
   const imagePlaceholder = ({ key, src, alt, style }, sourceIndex) => {
     if (!/^https?:\/\//i.test(src ?? '')) return null
     const state = externalImages.get(src)?.state
@@ -10143,9 +10457,28 @@ function SurfacePreview({ surface, title, digest, cover, account, date }) {
   )
 }
 
+// Keep hover changes local to the block. Long articles would otherwise mount
+// thousands of hidden buttons and SVG icons before the first interaction.
+function PreviewBlock({ tools, selected, children, ...attrs }) {
+  const [hover, setHover] = React.useState(false)
+  const [focus, setFocus] = React.useState(false)
+  return h('div', {
+    ...attrs,
+    tabIndex: 0,
+    onMouseEnter: () => setHover(true),
+    onMouseLeave: () => setHover(false),
+    onFocus: () => setFocus(true),
+    onBlur: event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setFocus(false)
+    },
+  }, children, (selected || hover || focus) ? tools() : null)
+}
+
 function ArticleBody(props) {
   const { root, sourceBlocks, imageSource, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage, captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption, dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage, aiHashes, lockedHashes, toggleLock, onOpenComponents } = props
-  const [hovered, setHovered] = React.useState(null)
+  const lazyTools = sourceBlocks.length > 40
+  const aiSet = new Set(aiHashes)
+  const lockedSet = new Set(lockedHashes)
   const children = root.children
 
   const decorate = (content, blockIndex) => {
@@ -10153,12 +10486,24 @@ function ArticleBody(props) {
     if (!block) return content
     const isSelected = selectedBlock === blockIndex
     const marked = props.markedBlocks !== null && props.markedBlocks !== undefined && blockIndex >= props.markedBlocks[0] && blockIndex <= props.markedBlocks[1]
-    const blockHash = hashBlock(block.text)
-    const isAi = aiHashes.includes(blockHash)
-    const isLocked = lockedHashes.includes(blockHash)
-    return h('div', {
+    const blockHash = aiSet.size || lockedSet.size ? hashBlock(block.text) : null
+    const isAi = aiSet.has(blockHash)
+    const isLocked = lockedSet.has(blockHash)
+    const tools = () => h('div', { className: 'ws-block-tools' },
+      h('button', { type: 'button', title: t('设置本段组件'), onClick: event => { event.stopPropagation(); setSelectedBlock(blockIndex); onOpenComponents() } }, h(Icon, { name: 'palette', size: 12 })),
+      block.type === 'image' ? h('button', { type: 'button', title: t('裁剪图片'), onClick: event => { event.stopPropagation(); setCropBlock(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
+      block.type === 'image' ? h('button', { type: 'button', title: t('编辑图注'), onClick: event => { event.stopPropagation(); startCaption(blockIndex) } }, h(Icon, { name: 'pen', size: 12 })) : null,
+      block.type === 'image' ? h('button', { type: 'button', title: t('替换图片'), onClick: event => { event.stopPropagation(); replaceImage(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
+      h('button', { type: 'button', title: isLocked ? t('解锁这一段') : t('锁定这一段'), onClick: event => { event.stopPropagation(); toggleLock(block) } }, h(Icon, { name: isLocked ? 'unlock' : 'lock', size: 12 })),
+      h('button', { type: 'button', title: t('复制这一段'), onClick: event => { event.stopPropagation(); duplicateBlock(blockIndex) } }, h(Icon, { name: 'copy', size: 12 })),
+      h('button', { type: 'button', title: t('上移'), onClick: event => { event.stopPropagation(); moveBlock(blockIndex, -1) } }, h(Icon, { name: 'arrowUp', size: 12 })),
+      h('button', { type: 'button', title: t('下移'), onClick: event => { event.stopPropagation(); moveBlock(blockIndex, 1) } }, h(Icon, { name: 'arrowDown', size: 12 })),
+      h('button', { type: 'button', title: t('删除这一段'), onClick: event => { event.stopPropagation(); removeBlock(blockIndex) } }, h(Icon, { name: 'trash', size: 12 })),
+    )
+    return h(lazyTools ? PreviewBlock : 'div', {
+      ...(lazyTools ? { tools, selected: isSelected } : { tabIndex: 0 }),
       key: `source-${blockIndex}`,
-      className: 'ws-block' + (isSelected || marked ? ' selected' : '') + (hovered === blockIndex ? ' hovered' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
+      className: 'ws-block' + (isSelected || marked ? ' selected' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
       'data-block': blockIndex,
       'data-block-type': block.type,
       draggable: true,
@@ -10166,8 +10511,6 @@ function ArticleBody(props) {
       onDragEnd: () => setDragIndex(null),
       onDragOver: event => event.preventDefault(),
       onDrop: event => { event.preventDefault(); moveBlockTo(dragIndex, blockIndex) },
-      onMouseEnter: () => setHovered(blockIndex),
-      onMouseLeave: () => setHovered(value => (value === blockIndex ? null : value)),
       onClick: event => props.onSelectPreviewBlock ? props.onSelectPreviewBlock(blockIndex, event.shiftKey) : setSelectedBlock(isSelected ? null : blockIndex),
     },
     isSelected ? h('div', { className: 'ws-block-tag' }, `${isLocked ? `${t('锁定')} · ` : ''}${isAi ? `${t('AI 改写')} · ` : ''}${blockLabel(block)}`) : null,
@@ -10204,17 +10547,7 @@ function ArticleBody(props) {
         h('button', { type: 'button', className: 'ws-link', onClick: cancelCaption }, t('取消')),
       )
       : null,
-    h('div', { className: 'ws-block-tools' },
-      h('button', { type: 'button', title: t('设置本段组件'), onClick: event => { event.stopPropagation(); setSelectedBlock(blockIndex); onOpenComponents() } }, h(Icon, { name: 'palette', size: 12 })),
-      block.type === 'image' ? h('button', { type: 'button', title: t('裁剪图片'), onClick: event => { event.stopPropagation(); setCropBlock(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
-      block.type === 'image' ? h('button', { type: 'button', title: t('编辑图注'), onClick: event => { event.stopPropagation(); startCaption(blockIndex) } }, h(Icon, { name: 'pen', size: 12 })) : null,
-      block.type === 'image' ? h('button', { type: 'button', title: t('替换图片'), onClick: event => { event.stopPropagation(); replaceImage(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
-      h('button', { type: 'button', title: isLocked ? t('解锁这一段') : t('锁定这一段'), onClick: event => { event.stopPropagation(); toggleLock(block) } }, h(Icon, { name: isLocked ? 'unlock' : 'lock', size: 12 })),
-      h('button', { type: 'button', title: t('复制这一段'), onClick: event => { event.stopPropagation(); duplicateBlock(blockIndex) } }, h(Icon, { name: 'copy', size: 12 })),
-      h('button', { type: 'button', title: t('上移'), onClick: event => { event.stopPropagation(); moveBlock(blockIndex, -1) } }, h(Icon, { name: 'arrowUp', size: 12 })),
-      h('button', { type: 'button', title: t('下移'), onClick: event => { event.stopPropagation(); moveBlock(blockIndex, 1) } }, h(Icon, { name: 'arrowDown', size: 12 })),
-      h('button', { type: 'button', title: t('删除这一段'), onClick: event => { event.stopPropagation(); removeBlock(blockIndex) } }, h(Icon, { name: 'trash', size: 12 })),
-    ),
+    lazyTools ? null : tools(),
     )
   }
   return h('div', { className: 'ws-article', style: articleNodeStyle(root, imageSource) }, children.map((child, index) => {
@@ -10519,6 +10852,63 @@ function LayoutChanges({ current, candidate, other, otherLabel, blocks }) {
   )
 }
 
+function RewriteReview({ suggestion, onSkip, busy }) {
+  const [onlyFlags, setOnlyFlags] = React.useState(false)
+  const [page, setPage] = React.useState(0)
+  const { edits, skipped } = suggestion
+  const flagged = edits.flatMap((edit, index) => edit.flags.length ? [index] : [])
+  const shown = onlyFlags ? flagged : edits.map((_, index) => index)
+  const perPage = 8
+  const pages = Math.ceil(shown.length / perPage)
+  const names = { numbers: t('数字或单位'), sources: t('链接或引文'), claims: t('结论措辞'), images: t('图片变化'), terms: t('用词规范') }
+  const text = lines => lines.join('\n').replace(/data:image\/[\w.+-]+;base64,[a-z0-9+/=]+/gi, t('〔内嵌图片〕'))
+  if (!edits.length) return null
+  return h('div', { className: 'ws-rewrite-review' },
+    h('div', { className: 'ws-row' },
+      h('strong', { 'aria-live': 'polite' }, t('已选 {count}/{total} 处', { count: edits.length - skipped.size, total: edits.length })),
+      flagged.length ? h('button', { type: 'button', className: 'ws-link', 'aria-pressed': onlyFlags,
+        onClick: () => { setOnlyFlags(!onlyFlags); setPage(0) } },
+      onlyFlags ? t('查看全部改动') : t('只看重点（{count}）', { count: flagged.length })) : null,
+    ),
+    flagged.length ? h('div', { className: 'ws-hint' }, t('标记仅提示原文与改写的差异，请核实后再应用。')) : null,
+    h('div', { className: 'ws-diff-lines', key: String(onlyFlags) + page },
+      shown.slice(page * perPage, (page + 1) * perPage).map(index => {
+        const edit = edits[index]
+        const label = edit.field === 'text' ? t('原稿第 {line} 行', { line: edit.line + 1 })
+          : edit.field === 'title' ? t('标题') : t('摘要')
+        const keep = skipped.has(index)
+        return h('div', { key: index, className: 'ws-rewrite-item' + (keep ? ' kept' : '') },
+          h('label', null,
+            h('input', { type: 'checkbox', checked: !keep, disabled: busy, onChange: () => {
+              const next = new Set(skipped)
+              for (const member of edit.linked ?? [index]) {
+                if (keep) next.delete(member)
+                else next.add(member)
+              }
+              onSkip(next)
+            } }),
+            label, h('span', null, keep ? t('保留原文') : t('采用改写'))),
+          edit.linked ? h('small', { className: 'ws-hint' }, t('移行涉及 {count} 处，将一并选择', { count: edit.linked.length })) : null,
+          edit.flags.length ? h('div', { className: 'ws-rewrite-flags' }, edit.flags.map(key => names[key]).concat(edit.terms).join(' · ')) : null,
+          edit.before.length ? h('div', { className: 'ws-diff-line remove' }, '− ' + text(edit.before)) : null,
+          edit.after.length ? h('div', { className: 'ws-diff-line add' }, '+ ' + text(edit.after)) : null,
+        )
+      }),
+    ),
+    pages > 1 ? h('div', { className: 'ws-row' },
+      h(Button, { disabled: page === 0, onClick: () => setPage(page - 1) }, t('上一页')),
+      h('span', null, (page + 1) + ' / ' + pages),
+      h(Button, { disabled: page + 1 >= pages, onClick: () => setPage(page + 1) }, t('下一页')),
+    ) : null,
+    h('div', { className: 'ws-row' },
+      flagged.length ? h('button', { type: 'button', className: 'ws-link', disabled: busy,
+        onClick: () => onSkip(new Set([...skipped, ...flagged])) }, t('重点处保留原文')) : null,
+      skipped.size ? h('button', { type: 'button', className: 'ws-link', disabled: busy,
+        onClick: () => onSkip(new Set()) }, t('全选改动')) : null,
+    ),
+  )
+}
+
 function AiSection(props) {
   const { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, visible } = props
   const [messages, setMessages] = React.useState([])
@@ -10556,10 +10946,11 @@ function AiSection(props) {
   const visualAbort = React.useRef(null)
   const briefAbort = React.useRef(null)
   const handledBriefRequest = React.useRef(null)
-  const busy = working || historyLoading || briefRunning || visualProgress !== null
+  const [savingEdit, setSavingEdit] = React.useState(false)
+  const busy = savingEdit || working || historyLoading || briefRunning || visualProgress !== null
   const refreshMemory = React.useCallback(() => {
-    listStyleEvents(30).then(items => setMemoryEvents(items)).catch(() => setMemoryEvents([]))
-  }, [])
+    listStyleEvents(30, doc.id).then(items => setMemoryEvents(items)).catch(() => setMemoryEvents([]))
+  }, [doc.id])
   React.useEffect(() => { refreshMemory() }, [refreshMemory])
   const listRef = React.useRef(null)
   const inputRef = React.useRef(null)
@@ -10886,7 +11277,7 @@ function AiSection(props) {
 
       if (controller?.signal.aborted || !live.current) return
       const current = store.getDoc()
-      if (current.id !== doc.id || current.text !== sentText || ((layoutOnly || value.design) && !sameLayoutSource(current, doc))) {
+      if (current.id !== doc.id || current.text !== sentText || layoutLocks(current) !== locks || ((layoutOnly || value.design || value.meta) && !sameLayoutSource(current, doc))) {
         throw new Error(t('草稿在生成期间有改动，请重新生成'))
       }
       let nextText
@@ -10903,6 +11294,7 @@ function AiSection(props) {
       } else if (!layoutOnly && typeof value.text === 'string' && value.text.trim() !== '' && value.text !== current.text) {
         nextText = value.text
       }
+      if (nextText === current.text) nextText = undefined
       let nextDesign
       if (selectionLines === null && value.design && typeof value.design === 'object') {
         if (value.design.custom !== undefined && value.design.custom !== null) {
@@ -10915,10 +11307,14 @@ function AiSection(props) {
           nextDesign = { custom: customDesignFromLegacy(value.design), overrides: {} }
         }
       }
-      const nextMeta = !layoutOnly && selectionLines === null && value.meta && typeof value.meta === 'object' ? value.meta : undefined
+      const metaChanges = {}
+      if (!layoutOnly && selectionLines === null) {
+        for (const key of ['title', 'digest']) {
+          if (typeof value.meta?.[key] === 'string' && value.meta[key] !== current.meta[key]) metaChanges[key] = value.meta[key]
+        }
+      }
+      const nextMeta = Object.keys(metaChanges).length ? metaChanges : undefined
 
-      // Design-only changes are reversible and are the point of the AI flow:
-      // apply them immediately instead of hiding the result behind a confirm card.
       const changes = []
       if (nextText !== undefined) changes.push(t('正文'))
       if (nextDesign !== undefined) changes.push(t('版式'))
@@ -10949,7 +11345,8 @@ function AiSection(props) {
           setLayoutChoice(revising ? 'second' : 'first')
         } else {
           setRewrite({ ...proposal, baseText: sentText, baseId: current.id, baseDesign: current.design, locks: layoutLocks(current),
-            text: nextText, meta: nextMeta, diff: nextText === undefined ? [] : diffTextLines(sentText, nextText) })
+            baseMeta: current.meta, text: nextText, meta: nextMeta, edits: planRewrite(sentText, nextText, current.meta, nextMeta),
+            skipped: new Set() })
         }
         appendMessage({ role: 'assistant', content: proposal.reply, model: proposal.model, parseError: proposal.parseError })
         return true
@@ -11126,30 +11523,46 @@ function AiSection(props) {
         downloadFile('wechat-visual-audit.jpg', bytes, 'image/jpeg')
       } : null }) : null
 
+  const applying = React.useRef(false)
   const applyPending = async () => {
     const pending = activeSuggestion
     if (pending === null || (pending.layoutOnly && layoutChoice === 'current')) return
-    if (pending.design && !visualAuditPassed(pending.visualAudit)) return
+    if (applying.current || (pending.design && !visualAuditPassed(pending.visualAudit))) return
+    if (!pending.layoutOnly && !pending.design && pending.edits.length === pending.skipped.size) return
+    applying.current = true
+    setSavingEdit(true)
+    try {
+      await commitSuggestion(pending)
+    } finally {
+      applying.current = false
+      if (live.current) setSavingEdit(false)
+    }
+  }
+
+  const commitSuggestion = async pending => {
     if (typeof takeSnapshot === 'function') {
       try { await takeSnapshot('before-ai') } catch { /* snapshot is best-effort */ }
     }
     const applied = []
     const patch = {}
     const current = store.getDoc()
-    const staleLayout = pending.layoutOnly ? !sameLayoutSource(doc, current)
-      : pending.design !== undefined && (current.design !== pending.baseDesign || current.text !== pending.baseText || layoutLocks(current) !== pending.locks)
-    if (current.id !== pending.baseId || staleLayout) {
+    if (!live.current) return
+    const stale = pending.layoutOnly ? !sameLayoutSource(doc, current)
+      : current.text !== pending.baseText || layoutLocks(current) !== pending.locks
+        || current.meta.styleGuide !== pending.baseMeta.styleGuide
+        || (pending.design && current.design !== pending.baseDesign)
+        || (pending.meta || pending.design) && ['title', 'author', 'digest'].some(key => current.meta[key] !== pending.baseMeta[key])
+    if (current.id !== pending.baseId || stale) {
       clearPending()
       toast(t('草稿在生成期间有改动，请重新生成'), 'error')
       return
     }
-    const textSafe = pending.text !== undefined && current.text === pending.baseText
-    if (pending.text !== undefined) {
-      if (textSafe) { patch.text = pending.text; applied.push(t('正文')) }
-      else applied.push(t('正文有改动，未覆盖'))
+    if (!pending.layoutOnly) {
+      const selected = selectRewrite(current.text, pending.edits, pending.skipped)
+      if (selected.text !== undefined) { patch.text = selected.text; applied.push(t('正文')) }
+      if (selected.meta) { patch.meta = { ...current.meta, ...selected.meta }; applied.push(t('标题/摘要')) }
     }
     if (pending.design !== undefined) { patch.design = pending.design; applied.push(t('版式')); setFresh(false) }
-    if (pending.meta !== undefined) { patch.meta = { ...current.meta, ...pending.meta }; applied.push(t('标题/摘要')) }
     if (patch.text !== undefined) {
       const beforeBlocks = parseArticle(current.text).blocks
       const afterBlocks = parseArticle(patch.text).blocks
@@ -11164,7 +11577,7 @@ function AiSection(props) {
       }
     }
     if (Object.keys(patch).length > 0) store.updateDoc(state => ({ ...state, ...patch }))
-    appendStyleEvent({ docId: current.id, type: 'accepted', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
+    if (!pending.skipped?.size) appendStyleEvent({ docId: current.id, type: 'accepted', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
     appendMessage({
       role: 'assistant',
       content: t('已应用所选修改'),
@@ -11369,22 +11782,17 @@ function AiSection(props) {
         h('div', { className: 'ws-diff-head' },
           h(Icon, { name: 'sparkles', size: 14 }),
           h('span', null, t('AI 建议修改')),
-          h('span', { className: 'ws-badge' }, t('新增 {added} 行 · 删除 {removed} 行', {
-            added: pending.diff.filter(item => item.type === 'add').length,
-            removed: pending.diff.filter(item => item.type === 'remove').length,
-          })),
         ),
-        pending.diff.filter(item => item.type !== 'same').length > 0
-          ? h('div', { className: 'ws-diff-lines' },
-            pending.diff.filter(item => item.type !== 'same').slice(0, 14).map((item, index) => h('div', {
-              key: index,
-              className: 'ws-diff-line ' + item.type,
-            }, `${item.type === 'add' ? '+' : '-'} ${item.text.length > 100 ? `${item.text.slice(0, 100)}…` : item.text || ' '}`)),
-            pending.diff.filter(item => item.type !== 'same').length > 14
-              ? h('div', { className: 'ws-diff-more' }, t('还有 {count} 行改动未显示', { count: pending.diff.filter(item => item.type !== 'same').length - 14 }))
-              : null,
-          )
-          : h('p', { className: 'ws-hint' }, t('只调整版式与标题摘要，不改正文')),
+        h(RewriteReview, { suggestion: pending, busy, onSkip: skipped => {
+          // A visual audit covers exactly one version of the copy.
+          skipped = linkedRewriteSkips(pending.edits, skipped)
+          const originalDesign = pending.offeredDesign ?? pending.design
+          setRewrite({ ...pending, skipped, offeredDesign: originalDesign,
+            design: skipped.size ? undefined : originalDesign,
+            visualAudit: undefined, visualFrame: undefined, visualRound: 0 })
+        } }),
+        pending.offeredDesign && pending.skipped.size ? h('p', { className: 'ws-hint' },
+          t('部分采用时沿用当前版式。全选后可重新审查建议版式。')) : null,
         pending.design !== undefined
           ? h('p', { className: 'ws-hint' }, t('版式：{theme}', { theme: (() => {
             return t(pending.design.custom?.name || 'AI 自定义')
@@ -11392,7 +11800,7 @@ function AiSection(props) {
           : null,
         reviewCard,
         h('div', { className: 'ws-row' },
-          h(Button, { variant: 'primary', disabled: busy || (pending.design && !visualAuditPassed(pending.visualAudit)), onClick: applyPending }, t('应用修改')),
+          h(Button, { variant: 'primary', disabled: busy || (!pending.design && pending.edits.length === pending.skipped.size) || (pending.design && !visualAuditPassed(pending.visualAudit)), onClick: applyPending }, t('应用修改')),
           h(Button, { variant: 'ghost', disabled: busy, onClick: discardPending }, t('放弃')),
         ),
       )
@@ -11452,11 +11860,11 @@ function AiSection(props) {
       ? h('div', { className: 'ws-memory' },
         h('div', { className: 'ws-memory-head' },
           h(Icon, { name: 'sparkles', size: 12 }),
-          h('span', null, t('AI 风格记忆')),
+          h('span', null, t('本稿 AI 风格记忆')),
           h('span', { className: 'ws-badge' }, `${t('采用 {count}', { count: memoryEvents.filter(item => item.type === 'accepted').length })} · ${t('放弃 {count}', { count: memoryEvents.filter(item => item.type === 'discarded').length })}`),
         ),
         h('p', { className: 'ws-hint' }, memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction).join(' / ') || t('还没有采用记录')),
-        h('button', { type: 'button', className: 'ws-link', onClick: () => { clearStyleEvents().then(refreshMemory).catch(() => {}) } }, t('清空记忆')),
+        h('button', { type: 'button', className: 'ws-link', onClick: () => { clearStyleEvents(doc.id).then(refreshMemory).catch(() => {}) } }, t('清空本稿记忆')),
       )
       : null,
   )
@@ -11848,6 +12256,48 @@ function withoutOverrideKeys(design, keys) {
   return { ...design, overrides }
 }
 
+function EditorialField({ value, label, placeholder, onChange, numeric }) {
+  // Preserve separators and partial numbers while typing. The draft always
+  // receives a normalized value, including before a click on Save.
+  const [raw, setRaw] = React.useState(null)
+  return h('div', { className: 'ws-field-row' },
+    h('span', { className: 'ws-field-label' }, label),
+    h('input', {
+      className: 'ws-input' + (numeric ? ' ws-input-narrow' : ''),
+      'aria-label': label, placeholder, value: raw ?? value,
+      ...(numeric ? { type: 'number', min: 60, max: 400 } : {}),
+      onChange: event => {
+        const next = event.target.value
+        setRaw(next)
+        if (!numeric || next !== '') onChange(numeric ? Number(next) : next)
+      },
+      onBlur: () => setRaw(null),
+    }),
+    numeric ? h('span', { className: 'ws-hint' }, t('字')) : null,
+  )
+}
+
+function EditorialDefaults({ store, guide, toast }) {
+  const { defaultGuide, guideBusy } = store
+  const matches = defaultGuide && JSON.stringify(defaultGuide) === JSON.stringify(guide)
+  const save = async value => {
+    const ok = await store.changeDefaultGuide(value)
+    if (!ok) toast(t('未能保存默认规范，请检查本地存储。'), 'error')
+    else toast(value ? t('新稿将沿用这套规范') : t('已取消新稿默认规范'), 'success')
+  }
+  return h('div', { className: 'ws-guide-defaults' },
+    h('p', { className: 'ws-hint' }, t('默认规范用于本工作台各账号的新稿。已有稿件和自带规范的导入稿不受影响。')),
+    h('div', { className: 'ws-row' },
+      h(Button, { disabled: guideBusy || Boolean(matches), onClick: () => save(guide) },
+        matches ? t('已设为新稿默认') : defaultGuide ? t('更新新稿默认') : t('设为新稿默认')),
+      defaultGuide && !matches ? h(Button, { disabled: guideBusy, onClick: () => {
+        store.updateMeta({ styleGuide: normalizeStyleGuide(defaultGuide) }, { coalesce: undefined })
+      } }, t('本稿套用默认')) : null,
+      defaultGuide ? h('button', { type: 'button', className: 'ws-link', disabled: guideBusy, onClick: () => save(null) }, t('取消默认')) : null,
+    ),
+  )
+}
+
 function TypeSection(props) {
   const { store, design, doc, parsed, article, toast, visible, onLocateReviewBlock } = props
   const [reviewWidth, setReviewWidth] = React.useState(320)
@@ -12002,21 +12452,15 @@ function TypeSection(props) {
           onClick: () => updateGuide({ tone: id }),
         }, label)),
       ),
-      h('div', { className: 'ws-field-row' },
-        h('span', { className: 'ws-field-label' }, t('禁用词')),
-        h('input', { className: 'ws-input', value: guide.bannedWords.join('、'), placeholder: t('用逗号分隔，例如：赋能、抓手'), onChange: event => updateGuide({ bannedWords: event.target.value }) }),
-      ),
-      h('div', { className: 'ws-field-row' },
-        h('span', { className: 'ws-field-label' }, t('偏好词')),
-        h('input', { className: 'ws-input', value: guide.preferredWords.join('、'), placeholder: t('希望出现的称呼或术语'), onChange: event => updateGuide({ preferredWords: event.target.value }) }),
-      ),
-      h('div', { className: 'ws-field-row' },
-        h('span', { className: 'ws-field-label' }, t('段落上限')),
-        h('input', { className: 'ws-input ws-input-narrow', type: 'number', min: 60, max: 400, value: guide.maxParagraphChars, onChange: event => updateGuide({ maxParagraphChars: Number(event.target.value) }) }),
-        h('span', { className: 'ws-hint' }, t('字')),
-      ),
+      h(EditorialField, { key: doc.id + '-banned', label: t('禁用词'), value: guide.bannedWords.join('、'),
+        placeholder: t('用逗号分隔，例如：赋能、抓手'), onChange: bannedWords => updateGuide({ bannedWords }) }),
+      h(EditorialField, { key: doc.id + '-preferred', label: t('偏好词'), value: guide.preferredWords.join('、'),
+        placeholder: t('希望出现的称呼或术语'), onChange: preferredWords => updateGuide({ preferredWords }) }),
+      h(EditorialField, { key: doc.id + '-length', label: t('段落上限'), numeric: true, value: guide.maxParagraphChars,
+        onChange: maxParagraphChars => updateGuide({ maxParagraphChars }) }),
       h(Toggle, { label: t('正文图片必须带图注'), checked: guide.requireCaptions, onChange: value => updateGuide({ requireCaptions: value }) }),
       h('p', { className: 'ws-hint' }, t('规范会随文档保存，AI 修改和发布检查都会读取。')),
+      h(EditorialDefaults, { store, guide, toast }),
     ),
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('字号与节奏')), h('button', { type: 'button', className: 'ws-link', onClick: reset }, t('恢复默认'))),
@@ -12915,8 +13359,7 @@ function PublishSection(props) {
         if (entryTitle === '') throw new Error(`${prefix}标题为空，先填标题再发布`)
         const entryAuthor = entry.meta.author.trim()
         const entryDigest = entry.meta.digest.trim() || deriveDigest(parsedEntry.blocks)
-        const measureText = entry.text.replace(/data:image\/[a-zA-Z+]+;base64,[^)\s]+/g, '')
-        const readingMinutes = measure(parsedEntry.blocks, measureText).readingMinutes
+        const readingMinutes = measure(parsedEntry.blocks, entry.text).readingMinutes
         const tree = buildArticle({
           blocks: parsedEntry.blocks,
           design: designEntry,
@@ -13926,9 +14369,10 @@ const STUDIO_CSS = `
 .ws-block:hover .ws-block-origin,.ws-block.selected .ws-block-origin{opacity:1}
 .ws-block.dragging{opacity:.45;outline:1px dashed var(--ws-brand)}
 .ws-block.selected{outline:2px solid var(--ws-brand);outline-offset:2px}
-.ws-block:hover,.ws-block.selected{content-visibility:visible;contain:none;z-index:6}
+.ws-block:hover,.ws-block:focus-within,.ws-block.selected{content-visibility:visible;contain:none;z-index:6}
 .ws-block-tools{position:absolute;top:-13px;right:2px;display:none;align-items:center;gap:1px;padding:2px;border-radius:7px;background:#212226;box-shadow:0 6px 18px rgba(0,0,0,.28);z-index:30}
-.ws-block:hover .ws-block-tools,.ws-block.selected[data-block-type="image"] .ws-block-tools{display:flex}
+.ws-block:hover > .ws-block-tools,.ws-block:focus-within > .ws-block-tools,.ws-block.selected[data-block-type="image"] > .ws-block-tools{display:flex}
+@media (hover:none){.ws-block.selected[data-block] > .ws-block-tools{display:flex}}
 .ws-block-tools button{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:#e6e6e6;cursor:pointer}
 .ws-block-tools button:hover{background:#3a3b40}
 .ws-block-tag{position:absolute;left:-2px;top:-18px;font-size:10px;line-height:16px;padding:0 6px;border-radius:4px;background:var(--ws-brand);color:var(--ws-bg);z-index:3}
@@ -14086,6 +14530,16 @@ const STUDIO_CSS = `
 .ws-cover{width:100%;aspect-ratio:900/383;border-radius:8px;object-fit:cover;display:block;border:1px solid var(--ws-border)}
 .ws-cover-empty{display:flex;align-items:center;justify-content:center;background:var(--ws-surface2);color:var(--ws-muted);font-size:11.5px}
 .ws-diff-card{display:flex;flex-direction:column;gap:6px;padding:9px;border:1px solid var(--ws-border);border-radius:10px;background:var(--ws-surface2)}
+.ws-rewrite-review{display:grid;gap:6px;min-width:0;font-size:12px}
+.ws-rewrite-review .ws-diff-lines{max-height:min(34vh,330px);overscroll-behavior:contain}
+.ws-rewrite-item{padding:4px;display:grid;gap:3px;min-width:0}
+.ws-rewrite-item + .ws-rewrite-item{border-top:1px solid var(--ws-border)}
+.ws-rewrite-item label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.ws-rewrite-item label span{margin-left:auto;color:var(--ws-muted)}
+.ws-rewrite-item input{accent-color:var(--ws-brand)}
+.ws-rewrite-item.kept .add{color:var(--ws-muted);background:transparent;text-decoration:line-through}
+.ws-rewrite-item.kept .remove{color:inherit;background:transparent}
+.ws-rewrite-flags{color:var(--ws-text);border-left:3px solid #d59931;padding-left:5px;font-size:11px}
 .ws-diff-head{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600}
 .ws-diff-head .ws-badge{margin-left:auto}
 .ws-layout-review{display:flex;align-items:flex-start;flex-direction:column;gap:6px;padding:9px;border:1px solid var(--ws-border);border-radius:8px;font-size:12px;background:var(--ws-bg)}

@@ -292,7 +292,7 @@ const TOPICS = [
  * @returns {{ topic: string, label: string, scores: Record<string, number>, matches: Record<string, number> }} topic verdict.
  */
 export function detectTopic(text) {
-  const haystack = String(text ?? '').toLowerCase()
+  const haystack = articleMeasureText(String(text ?? '')).toLowerCase()
   const scores = {}
   const matches = {}
   for (const topic of TOPICS) {
@@ -334,6 +334,17 @@ function countOccurrences(haystack, needle) {
   }
 }
 
+// Exclude embedded image bytes from word counts and topic matching.
+function articleMeasureText(text) {
+  return text.replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[a-zA-Z0-9+/=]+/gi, '')
+}
+
+export function currentArticleStats(text, previewText, parsed, features) {
+  if (text === previewText) return { parsed, features }
+  const current = parseArticle(text)
+  return { parsed: current, features: measure(current.blocks, text) }
+}
+
 /**
  * Measure the structure and density of the parsed article.
  * @param {any[]} blocks parsed blocks.
@@ -341,38 +352,47 @@ function countOccurrences(haystack, needle) {
  * @returns {object} numeric features used by composition and shown in the reasons.
  */
 export function measure(blocks, text) {
-  const plain = plainText(text ?? '')
-  const chars = plain.replace(/\s/g, '').length
-  const cjk = (plain.match(/[\u4e00-\u9fff]/g) ?? []).length
-  const paragraphs = blocks.filter(block => block.type === 'paragraph')
-  const headings = blocks.filter(block => block.type === 'heading')
-  const quotes = blocks.filter(block => block.type === 'quote')
-  const lists = blocks.filter(block => block.type === 'list')
-  const images = blocks.filter(block => block.type === 'image')
-  const code = blocks.filter(block => block.type === 'code')
-  const avgParagraph = paragraphs.length === 0
-    ? 0
-    : Math.round(paragraphs.reduce((sum, block) => sum + block.text.length, 0) / paragraphs.length)
-  const exc = (plain.match(/[!！]/g) ?? []).length
-  const percent = (plain.match(/%/g) ?? []).length
-  const numbers = (plain.match(/\d/g) ?? []).length
+  const plain = plainText(articleMeasureText(text ?? ''))
+  let chars = 0, cjk = 0, latin = 0, exc = 0, percent = 0, numbers = 0
+  // Keep UTF-16 length semantics, including two units for supplementary characters.
+  for (let i = 0; i < plain.length; i++) {
+    const code = plain.charCodeAt(i)
+    if (code >= 0x4e00 && code <= 0x9fff) cjk++
+    else if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) latin++
+    else if (code >= 48 && code <= 57) numbers++
+    else if (code === 33 || code === 0xff01) exc++
+    else if (code === 37) percent++
+    else if (/\s/.test(plain[i])) continue
+    chars++
+  }
+  let paragraphs = 0, paragraphChars = 0, firstLength = 0
+  let headings = 0, quotes = 0, lists = 0, listItems = 0, images = 0, codeBlocks = 0
+  for (const block of blocks) {
+    switch (block.type) {
+      case 'paragraph':
+        if (!paragraphs) firstLength = block.text.length
+        paragraphs++
+        paragraphChars += block.text.length
+        break
+      case 'heading': headings++; break
+      case 'quote': quotes++; break
+      case 'list': lists++; listItems += block.items.length; break
+      case 'image': images++; break
+      case 'code': codeBlocks++; break
+    }
+  }
+  const avgParagraph = paragraphs ? Math.round(paragraphChars / paragraphs) : 0
   return {
     chars,
     cjk,
-    paragraphs: paragraphs.length,
-    headings: headings.length,
-    quotes: quotes.length,
-    lists: lists.length,
-    listItems: lists.reduce((sum, block) => sum + block.items.length, 0),
-    images: images.length,
-    codeBlocks: code.length,
+    paragraphs, headings, quotes, lists, listItems, images, codeBlocks,
     avgParagraph,
     exclamations: exc,
     digits: numbers,
     percent,
     readingMinutes: Math.max(1, Math.round(chars / 420)),
-    latinRatio: chars === 0 ? 0 : Math.round(((plain.match(/[A-Za-z]/g) ?? []).length / chars) * 100) / 100,
-    hasLeadCandidate: paragraphs.length >= 3 && (paragraphs[0]?.text.length ?? 0) <= 140,
+    latinRatio: chars === 0 ? 0 : Math.round((latin / chars) * 100) / 100,
+    hasLeadCandidate: paragraphs >= 3 && firstLength <= 140,
   }
 }
 
@@ -742,8 +762,10 @@ export function customDesignFromLegacy(stored) {
  * @returns {{ custom: object }} stored custom design.
  */
 export function defaultDesign(blocks, text) {
-  const features = measure(blocks, text)
-  const topic = detectTopic(text)
+  return defaultDesignWithStats(blocks, text, measure(blocks, text), detectTopic(text))
+}
+
+function defaultDesignWithStats(blocks, text, features, topic) {
   const title = blocks.find(block => block.type === 'title')?.text ?? plainText(text.split('\n')[0] ?? '')
   const titleLength = title.length
   const longCopy = features.chars > 2200
@@ -796,8 +818,10 @@ export function defaultDesign(blocks, text) {
  * @returns {{ topic: string, label: string, matches: object, features: object, reasons: string[] }} content analysis.
  */
 export function analyzeContent(blocks, text) {
-  const features = measure(blocks, text)
-  const topic = detectTopic(text)
+  return analyzeContentWithStats(measure(blocks, text), detectTopic(text))
+}
+
+function analyzeContentWithStats(features, topic) {
   const reasons = []
   reasons.push(topic.topic === 'general'
     ? '主题词命中不多，按结构与长度生成基础版式'
@@ -823,7 +847,9 @@ export function analyzeContent(blocks, text) {
  */
 export function autoCompose(blocks, text, seed = 0) {
   void seed
-  return { design: defaultDesign(blocks, text), analysis: analyzeContent(blocks, text) }
+  const features = measure(blocks, text)
+  const topic = detectTopic(text)
+  return { design: defaultDesignWithStats(blocks, text, features, topic), analysis: analyzeContentWithStats(features, topic) }
 }
 
 /**
@@ -1128,8 +1154,27 @@ export function diffTextLines(before, after, options = {}) {
       && left[left.length - 1 - suffix] === right[right.length - 1 - suffix]
     ) suffix += 1
     for (let index = 0; index < prefix; index += 1) operations.push({ type: 'same', text: left[index] })
-    for (let index = prefix; index < left.length - suffix; index += 1) operations.push({ type: 'remove', text: left[index] })
-    for (let index = prefix; index < right.length - suffix; index += 1) operations.push({ type: 'add', text: right[index] })
+    // Re-synchronize nearby unchanged lines without allocating a quadratic table.
+    // Limit lookahead so even two completely unrelated manuscripts stay linear.
+    let i = prefix, j = prefix
+    const endLeft = left.length - suffix, endRight = right.length - suffix
+    while (i < endLeft && j < endRight) {
+      if (left[i] === right[j]) {
+        operations.push({ type: 'same', text: left[i++] })
+        j++
+        continue
+      }
+      let remove = true, add = true
+      for (let offset = 1; offset <= 32; offset++) {
+        if (i + offset < endLeft && left[i + offset] === right[j]) { add = false; break }
+        if (j + offset < endRight && right[j + offset] === left[i]) { remove = false; break }
+        if (i + offset < endLeft && j + offset < endRight && left[i + offset] === right[j + offset]) break
+      }
+      if (remove) operations.push({ type: 'remove', text: left[i++] })
+      if (add) operations.push({ type: 'add', text: right[j++] })
+    }
+    while (i < endLeft) operations.push({ type: 'remove', text: left[i++] })
+    while (j < endRight) operations.push({ type: 'add', text: right[j++] })
     for (let index = right.length - suffix; index < right.length; index += 1) operations.push({ type: 'same', text: right[index] })
     return operations
   }

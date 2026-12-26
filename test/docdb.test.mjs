@@ -113,3 +113,24 @@ test('删除本地稿件时同时清理该稿的版本、校样和对话', async
   }
   assert.deepEqual((await listStyleEvents()).map(item => item.docId), [survivor.id])
 })
+
+test('新稿默认只持久化编辑规范，删除默认不影响草稿或已有规范', async () => {
+  const { saveDefaultGuide, loadDefaultGuide } = await import('../src/docdb.mjs')
+  const docs = await loadDocsFromDb()
+  assert.equal(await saveDefaultGuide({ tone: 'professional', preferredWords: ['抽动障碍', '抽动障碍'],
+    bannedWords: ['根治'], requireCaptions: true, maxParagraphChars: 110, title: '私有标题', history: ['不共享'] }), true)
+  assert.deepEqual(await loadDefaultGuide(), { tone: 'professional', preferredWords: ['抽动障碍'],
+    bannedWords: ['根治'], requireCaptions: true, maxParagraphChars: 110 })
+  assert.equal(await saveDefaultGuide(null), true)
+  assert.equal(await loadDefaultGuide(), null)
+  assert.deepEqual(await loadDocsFromDb(), docs)
+})
+
+test('采用记录按稿件过滤后再截取，清空一篇不影响其他稿件', async () => {
+  await appendStyleEvent({ docId: 'a', instruction: '只改甲' })
+  await appendStyleEvent({ docId: 'b', instruction: '只改乙' })
+  assert.deepEqual((await listStyleEvents(1, 'b')).map(e => e.instruction), ['只改乙'])
+  await clearStyleEvents('b')
+  assert.deepEqual(await listStyleEvents(1, 'b'), [])
+  assert.equal((await listStyleEvents(1, 'a'))[0].instruction, '只改甲')
+})

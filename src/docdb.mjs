@@ -6,6 +6,7 @@
  * Falls back to the caller's localStorage path when IndexedDB is unavailable.
  */
 
+import { normalizeStyleGuide } from './engine.mjs'
 import { hasStudioStorage, withStudioStorage } from './studio-storage.mjs'
 
 const DOC_DB_NAME = 'dsh-wechat-studio-docs'
@@ -144,6 +145,24 @@ export async function saveDocsToDb(items, activeId, removedDrafts = []) {
   }
   if (removedDrafts.length > 0) return saveLocalDraftDeletion(row, removedDrafts)
   const result = await withDocStore('readwrite', store => store.put(row))
+  return result !== null && result !== undefined
+}
+
+// This preference is independent of the revisioned draft row. Persist only
+// the normalized editorial fields, never the draft, prompt history or account.
+const DEFAULT_GUIDE_ROW = 'defaultEditorialGuide'
+export async function loadDefaultGuide() {
+  const row = await withDocStore('readonly', store => store.get(DEFAULT_GUIDE_ROW))
+  return row?.guide ? normalizeStyleGuide(row.guide) : null
+}
+
+export async function saveDefaultGuide(value) {
+  const guide = value === null ? null : normalizeStyleGuide(value)
+  const result = await withDocStore('readwrite', store => {
+    if (guide) return store.put({ id: DEFAULT_GUIDE_ROW, guide })
+    store.delete(DEFAULT_GUIDE_ROW)
+    return store.count()
+  })
   return result !== null && result !== undefined
 }
 
@@ -365,13 +384,18 @@ export async function appendStyleEvent(event) {
 }
 
 /** List recent style-memory events, newest first. */
-export async function listStyleEvents(limit = 30) {
+export async function listStyleEvents(limit = 30, docId) {
   const all = await withDocStore('readonly', store => store.getAll(), DOC_STYLE_STORE)
   if (!Array.isArray(all)) return []
-  return all.sort((a, b) => b.at - a.at).slice(0, limit)
+  return all.filter(item => docId === undefined || item.docId === docId).sort((a, b) => b.at - a.at).slice(0, limit)
 }
 
 /** Clear style memory. */
-export async function clearStyleEvents() {
-  await withDocStore('readwrite', store => { store.clear() }, DOC_STYLE_STORE)
+export async function clearStyleEvents(docId) {
+  const events = docId === undefined ? null : await listStyleEvents(Infinity, docId)
+  return withDocStore('readwrite', store => {
+    if (events === null) store.clear()
+    else for (const event of events) store.delete(event.id)
+    return store.count()
+  }, DOC_STYLE_STORE)
 }

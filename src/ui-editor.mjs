@@ -216,21 +216,6 @@ function DocRail(props) {
     })
   }
 
-  const insertText = (snippet) => {
-    const element = textareaRef.current
-    if (!element) return
-    const start = element.selectionStart
-    const end = element.selectionEnd
-    const next = `${doc.text.slice(0, start)}${snippet}${doc.text.slice(end)}`
-    store.updateDoc(current => ({ ...current, text: next }), { coalesce: 'insert' })
-    requestAnimationFrame(() => {
-      element.focus()
-      const caret = start + snippet.length
-      element.selectionStart = caret
-      element.selectionEnd = caret
-    })
-  }
-
   const insertImageFiles = async (files) => {
     if (files.length === 0) return
     const element = textareaRef.current
@@ -534,26 +519,32 @@ function DocRail(props) {
         const replacingAll = element.selectionStart === 0 && element.selectionEnd === element.value.length
         const startsDraft = element.value.trim() === '' || replacingAll
         const clipboard = markdownFromClipboard(pastedHtml, pasted)
-        if (clipboard.converted) {
+        if (clipboard.converted || pasted.includes('data:image/')) {
           event.preventDefault()
+          const { selectionStart: start, selectionEnd: end } = element
           materializeInlineImages(clipboard.markdown, { kind: 'paste' }).then(text => {
-            insertText(text)
-            if (typeof onImagesChanged === 'function') onImagesChanged()
-            toast(t('已把富文本转换为 Markdown'), 'success')
-            if (startsDraft && text.trim() !== '') onContentPasted()
-          }).catch(error => toast(error.message || t('富文本转换失败'), 'error'))
+            const current = store.getDoc()
+            if (textareaRef.current !== element || current.id !== doc.id || current.text !== doc.text) {
+              toast(t('正文已更改或已切换草稿，请重新粘贴'), 'error')
+              return
+            }
+            const next = current.text.slice(0, start) + text + current.text.slice(end)
+            const restoreCaret = element.selectionStart === start && element.selectionEnd === end
+            store.updateDoc(state => ({ ...state, text: next }))
+            if (restoreCaret) requestAnimationFrame(() => {
+              const latest = store.getDoc()
+              if (textareaRef.current !== element || latest.id !== doc.id || latest.text !== next) return
+              element.setSelectionRange(start + text.length, start + text.length)
+            })
+            onImagesChanged?.()
+            if (clipboard.converted) toast(t('已把富文本转换为 Markdown'), 'success')
+            if (startsDraft && text.trim() !== '') onContentPasted(next)
+          }).catch(error => toast(error.message || (clipboard.converted ? t('富文本转换失败') : t('图片处理失败')), 'error'))
           return
         }
-        if (pasted.includes('data:image/')) {
-          event.preventDefault()
-          materializeInlineImages(pasted, { kind: 'paste' }).then(text => {
-            insertText(text)
-            if (typeof onImagesChanged === 'function') onImagesChanged()
-            if (startsDraft && text.trim() !== '') onContentPasted()
-          }).catch(error => toast(error.message || t('图片处理失败'), 'error'))
-          return
+        if (startsDraft && pasted.trim() !== '') {
+          onContentPasted(element.value.slice(0, element.selectionStart) + pasted.replace(/\r\n?/g, '\n') + element.value.slice(element.selectionEnd))
         }
-        if (startsDraft && pasted.trim() !== '') onContentPasted()
       },
       onKeyDown: event => {
         if (!(event.metaKey || event.ctrlKey)) return
@@ -741,7 +732,17 @@ function PreviewStage(props) {
     return () => { imageMount.current = false }
   }, [])
   const imageSource = source => localImageSource(source) || externalImages.get(source)?.dataUrl || ''
-  const pendingImages = collectArticleImages(article.nodes).filter(source => /^https?:\/\//i.test(source) && !imageSource(source))
+  const remoteSources = React.useMemo(() => new Set(collectArticleImages(article.nodes)
+    .filter(source => /^https?:\/\//i.test(source))), [article.nodes])
+  const pendingImages = React.useMemo(() => [...remoteSources].filter(source => !externalImages.get(source)?.dataUrl),
+    [remoteSources, externalImages])
+  // Drop removed URLs, including late responses, but keep both sides of a layout comparison.
+  React.useEffect(() => {
+    if (props.layoutPreview || !externalImages.size) return
+    if ([...externalImages.keys()].some(source => !remoteSources.has(source))) {
+      setExternalImages(images => new Map([...images].filter(([source]) => remoteSources.has(source))))
+    }
+  }, [remoteSources, externalImages, props.layoutPreview])
   const setExternalImage = (source, value) => {
     if (imageMount.current) setExternalImages(images => new Map(images).set(source, value))
   }
@@ -887,7 +888,7 @@ function PreviewStage(props) {
     }
   }
   const root = article.nodes[0]
-  const sourceBlocks = parsed.blocks.filter(block => block.type !== 'title')
+  const sourceBlocks = React.useMemo(() => parsed.blocks.filter(block => block.type !== 'title'), [parsed.blocks])
   const imagePlaceholder = ({ key, src, alt, style }, sourceIndex) => {
     if (!/^https?:\/\//i.test(src ?? '')) return null
     const state = externalImages.get(src)?.state
@@ -1132,9 +1133,28 @@ function SurfacePreview({ surface, title, digest, cover, account, date }) {
   )
 }
 
+// Keep hover changes local to the block. Long articles would otherwise mount
+// thousands of hidden buttons and SVG icons before the first interaction.
+function PreviewBlock({ tools, selected, children, ...attrs }) {
+  const [hover, setHover] = React.useState(false)
+  const [focus, setFocus] = React.useState(false)
+  return h('div', {
+    ...attrs,
+    tabIndex: 0,
+    onMouseEnter: () => setHover(true),
+    onMouseLeave: () => setHover(false),
+    onFocus: () => setFocus(true),
+    onBlur: event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setFocus(false)
+    },
+  }, children, (selected || hover || focus) ? tools() : null)
+}
+
 function ArticleBody(props) {
   const { root, sourceBlocks, imageSource, selectedBlock, setSelectedBlock, moveBlock, removeBlock, blockLabel, replaceImage, captionBlock, captionDraft, setCaptionDraft, startCaption, saveCaption, cancelCaption, dragIndex, setDragIndex, moveBlockTo, duplicateBlock, cropBlock, setCropBlock, cropBusy, cropImage, aiHashes, lockedHashes, toggleLock, onOpenComponents } = props
-  const [hovered, setHovered] = React.useState(null)
+  const lazyTools = sourceBlocks.length > 40
+  const aiSet = new Set(aiHashes)
+  const lockedSet = new Set(lockedHashes)
   const children = root.children
 
   const decorate = (content, blockIndex) => {
@@ -1142,12 +1162,24 @@ function ArticleBody(props) {
     if (!block) return content
     const isSelected = selectedBlock === blockIndex
     const marked = props.markedBlocks !== null && props.markedBlocks !== undefined && blockIndex >= props.markedBlocks[0] && blockIndex <= props.markedBlocks[1]
-    const blockHash = hashBlock(block.text)
-    const isAi = aiHashes.includes(blockHash)
-    const isLocked = lockedHashes.includes(blockHash)
-    return h('div', {
+    const blockHash = aiSet.size || lockedSet.size ? hashBlock(block.text) : null
+    const isAi = aiSet.has(blockHash)
+    const isLocked = lockedSet.has(blockHash)
+    const tools = () => h('div', { className: 'ws-block-tools' },
+      h('button', { type: 'button', title: t('设置本段组件'), onClick: event => { event.stopPropagation(); setSelectedBlock(blockIndex); onOpenComponents() } }, h(Icon, { name: 'palette', size: 12 })),
+      block.type === 'image' ? h('button', { type: 'button', title: t('裁剪图片'), onClick: event => { event.stopPropagation(); setCropBlock(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
+      block.type === 'image' ? h('button', { type: 'button', title: t('编辑图注'), onClick: event => { event.stopPropagation(); startCaption(blockIndex) } }, h(Icon, { name: 'pen', size: 12 })) : null,
+      block.type === 'image' ? h('button', { type: 'button', title: t('替换图片'), onClick: event => { event.stopPropagation(); replaceImage(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
+      h('button', { type: 'button', title: isLocked ? t('解锁这一段') : t('锁定这一段'), onClick: event => { event.stopPropagation(); toggleLock(block) } }, h(Icon, { name: isLocked ? 'unlock' : 'lock', size: 12 })),
+      h('button', { type: 'button', title: t('复制这一段'), onClick: event => { event.stopPropagation(); duplicateBlock(blockIndex) } }, h(Icon, { name: 'copy', size: 12 })),
+      h('button', { type: 'button', title: t('上移'), onClick: event => { event.stopPropagation(); moveBlock(blockIndex, -1) } }, h(Icon, { name: 'arrowUp', size: 12 })),
+      h('button', { type: 'button', title: t('下移'), onClick: event => { event.stopPropagation(); moveBlock(blockIndex, 1) } }, h(Icon, { name: 'arrowDown', size: 12 })),
+      h('button', { type: 'button', title: t('删除这一段'), onClick: event => { event.stopPropagation(); removeBlock(blockIndex) } }, h(Icon, { name: 'trash', size: 12 })),
+    )
+    return h(lazyTools ? PreviewBlock : 'div', {
+      ...(lazyTools ? { tools, selected: isSelected } : { tabIndex: 0 }),
       key: `source-${blockIndex}`,
-      className: 'ws-block' + (isSelected || marked ? ' selected' : '') + (hovered === blockIndex ? ' hovered' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
+      className: 'ws-block' + (isSelected || marked ? ' selected' : '') + (dragIndex === blockIndex ? ' dragging' : '') + (isAi ? ' ai' : '') + (isLocked ? ' locked' : ''),
       'data-block': blockIndex,
       'data-block-type': block.type,
       draggable: true,
@@ -1155,8 +1187,6 @@ function ArticleBody(props) {
       onDragEnd: () => setDragIndex(null),
       onDragOver: event => event.preventDefault(),
       onDrop: event => { event.preventDefault(); moveBlockTo(dragIndex, blockIndex) },
-      onMouseEnter: () => setHovered(blockIndex),
-      onMouseLeave: () => setHovered(value => (value === blockIndex ? null : value)),
       onClick: event => props.onSelectPreviewBlock ? props.onSelectPreviewBlock(blockIndex, event.shiftKey) : setSelectedBlock(isSelected ? null : blockIndex),
     },
     isSelected ? h('div', { className: 'ws-block-tag' }, `${isLocked ? `${t('锁定')} · ` : ''}${isAi ? `${t('AI 改写')} · ` : ''}${blockLabel(block)}`) : null,
@@ -1193,17 +1223,7 @@ function ArticleBody(props) {
         h('button', { type: 'button', className: 'ws-link', onClick: cancelCaption }, t('取消')),
       )
       : null,
-    h('div', { className: 'ws-block-tools' },
-      h('button', { type: 'button', title: t('设置本段组件'), onClick: event => { event.stopPropagation(); setSelectedBlock(blockIndex); onOpenComponents() } }, h(Icon, { name: 'palette', size: 12 })),
-      block.type === 'image' ? h('button', { type: 'button', title: t('裁剪图片'), onClick: event => { event.stopPropagation(); setCropBlock(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
-      block.type === 'image' ? h('button', { type: 'button', title: t('编辑图注'), onClick: event => { event.stopPropagation(); startCaption(blockIndex) } }, h(Icon, { name: 'pen', size: 12 })) : null,
-      block.type === 'image' ? h('button', { type: 'button', title: t('替换图片'), onClick: event => { event.stopPropagation(); replaceImage(blockIndex) } }, h(Icon, { name: 'image', size: 12 })) : null,
-      h('button', { type: 'button', title: isLocked ? t('解锁这一段') : t('锁定这一段'), onClick: event => { event.stopPropagation(); toggleLock(block) } }, h(Icon, { name: isLocked ? 'unlock' : 'lock', size: 12 })),
-      h('button', { type: 'button', title: t('复制这一段'), onClick: event => { event.stopPropagation(); duplicateBlock(blockIndex) } }, h(Icon, { name: 'copy', size: 12 })),
-      h('button', { type: 'button', title: t('上移'), onClick: event => { event.stopPropagation(); moveBlock(blockIndex, -1) } }, h(Icon, { name: 'arrowUp', size: 12 })),
-      h('button', { type: 'button', title: t('下移'), onClick: event => { event.stopPropagation(); moveBlock(blockIndex, 1) } }, h(Icon, { name: 'arrowDown', size: 12 })),
-      h('button', { type: 'button', title: t('删除这一段'), onClick: event => { event.stopPropagation(); removeBlock(blockIndex) } }, h(Icon, { name: 'trash', size: 12 })),
-    ),
+    lazyTools ? null : tools(),
     )
   }
   return h('div', { className: 'ws-article', style: articleNodeStyle(root, imageSource) }, children.map((child, index) => {

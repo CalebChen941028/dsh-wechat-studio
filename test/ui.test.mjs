@@ -1235,6 +1235,8 @@ test('关联草稿失效时自动解除关联并提示重新保存', async () =>
   }]
   const { dom, window, container, root } = await mountPanel({ fetchImpl, seedDocs: seed })
   try {
+    const editor = container.querySelector('.ws-editor')
+    flushSync(() => { editor.value += '补充。'; Simulate.change(editor) })
     const publishTab = [...container.querySelectorAll('.ws-tab')].find(button => button.textContent.trim() === '发布')
     publishTab.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await new Promise(resolve => setTimeout(resolve, 180))
@@ -1245,6 +1247,12 @@ test('关联草稿失效时自动解除关联并提示重新保存', async () =>
     assert.equal(uploads, 0, '失效草稿应在上传封面前发现')
     assert.ok([...container.querySelectorAll('button')].some(button => button.textContent.trim() === '保存到草稿箱'), 'association cleared')
     assert.ok(container.textContent.includes('失效') || container.textContent.includes('解除'))
+    flushSync(() => container.querySelector('button[title="撤销"]').click())
+    assert.equal(editor.value, seed[0].text)
+    assert.ok(![...container.querySelectorAll('button')].some(button => button.textContent.trim() === '更新当前草稿'))
+    flushSync(() => container.querySelector('button[title="重做"]').click())
+    assert.equal(editor.value, seed[0].text + '补充。')
+    assert.ok([...container.querySelectorAll('button')].some(button => button.textContent.trim() === '保存到草稿箱'))
   } finally {
     root.unmount()
     dom.window.close()
@@ -1897,14 +1905,16 @@ test('发布计划日期与草稿列表可见', async () => {
   }
 })
 
-test('命令面板可以打开素材库弹层', async () => {
-  const { dom, window, container, root } = await mountPanel()
+test('命令面板打开后显示其他草稿的正文标题，并可打开素材库弹层', async () => {
+  const seedDocs = [scopeSeed[0], { ...scopeSeed[0], id: 'other-draft', text: '# 另一篇的标题', meta: { ...scopeSeed[0].meta, title: '' } }]
+  const { dom, window, container, root } = await mountPanel({ seedDocs })
   try {
     const start = [...container.querySelectorAll('.ws-modal button')].find(button => button.textContent.trim() === '开始使用')
     if (start) start.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await new Promise(resolve => setTimeout(resolve, 100))
     window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }))
     await new Promise(resolve => setTimeout(resolve, 120))
+    assert.match(container.querySelector('.ws-palette').textContent, /切换草稿：另一篇的标题/)
     const item = [...container.querySelectorAll('.ws-palette-item')].find(button => button.textContent.includes('打开素材库'))
     item.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await new Promise(resolve => setTimeout(resolve, 180))
@@ -1912,5 +1922,217 @@ test('命令面板可以打开素材库弹层', async () => {
   } finally {
     root.unmount()
     dom.window.close()
+  }
+})
+
+test('长文预览按需挂载工具栏，鼠标离开后仍可用键盘聚焦、复制指定段落', async () => {
+  const text = Array.from({ length: 120 }, (_, i) => `段落 ${i}。`).join('\n\n')
+  const { dom, window, container, root } = await mountPanel({ seedDocs: [{ ...scopeSeed[0], text }] })
+  try {
+    const blocks = container.querySelectorAll('.ws-article [data-block]')
+    assert.equal(blocks.length, 120)
+    const count = () => container.querySelectorAll('.ws-block-tools button').length
+    assert.equal(count(), 0)
+    const block = blocks[68]
+    flushSync(() => Simulate.mouseEnter(block))
+    assert.equal(count(), 6)
+    flushSync(() => Simulate.mouseLeave(block))
+    assert.equal(count(), 0)
+    flushSync(() => block.focus())
+    const copy = block.querySelector('[title="复制这一段"]')
+    flushSync(() => copy.focus())
+    assert.equal(count(), 6)
+    flushSync(() => copy.dispatchEvent(new window.MouseEvent('click', { bubbles: true })))
+    assert.match(container.querySelector('.ws-editor').value, /段落 68。\s+段落 68。/)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('旧草稿缺少版式和元数据时保留正文，可切换到字段不完整的另一篇', async () => {
+  const seedDocs = [{ id: 'first', text: '# 旧稿甲\n\n完整正文' },
+    { id: 'second', text: '# 旧稿乙\n\n第二篇', meta: { title: null, author: 123, digest: null } }]
+  const { dom, root, container } = await mountPanel({ seedDocs })
+  try {
+    assert.equal(container.querySelector('.ws-editor').value, seedDocs[0].text)
+    flushSync(() => container.querySelector('.ws-doc-current').click())
+    flushSync(() => container.querySelectorAll('.ws-doc-menu button')[1].click())
+    assert.equal(container.querySelector('.ws-editor').value, seedDocs[1].text)
+    assert.match(container.querySelector('.ws-article').textContent, /第二篇/)
+    assert.doesNotMatch(container.querySelector('.ws-article').textContent, /完整正文/)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('撤销后立即输入会清空重做，新稿的首笔输入可独立撤销', async () => {
+  const seedDocs = ['甲', '乙'].map(id => ({ ...scopeSeed[0], id, text: id }))
+  const { dom, root, container } = await mountPanel({ seedDocs })
+  const editor = container.querySelector('.ws-editor')
+  const change = text => flushSync(() => { editor.value = text; Simulate.change(editor) })
+  const undo = () => flushSync(() => container.querySelector('button[title="撤销"]').click())
+  try {
+    change('甲1')
+    undo()
+    assert.equal(editor.value, '甲')
+    change('甲2')
+    assert.equal(container.querySelector('button[title="重做"]').disabled, true)
+    undo()
+    assert.equal(editor.value, '甲')
+    change('甲3')
+    flushSync(() => container.querySelector('.ws-doc-current').click())
+    flushSync(() => container.querySelectorAll('.ws-doc-menu button')[1].click())
+    change('乙1')
+    undo()
+    assert.equal(editor.value, '乙')
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('带图粘贴完成前切换草稿或继续输入，不得覆盖后续正文', async () => {
+  const seedDocs = ['甲', '乙'].map(id => ({ ...scopeSeed[0], id, text: id }))
+  const { dom, root, container } = await mountPanel({ seedDocs })
+  const editor = container.querySelector('.ws-editor')
+  const paste = () => Simulate.paste(editor, { clipboardData: {
+    files: [], getData: type => type === 'text' ? '![图](data:image/png;base64,AAAA)' : '',
+  } })
+  const settle = () => new Promise(resolve => setTimeout(resolve, 60))
+  try {
+    paste()
+    flushSync(() => container.querySelector('.ws-doc-current').click())
+    flushSync(() => container.querySelectorAll('.ws-doc-menu button')[1].click())
+    await settle()
+    assert.equal(editor.value, '乙')
+    paste()
+    flushSync(() => { editor.value = '乙的新内容'; Simulate.change(editor) })
+    await settle()
+    assert.equal(editor.value, '乙的新内容')
+    editor.setSelectionRange(1, 2)
+    paste()
+    editor.setSelectionRange(0, 0)
+    await settle()
+    assert.equal(editor.value, '乙![图](data:image/png;base64,AAAA)新内容')
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('整稿粘贴后撤销不会触发过期排版，正常粘贴只需一次撤销', async () => {
+  const { dom, root, container } = await mountPanel({ seedDocs: [{ ...scopeSeed[0], text: '原文' }] })
+  const editor = container.querySelector('.ws-editor')
+  const pasted = '这是新粘贴的长文。'.repeat(10)
+  const pasteAll = () => {
+    editor.select()
+    Simulate.paste(editor, { clipboardData: { files: [], getData: type => type === 'text' ? pasted : '' } })
+    flushSync(() => { editor.value = pasted; Simulate.change(editor) })
+  }
+  const undo = () => flushSync(() => container.querySelector('button[title="撤销"]').click())
+  const offered = () => container.textContent.includes('让 AI 根据原稿拟初始排版方案。')
+  try {
+    pasteAll()
+    undo()
+    await new Promise(resolve => setTimeout(resolve, 120))
+    assert.equal(editor.value, '原文')
+    assert.equal(offered(), false)
+    pasteAll()
+    await new Promise(resolve => setTimeout(resolve, 120))
+    assert.equal(offered(), true)
+    undo()
+    assert.equal(editor.value, '原文')
+    assert.equal(offered(), false)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('改写校对可查看截断位置之后的变化，批量保留重点原文，单次撤销', async () => {
+  const common = '完整内容'.repeat(35)
+  const original = Array.from({ length: 10 }, (_, i) => '原句' + i).join('\n\n') + '\n\n' + common + '样本 200 人，可能相关。'
+  const proposed = original.replaceAll('原句', '润色').replace('200 人，可能相关', '300 人，必然导致')
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body)
+    if (body.action !== 'aiEditStream') return Response.json({ ok: true, value: { configured: false } })
+    const value = { reply: '改写完成', text: proposed, meta: { digest: '覆盖 300 人' } }
+    return new Response(`data: ${JSON.stringify({ type: 'done', value })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+  }
+  const { dom, root, container } = await mountPanel({ fetchImpl, seedDocs: [{ ...scopeSeed[0], text: original }] })
+  const click = label => flushSync(() => [...container.querySelectorAll('.ws-diff-card button, .ws-tab')].find(b => b.textContent.trim() === label).click())
+  try {
+    click('AI')
+    container.querySelector('.ws-chat-empty .ws-chip').click()
+    await new Promise(resolve => setTimeout(resolve, 350))
+    click('下一页')
+    assert.match(container.querySelector('.ws-rewrite-review').textContent, /300 人，必然导致/)
+    click('只看重点（2）')
+    assert.equal(container.querySelectorAll('.ws-rewrite-item').length, 2)
+    click('重点处保留原文')
+    assert.equal(container.querySelectorAll('.ws-rewrite-item.kept').length, 2)
+    click('查看全部改动')
+    flushSync(() => container.querySelector('.ws-rewrite-item input').click())
+    click('应用修改')
+    await new Promise(resolve => setTimeout(resolve, 160))
+    const editor = container.querySelector('.ws-editor')
+    assert.equal(editor.value, original.replaceAll('原句', '润色').replace('润色0', '原句0'))
+    flushSync(() => container.querySelector('button[title="撤销"]').click())
+    assert.equal(editor.value, original)
+  } finally {
+    root.unmount()
+    dom.window.close()
+  }
+})
+
+test('编辑部规范可以跨重启复用，新建、套用、撤销和取消默认互不影响', async () => {
+  const idbFactory = new IDBFactory()
+  let panel = await mountPanel({ idbFactory, seedDocs: scopeSeed })
+  const button = title => [...panel.container.querySelectorAll('button')].find(b => b.textContent.trim() === title)
+  const click = title => flushSync(() => button(title).click())
+  const field = label => panel.container.querySelector(`input[aria-label="${label}"]`)
+  const input = (label, text) => flushSync(() => {
+    const el = field(label)
+    el.value = text
+    Simulate.change(el)
+  })
+  const create = () => flushSync(() => panel.container.querySelector('button[title="新建草稿"]').click())
+  const waitFor = async label => {
+    for (let i = 0; i < 60 && !button(label); i++) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.ok(button(label), label)
+  }
+  try {
+    click('排版')
+    input('偏好词', '家长，')
+    assert.equal(field('偏好词').value, '家长，')
+    input('偏好词', '家长，儿童')
+    input('段落上限', '1')
+    assert.equal(field('段落上限').value, '1')
+    input('段落上限', '120')
+    click('设为新稿默认')
+    await waitFor('已设为新稿默认')
+    panel.root.unmount()
+    panel.dom.window.close()
+    panel = await mountPanel({ idbFactory })
+    click('排版')
+    create()
+    assert.equal(field('偏好词').value, '家长、儿童')
+    assert.equal(field('段落上限').value, '120')
+    input('偏好词', '校园')
+    flushSync(() => Simulate.blur(field('偏好词')))
+    click('本稿套用默认')
+    assert.equal(field('偏好词').value, '家长、儿童')
+    flushSync(() => panel.container.querySelector('button[title="撤销"]').click())
+    assert.equal(field('偏好词').value, '校园')
+    click('取消默认')
+    await waitFor('设为新稿默认')
+    assert.equal(field('偏好词').value, '校园')
+    create()
+    assert.equal(field('偏好词').value, '')
+  } finally {
+    panel.root.unmount()
+    panel.dom.window.close()
   }
 })

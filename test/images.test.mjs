@@ -32,3 +32,22 @@ test('hasUnresolvedImageRefs 在缓存为空时报告未解析引用', () => {
   assert.equal(hasUnresolvedImageRefs('![a](https://example.com/a.png)'), false)
 })
 
+
+test('存储首次读取失败后可重试，同时请求共用一次加载', async () => {
+  const registry = await import('../src/images.mjs?retry')
+  let reads = 0
+  globalThis.wechatStudioHost = { storage: async () => {
+    if (++reads === 1) throw new Error('temporary storage failure')
+    return [[{ id: 'restored', dataUrl: 'data:image/png;base64,AAAA' }]]
+  } }
+  try {
+    assert.equal(await registry.loadImages(), false)
+    const load = registry.loadImages()
+    assert.equal(registry.loadImages(), load)
+    assert.equal(await load, true)
+    assert.equal(registry.hasUnresolvedImageRefs('wsimg://restored'), false)
+    assert.equal(reads, 2)
+  } finally {
+    delete globalThis.wechatStudioHost
+  }
+})

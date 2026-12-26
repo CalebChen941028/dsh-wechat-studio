@@ -268,6 +268,63 @@ function LayoutChanges({ current, candidate, other, otherLabel, blocks }) {
   )
 }
 
+function RewriteReview({ suggestion, onSkip, busy }) {
+  const [onlyFlags, setOnlyFlags] = React.useState(false)
+  const [page, setPage] = React.useState(0)
+  const { edits, skipped } = suggestion
+  const flagged = edits.flatMap((edit, index) => edit.flags.length ? [index] : [])
+  const shown = onlyFlags ? flagged : edits.map((_, index) => index)
+  const perPage = 8
+  const pages = Math.ceil(shown.length / perPage)
+  const names = { numbers: t('数字或单位'), sources: t('链接或引文'), claims: t('结论措辞'), images: t('图片变化'), terms: t('用词规范') }
+  const text = lines => lines.join('\n').replace(/data:image\/[\w.+-]+;base64,[a-z0-9+/=]+/gi, t('〔内嵌图片〕'))
+  if (!edits.length) return null
+  return h('div', { className: 'ws-rewrite-review' },
+    h('div', { className: 'ws-row' },
+      h('strong', { 'aria-live': 'polite' }, t('已选 {count}/{total} 处', { count: edits.length - skipped.size, total: edits.length })),
+      flagged.length ? h('button', { type: 'button', className: 'ws-link', 'aria-pressed': onlyFlags,
+        onClick: () => { setOnlyFlags(!onlyFlags); setPage(0) } },
+      onlyFlags ? t('查看全部改动') : t('只看重点（{count}）', { count: flagged.length })) : null,
+    ),
+    flagged.length ? h('div', { className: 'ws-hint' }, t('标记仅提示原文与改写的差异，请核实后再应用。')) : null,
+    h('div', { className: 'ws-diff-lines', key: String(onlyFlags) + page },
+      shown.slice(page * perPage, (page + 1) * perPage).map(index => {
+        const edit = edits[index]
+        const label = edit.field === 'text' ? t('原稿第 {line} 行', { line: edit.line + 1 })
+          : edit.field === 'title' ? t('标题') : t('摘要')
+        const keep = skipped.has(index)
+        return h('div', { key: index, className: 'ws-rewrite-item' + (keep ? ' kept' : '') },
+          h('label', null,
+            h('input', { type: 'checkbox', checked: !keep, disabled: busy, onChange: () => {
+              const next = new Set(skipped)
+              for (const member of edit.linked ?? [index]) {
+                if (keep) next.delete(member)
+                else next.add(member)
+              }
+              onSkip(next)
+            } }),
+            label, h('span', null, keep ? t('保留原文') : t('采用改写'))),
+          edit.linked ? h('small', { className: 'ws-hint' }, t('移行涉及 {count} 处，将一并选择', { count: edit.linked.length })) : null,
+          edit.flags.length ? h('div', { className: 'ws-rewrite-flags' }, edit.flags.map(key => names[key]).concat(edit.terms).join(' · ')) : null,
+          edit.before.length ? h('div', { className: 'ws-diff-line remove' }, '− ' + text(edit.before)) : null,
+          edit.after.length ? h('div', { className: 'ws-diff-line add' }, '+ ' + text(edit.after)) : null,
+        )
+      }),
+    ),
+    pages > 1 ? h('div', { className: 'ws-row' },
+      h(Button, { disabled: page === 0, onClick: () => setPage(page - 1) }, t('上一页')),
+      h('span', null, (page + 1) + ' / ' + pages),
+      h(Button, { disabled: page + 1 >= pages, onClick: () => setPage(page + 1) }, t('下一页')),
+    ) : null,
+    h('div', { className: 'ws-row' },
+      flagged.length ? h('button', { type: 'button', className: 'ws-link', disabled: busy,
+        onClick: () => onSkip(new Set([...skipped, ...flagged])) }, t('重点处保留原文')) : null,
+      skipped.size ? h('button', { type: 'button', className: 'ws-link', disabled: busy,
+        onClick: () => onSkip(new Set()) }, t('全选改动')) : null,
+    ),
+  )
+}
+
 function AiSection(props) {
   const { store, design, doc, parsed, hostStatus, toast, selectedBlock, takeSnapshot, visible } = props
   const [messages, setMessages] = React.useState([])
@@ -305,10 +362,11 @@ function AiSection(props) {
   const visualAbort = React.useRef(null)
   const briefAbort = React.useRef(null)
   const handledBriefRequest = React.useRef(null)
-  const busy = working || historyLoading || briefRunning || visualProgress !== null
+  const [savingEdit, setSavingEdit] = React.useState(false)
+  const busy = savingEdit || working || historyLoading || briefRunning || visualProgress !== null
   const refreshMemory = React.useCallback(() => {
-    listStyleEvents(30).then(items => setMemoryEvents(items)).catch(() => setMemoryEvents([]))
-  }, [])
+    listStyleEvents(30, doc.id).then(items => setMemoryEvents(items)).catch(() => setMemoryEvents([]))
+  }, [doc.id])
   React.useEffect(() => { refreshMemory() }, [refreshMemory])
   const listRef = React.useRef(null)
   const inputRef = React.useRef(null)
@@ -635,7 +693,7 @@ function AiSection(props) {
 
       if (controller?.signal.aborted || !live.current) return
       const current = store.getDoc()
-      if (current.id !== doc.id || current.text !== sentText || ((layoutOnly || value.design) && !sameLayoutSource(current, doc))) {
+      if (current.id !== doc.id || current.text !== sentText || layoutLocks(current) !== locks || ((layoutOnly || value.design || value.meta) && !sameLayoutSource(current, doc))) {
         throw new Error(t('草稿在生成期间有改动，请重新生成'))
       }
       let nextText
@@ -652,6 +710,7 @@ function AiSection(props) {
       } else if (!layoutOnly && typeof value.text === 'string' && value.text.trim() !== '' && value.text !== current.text) {
         nextText = value.text
       }
+      if (nextText === current.text) nextText = undefined
       let nextDesign
       if (selectionLines === null && value.design && typeof value.design === 'object') {
         if (value.design.custom !== undefined && value.design.custom !== null) {
@@ -664,10 +723,14 @@ function AiSection(props) {
           nextDesign = { custom: customDesignFromLegacy(value.design), overrides: {} }
         }
       }
-      const nextMeta = !layoutOnly && selectionLines === null && value.meta && typeof value.meta === 'object' ? value.meta : undefined
+      const metaChanges = {}
+      if (!layoutOnly && selectionLines === null) {
+        for (const key of ['title', 'digest']) {
+          if (typeof value.meta?.[key] === 'string' && value.meta[key] !== current.meta[key]) metaChanges[key] = value.meta[key]
+        }
+      }
+      const nextMeta = Object.keys(metaChanges).length ? metaChanges : undefined
 
-      // Design-only changes are reversible and are the point of the AI flow:
-      // apply them immediately instead of hiding the result behind a confirm card.
       const changes = []
       if (nextText !== undefined) changes.push(t('正文'))
       if (nextDesign !== undefined) changes.push(t('版式'))
@@ -698,7 +761,8 @@ function AiSection(props) {
           setLayoutChoice(revising ? 'second' : 'first')
         } else {
           setRewrite({ ...proposal, baseText: sentText, baseId: current.id, baseDesign: current.design, locks: layoutLocks(current),
-            text: nextText, meta: nextMeta, diff: nextText === undefined ? [] : diffTextLines(sentText, nextText) })
+            baseMeta: current.meta, text: nextText, meta: nextMeta, edits: planRewrite(sentText, nextText, current.meta, nextMeta),
+            skipped: new Set() })
         }
         appendMessage({ role: 'assistant', content: proposal.reply, model: proposal.model, parseError: proposal.parseError })
         return true
@@ -875,30 +939,46 @@ function AiSection(props) {
         downloadFile('wechat-visual-audit.jpg', bytes, 'image/jpeg')
       } : null }) : null
 
+  const applying = React.useRef(false)
   const applyPending = async () => {
     const pending = activeSuggestion
     if (pending === null || (pending.layoutOnly && layoutChoice === 'current')) return
-    if (pending.design && !visualAuditPassed(pending.visualAudit)) return
+    if (applying.current || (pending.design && !visualAuditPassed(pending.visualAudit))) return
+    if (!pending.layoutOnly && !pending.design && pending.edits.length === pending.skipped.size) return
+    applying.current = true
+    setSavingEdit(true)
+    try {
+      await commitSuggestion(pending)
+    } finally {
+      applying.current = false
+      if (live.current) setSavingEdit(false)
+    }
+  }
+
+  const commitSuggestion = async pending => {
     if (typeof takeSnapshot === 'function') {
       try { await takeSnapshot('before-ai') } catch { /* snapshot is best-effort */ }
     }
     const applied = []
     const patch = {}
     const current = store.getDoc()
-    const staleLayout = pending.layoutOnly ? !sameLayoutSource(doc, current)
-      : pending.design !== undefined && (current.design !== pending.baseDesign || current.text !== pending.baseText || layoutLocks(current) !== pending.locks)
-    if (current.id !== pending.baseId || staleLayout) {
+    if (!live.current) return
+    const stale = pending.layoutOnly ? !sameLayoutSource(doc, current)
+      : current.text !== pending.baseText || layoutLocks(current) !== pending.locks
+        || current.meta.styleGuide !== pending.baseMeta.styleGuide
+        || (pending.design && current.design !== pending.baseDesign)
+        || (pending.meta || pending.design) && ['title', 'author', 'digest'].some(key => current.meta[key] !== pending.baseMeta[key])
+    if (current.id !== pending.baseId || stale) {
       clearPending()
       toast(t('草稿在生成期间有改动，请重新生成'), 'error')
       return
     }
-    const textSafe = pending.text !== undefined && current.text === pending.baseText
-    if (pending.text !== undefined) {
-      if (textSafe) { patch.text = pending.text; applied.push(t('正文')) }
-      else applied.push(t('正文有改动，未覆盖'))
+    if (!pending.layoutOnly) {
+      const selected = selectRewrite(current.text, pending.edits, pending.skipped)
+      if (selected.text !== undefined) { patch.text = selected.text; applied.push(t('正文')) }
+      if (selected.meta) { patch.meta = { ...current.meta, ...selected.meta }; applied.push(t('标题/摘要')) }
     }
     if (pending.design !== undefined) { patch.design = pending.design; applied.push(t('版式')); setFresh(false) }
-    if (pending.meta !== undefined) { patch.meta = { ...current.meta, ...pending.meta }; applied.push(t('标题/摘要')) }
     if (patch.text !== undefined) {
       const beforeBlocks = parseArticle(current.text).blocks
       const afterBlocks = parseArticle(patch.text).blocks
@@ -913,7 +993,7 @@ function AiSection(props) {
       }
     }
     if (Object.keys(patch).length > 0) store.updateDoc(state => ({ ...state, ...patch }))
-    appendStyleEvent({ docId: current.id, type: 'accepted', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
+    if (!pending.skipped?.size) appendStyleEvent({ docId: current.id, type: 'accepted', instruction: pending.instruction, stylePreset, scope: scopeMode }).then(refreshMemory).catch(() => {})
     appendMessage({
       role: 'assistant',
       content: t('已应用所选修改'),
@@ -1118,22 +1198,17 @@ function AiSection(props) {
         h('div', { className: 'ws-diff-head' },
           h(Icon, { name: 'sparkles', size: 14 }),
           h('span', null, t('AI 建议修改')),
-          h('span', { className: 'ws-badge' }, t('新增 {added} 行 · 删除 {removed} 行', {
-            added: pending.diff.filter(item => item.type === 'add').length,
-            removed: pending.diff.filter(item => item.type === 'remove').length,
-          })),
         ),
-        pending.diff.filter(item => item.type !== 'same').length > 0
-          ? h('div', { className: 'ws-diff-lines' },
-            pending.diff.filter(item => item.type !== 'same').slice(0, 14).map((item, index) => h('div', {
-              key: index,
-              className: 'ws-diff-line ' + item.type,
-            }, `${item.type === 'add' ? '+' : '-'} ${item.text.length > 100 ? `${item.text.slice(0, 100)}…` : item.text || ' '}`)),
-            pending.diff.filter(item => item.type !== 'same').length > 14
-              ? h('div', { className: 'ws-diff-more' }, t('还有 {count} 行改动未显示', { count: pending.diff.filter(item => item.type !== 'same').length - 14 }))
-              : null,
-          )
-          : h('p', { className: 'ws-hint' }, t('只调整版式与标题摘要，不改正文')),
+        h(RewriteReview, { suggestion: pending, busy, onSkip: skipped => {
+          // A visual audit covers exactly one version of the copy.
+          skipped = linkedRewriteSkips(pending.edits, skipped)
+          const originalDesign = pending.offeredDesign ?? pending.design
+          setRewrite({ ...pending, skipped, offeredDesign: originalDesign,
+            design: skipped.size ? undefined : originalDesign,
+            visualAudit: undefined, visualFrame: undefined, visualRound: 0 })
+        } }),
+        pending.offeredDesign && pending.skipped.size ? h('p', { className: 'ws-hint' },
+          t('部分采用时沿用当前版式。全选后可重新审查建议版式。')) : null,
         pending.design !== undefined
           ? h('p', { className: 'ws-hint' }, t('版式：{theme}', { theme: (() => {
             return t(pending.design.custom?.name || 'AI 自定义')
@@ -1141,7 +1216,7 @@ function AiSection(props) {
           : null,
         reviewCard,
         h('div', { className: 'ws-row' },
-          h(Button, { variant: 'primary', disabled: busy || (pending.design && !visualAuditPassed(pending.visualAudit)), onClick: applyPending }, t('应用修改')),
+          h(Button, { variant: 'primary', disabled: busy || (!pending.design && pending.edits.length === pending.skipped.size) || (pending.design && !visualAuditPassed(pending.visualAudit)), onClick: applyPending }, t('应用修改')),
           h(Button, { variant: 'ghost', disabled: busy, onClick: discardPending }, t('放弃')),
         ),
       )
@@ -1201,11 +1276,11 @@ function AiSection(props) {
       ? h('div', { className: 'ws-memory' },
         h('div', { className: 'ws-memory-head' },
           h(Icon, { name: 'sparkles', size: 12 }),
-          h('span', null, t('AI 风格记忆')),
+          h('span', null, t('本稿 AI 风格记忆')),
           h('span', { className: 'ws-badge' }, `${t('采用 {count}', { count: memoryEvents.filter(item => item.type === 'accepted').length })} · ${t('放弃 {count}', { count: memoryEvents.filter(item => item.type === 'discarded').length })}`),
         ),
         h('p', { className: 'ws-hint' }, memoryEvents.filter(item => item.type === 'accepted').slice(0, 3).map(item => item.instruction).join(' / ') || t('还没有采用记录')),
-        h('button', { type: 'button', className: 'ws-link', onClick: () => { clearStyleEvents().then(refreshMemory).catch(() => {}) } }, t('清空记忆')),
+        h('button', { type: 'button', className: 'ws-link', onClick: () => { clearStyleEvents(doc.id).then(refreshMemory).catch(() => {}) } }, t('清空本稿记忆')),
       )
       : null,
   )
@@ -1597,6 +1672,48 @@ function withoutOverrideKeys(design, keys) {
   return { ...design, overrides }
 }
 
+function EditorialField({ value, label, placeholder, onChange, numeric }) {
+  // Preserve separators and partial numbers while typing. The draft always
+  // receives a normalized value, including before a click on Save.
+  const [raw, setRaw] = React.useState(null)
+  return h('div', { className: 'ws-field-row' },
+    h('span', { className: 'ws-field-label' }, label),
+    h('input', {
+      className: 'ws-input' + (numeric ? ' ws-input-narrow' : ''),
+      'aria-label': label, placeholder, value: raw ?? value,
+      ...(numeric ? { type: 'number', min: 60, max: 400 } : {}),
+      onChange: event => {
+        const next = event.target.value
+        setRaw(next)
+        if (!numeric || next !== '') onChange(numeric ? Number(next) : next)
+      },
+      onBlur: () => setRaw(null),
+    }),
+    numeric ? h('span', { className: 'ws-hint' }, t('字')) : null,
+  )
+}
+
+function EditorialDefaults({ store, guide, toast }) {
+  const { defaultGuide, guideBusy } = store
+  const matches = defaultGuide && JSON.stringify(defaultGuide) === JSON.stringify(guide)
+  const save = async value => {
+    const ok = await store.changeDefaultGuide(value)
+    if (!ok) toast(t('未能保存默认规范，请检查本地存储。'), 'error')
+    else toast(value ? t('新稿将沿用这套规范') : t('已取消新稿默认规范'), 'success')
+  }
+  return h('div', { className: 'ws-guide-defaults' },
+    h('p', { className: 'ws-hint' }, t('默认规范用于本工作台各账号的新稿。已有稿件和自带规范的导入稿不受影响。')),
+    h('div', { className: 'ws-row' },
+      h(Button, { disabled: guideBusy || Boolean(matches), onClick: () => save(guide) },
+        matches ? t('已设为新稿默认') : defaultGuide ? t('更新新稿默认') : t('设为新稿默认')),
+      defaultGuide && !matches ? h(Button, { disabled: guideBusy, onClick: () => {
+        store.updateMeta({ styleGuide: normalizeStyleGuide(defaultGuide) }, { coalesce: undefined })
+      } }, t('本稿套用默认')) : null,
+      defaultGuide ? h('button', { type: 'button', className: 'ws-link', disabled: guideBusy, onClick: () => save(null) }, t('取消默认')) : null,
+    ),
+  )
+}
+
 function TypeSection(props) {
   const { store, design, doc, parsed, article, toast, visible, onLocateReviewBlock } = props
   const [reviewWidth, setReviewWidth] = React.useState(320)
@@ -1751,21 +1868,15 @@ function TypeSection(props) {
           onClick: () => updateGuide({ tone: id }),
         }, label)),
       ),
-      h('div', { className: 'ws-field-row' },
-        h('span', { className: 'ws-field-label' }, t('禁用词')),
-        h('input', { className: 'ws-input', value: guide.bannedWords.join('、'), placeholder: t('用逗号分隔，例如：赋能、抓手'), onChange: event => updateGuide({ bannedWords: event.target.value }) }),
-      ),
-      h('div', { className: 'ws-field-row' },
-        h('span', { className: 'ws-field-label' }, t('偏好词')),
-        h('input', { className: 'ws-input', value: guide.preferredWords.join('、'), placeholder: t('希望出现的称呼或术语'), onChange: event => updateGuide({ preferredWords: event.target.value }) }),
-      ),
-      h('div', { className: 'ws-field-row' },
-        h('span', { className: 'ws-field-label' }, t('段落上限')),
-        h('input', { className: 'ws-input ws-input-narrow', type: 'number', min: 60, max: 400, value: guide.maxParagraphChars, onChange: event => updateGuide({ maxParagraphChars: Number(event.target.value) }) }),
-        h('span', { className: 'ws-hint' }, t('字')),
-      ),
+      h(EditorialField, { key: doc.id + '-banned', label: t('禁用词'), value: guide.bannedWords.join('、'),
+        placeholder: t('用逗号分隔，例如：赋能、抓手'), onChange: bannedWords => updateGuide({ bannedWords }) }),
+      h(EditorialField, { key: doc.id + '-preferred', label: t('偏好词'), value: guide.preferredWords.join('、'),
+        placeholder: t('希望出现的称呼或术语'), onChange: preferredWords => updateGuide({ preferredWords }) }),
+      h(EditorialField, { key: doc.id + '-length', label: t('段落上限'), numeric: true, value: guide.maxParagraphChars,
+        onChange: maxParagraphChars => updateGuide({ maxParagraphChars }) }),
       h(Toggle, { label: t('正文图片必须带图注'), checked: guide.requireCaptions, onChange: value => updateGuide({ requireCaptions: value }) }),
       h('p', { className: 'ws-hint' }, t('规范会随文档保存，AI 修改和发布检查都会读取。')),
+      h(EditorialDefaults, { store, guide, toast }),
     ),
     h('div', { className: 'ws-group' },
       h('div', { className: 'ws-group-head' }, h('span', null, t('字号与节奏')), h('button', { type: 'button', className: 'ws-link', onClick: reset }, t('恢复默认'))),
@@ -2664,8 +2775,7 @@ function PublishSection(props) {
         if (entryTitle === '') throw new Error(`${prefix}标题为空，先填标题再发布`)
         const entryAuthor = entry.meta.author.trim()
         const entryDigest = entry.meta.digest.trim() || deriveDigest(parsedEntry.blocks)
-        const measureText = entry.text.replace(/data:image\/[a-zA-Z+]+;base64,[^)\s]+/g, '')
-        const readingMinutes = measure(parsedEntry.blocks, measureText).readingMinutes
+        const readingMinutes = measure(parsedEntry.blocks, entry.text).readingMinutes
         const tree = buildArticle({
           blocks: parsedEntry.blocks,
           design: designEntry,
