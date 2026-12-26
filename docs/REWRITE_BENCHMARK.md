@@ -12,3 +12,11 @@
 - 退出码 0 表示所有检查通过，1 表示存在非通过项，2 表示输入无效。
 
 脚本不联网，不会向模型发送稿件。输出只包含模型标识、统计和逐题标记。六道题用于发现版本回退，不能代表真实文章质量或用户偏好。
+
+## 同稿盲评与成本对照
+
+在每组结果中可选填本轮六题的实际总费用，例如 `"cost": 0.42, "currency": "CNY"`。未填费用显示 null。不同币种不直接比较。
+
+1. 准备至少两组完整输出。运行 `node scripts/blind-review.mjs prepare dist/runs.json dist/round1`，目标目录须不存在。
+2. 只把 sheet.json 交给评审，另存 key.json。每题随机排列，模型自报身份的文字须在准备前移除。只填 meaning（原意保留）、clarity（清晰度）、voice（语气合适度）。每项 1–5 分，1 分表示需重写，3 分表示需局部修改，5 分表示可以直接采用。
+3. 收回评分表后运行 `node scripts/blind-review.mjs reveal dist/round1/sheet.json dist/round1/key.json`。分别看三个均分、规则检查和费用。一次盲评只代表一位评审对这批样例的判断。
