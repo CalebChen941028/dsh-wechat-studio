@@ -26,7 +26,10 @@ export function evidenceChecklist(blocks) {
         if (entry.blocks.at(-1) !== index) entry.blocks.push(index)
         if (!ids.includes(key)) ids.push(key)
         return ' '
-      }).replace(/https?:\/\/\S+|`[^`]*`/gi, ' ')
+      })
+      .replace(/\]\(https?:\/\/(?:[^()\s]|\([^()\s]*\))*\)/gi, ']')
+      .replace(/https?:\/\/[^\s，。；！？、）\u3400-\u9fff]+/gi, ' ')
+      .replace(/\*\*|__|~~/g, '')
     const flags = []
     if (/\d(?:\.\d+)?\s*(?:mg|μg|mcg|毫克|微克|毫升|mL|片\/天)|停药|加量|减量|用药剂量/i.test(source)) flags.push('dose')
     if (/\d\s*(?:[%％‰]|人|例|倍)|置信区间|显著|\b(?:OR|RR|HR|P)\s*[=<>＜＞]/i.test(source)) flags.push('number')

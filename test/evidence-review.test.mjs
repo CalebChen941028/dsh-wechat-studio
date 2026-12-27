@@ -17,3 +17,8 @@ test('只生成固定域名入口，缺少来源时不编造文献', () => {
   assert.deepEqual(findings[0].flags, ['dose'])
   assert.deepEqual(references.map(r => r.url), ['https://pubmed.ncbi.nlm.nih.gov/12345/', 'https://doi.org/10.1234/abc'])
 })
+
+test('链接后紧接的中文结论和加粗数值仍可核对，网址内的数字不计入正文', () => {
+  const { findings } = evidenceChecklist(parseArticle('[来源](https://example.org/a(1))证明有效，剂量为**3**毫克。\n\nhttps://example.org/20%25，样本共**30**人。\n\nhttps://example.org/20%25').blocks)
+  assert.deepEqual(findings.map(row => row.flags), [['dose', 'claim'], ['number']])
+})
